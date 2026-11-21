@@ -190,7 +190,7 @@ export default async function ReportsPage({
               {reports.map((r) => {
                 const tenant = tenants.find((x) => x.id === r.tenantId)!;
                 return (
-                  <tr key={r.id} className="transition-colors hover:bg-surface-2">
+                  <tr key={r.id} className="row-hover">
                     <TD>
                       <span
                         className={cn(

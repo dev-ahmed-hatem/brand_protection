@@ -2,7 +2,7 @@
 
 import { useId, useMemo, useState } from "react";
 import type { Severity } from "@/lib/types";
-import { INK_HEX, TREND_HEX, fmtNum, sevHex } from "@/lib/format";
+import { INK_HEX, TREND_HEX, fmtNum, sevHex, sevRingHex } from "@/lib/format";
 import type { Locale } from "@/i18n";
 import { cn } from "@/components/ui/primitives";
 
@@ -52,8 +52,11 @@ export function SeverityDistribution({
               <span className="flex min-w-0 shrink-0 items-center gap-1.5 basis-[108px]">
                 <span
                   aria-hidden
-                  className="inline-block size-2.5 shrink-0 rounded-[1px]"
-                  style={{ backgroundColor: sevHex[d.severity] }}
+                  className="marked inline-block size-2.5 shrink-0 rounded-[1px]"
+                  style={{
+                    backgroundColor: sevHex[d.severity],
+                    ["--ring" as string]: sevRingHex[d.severity],
+                  }}
                 />
                 <span className="truncate text-[12.5px] font-medium text-ink-2">
                   {labels[d.severity]}
@@ -62,10 +65,14 @@ export function SeverityDistribution({
 
               {/* Track + bar. 4px rounded data-end, anchored at the inline
                   start, so bars share a baseline and read as lengths. */}
-              <span className="relative block h-3.5 min-w-0 grow rounded-[2px] bg-surface-2">
+              <span className="relative block h-3.5 min-w-0 grow rounded-[2px] bg-surface-3 shadow-[inset_0_0_0_1px_rgba(21,20,15,0.05)]">
                 <span
-                  className="absolute inset-y-0 start-0 rounded-e-[4px]"
-                  style={{ inlineSize: `${pct}%`, backgroundColor: sevHex[d.severity] }}
+                  className="marked absolute inset-y-0 start-0 rounded-e-[4px]"
+                  style={{
+                    inlineSize: `${pct}%`,
+                    backgroundColor: sevHex[d.severity],
+                    ["--ring" as string]: sevRingHex[d.severity],
+                  }}
                 />
               </span>
 
@@ -288,7 +295,11 @@ export function DetectionTrend({
               ] as const
             ).map(([label, v, color]) => (
               <p key={label} className="flex items-center gap-1.5 text-[11.5px] text-ink-2">
-                <span aria-hidden className="inline-block size-2 rounded-[1px]" style={{ backgroundColor: color }} />
+                <span
+                  aria-hidden
+                  className="marked inline-block size-2 rounded-[1px]"
+                  style={{ backgroundColor: color, ["--ring" as string]: "rgba(21,20,15,0.2)" }}
+                />
                 <span>{label}</span>
                 <span className="num ms-auto ps-2 font-medium text-ink">{v}</span>
               </p>
@@ -346,8 +357,12 @@ export function PipelineBar({
           s.count ? (
             <div
               key={s.label}
-              className="h-full first:rounded-s-[2px] last:rounded-e-[2px]"
-              style={{ flexGrow: s.count, backgroundColor: s.color }}
+              className="marked h-full first:rounded-s-[2px] last:rounded-e-[2px]"
+              style={{
+                flexGrow: s.count,
+                backgroundColor: s.color,
+                ["--ring" as string]: "rgba(21,20,15,0.18)",
+              }}
               title={`${s.label}: ${s.count}`}
             />
           ) : null,
@@ -356,7 +371,11 @@ export function PipelineBar({
       <ul className="flex flex-wrap gap-x-4 gap-y-1.5">
         {stages.map((s) => (
           <li key={s.label} className="flex items-center gap-1.5">
-            <span aria-hidden className="inline-block size-2 shrink-0 rounded-[1px]" style={{ backgroundColor: s.color }} />
+            <span
+              aria-hidden
+              className="marked inline-block size-2 shrink-0 rounded-[1px]"
+              style={{ backgroundColor: s.color, ["--ring" as string]: "rgba(21,20,15,0.18)" }}
+            />
             <span className="text-[12px] text-ink-2">{s.label}</span>
             <span className="num text-[12px] font-medium text-ink">{fmtNum(s.count, locale)}</span>
           </li>

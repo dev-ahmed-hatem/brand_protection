@@ -3,79 +3,103 @@
 /* ──────────────────────────────────────────────────────────────────────
    Brand Protection Platform — design tokens
    Direction: editorial / document-grade.
+
    Rules this file enforces, deliberately:
      · Warm paper ground, never pure #fff or #000.
-     · Hairline rules carry structure. Shadows are reserved for overlays.
+     · Four surface tones so depth comes from layering, not shadow.
+       Shadows are reserved for things that genuinely float (menus).
+     · Hairline rules carry structure, at three graded weights.
      · One accent (institutional blue). Severity is the only other colour.
-     · Severity is NEVER colour-only — always paired with a text label.
+     · Severity is NEVER colour-only — always a text label, and every
+       swatch carries a ring so its boundary survives a light fill.
      · All spacing in logical properties so RTL needs no per-component work.
    ────────────────────────────────────────────────────────────────────── */
 
 @theme {
-  /* Ink */
+  /* ── Ink ───────────────────────────────────────────────────────────────
+     Every value below holds >= 4.5:1 on all four surfaces, except `muted`,
+     which is for placeholders and em-dashes and is used only on `surface`
+     and `surface-2` (4.9 and 4.5). Do not put `muted` on `page` or inset. */
   --color-ink:       #15140f;
-  --color-ink-2:     #4a4843;
-  --color-ink-3:     #6b6862;
-  --color-muted:     #8d8980;
+  --color-ink-2:     #45433e;
+  --color-ink-3:     #656158;
+  --color-muted:     #726e64;
 
-  /* Paper */
-  --color-page:      #eceae4;
-  --color-surface:   #fbfaf7;
-  --color-surface-2: #f4f2ec;
-  --color-surface-3: #e7e4dc;
+  /* ── Paper ─────────────────────────────────────────────────────────────
+     A real stack: the page is the darkest ordinary tone, cards lift off it,
+     insets sink back into it. This is what replaces drop shadows. */
+  --color-page:      #e8e5de;  /* ground */
+  --color-surface:   #fcfbf8;  /* card — lifted */
+  --color-surface-2: #f3f1ea;  /* subtle fill inside a card */
+  --color-surface-3: #e6e2d9;  /* inset / recessed */
+  --color-sunken:    #ddd8cc;  /* wells: code blocks, captured payloads */
 
-  /* Structure */
-  --color-line:      #ddd9d0;
-  --color-rule:      #c3beb2;
+  /* ── Structure — three graded rule weights ───────────────────────────── */
+  --color-hairline:  #e0dcd3;  /* lightest: row separators inside a card */
+  --color-line:      #d6d1c6;  /* default: card edges, field borders */
+  --color-rule:      #bdb7a9;  /* strongest: table heads, section breaks */
 
-  /* Accent — institutional blue */
+  /* ── Accent — institutional blue ─────────────────────────────────────── */
   --color-accent:      #1c5fa8;
   --color-accent-ink:  #103a69;
-  --color-accent-soft: #dce8f5;
+  --color-accent-soft: #dde8f5;
   --color-accent-line: #a9c6e3;
 
-  /* ── Severity ramp ────────────────────────────────────────────────────
-     A STATUS palette, ordered by lightness so the order survives every
-     form of colour-vision deficiency. Stepped against the validator:
-     adjacent pairs clear the CVD floor and every fill clears 3:1 on paper.
+  /* ── Severity ──────────────────────────────────────────────────────────
+     A STATUS palette in three parts. Validated with the palette checker
+     against the card surface: adjacent pairs clear the CVD floor AND the
+     normal-vision floor (worst pair ΔE 15.3 normal / 13.3 protan), and the
+     order is carried by lightness so it survives all three CVD types.
 
-     Marks and text are deliberately SEPARATE tokens. The amber that works
-     as a 3.06:1 chart fill is unreadable as 12px text, so each severity
-     has a `-mark` fill and a darker `-ink` text colour (all >= 4.5:1).
+     Why three sets, not one — this is load-bearing, do not collapse it:
+       `-mark`  fill for swatches, spines, chart bars.
+       `-ring`  1px boundary drawn on every mark. The medium step is a light
+                amber (2.17:1) because separating it from `high` requires
+                that lightness; the ring is what keeps the mark legible on
+                any surface, so contrast never rests on the fill alone.
+       `-ink`   text. >= 4.5:1 on all four surfaces.
      Never use a `-mark` value for text, or an `-ink` value for a large fill.
 
-     Severity is never carried by colour alone anywhere in this UI — every
-     chip pairs the swatch with the word, and every chart segment is
-     directly labelled. */
+     Severity is never carried by colour alone anywhere in this UI: every
+     chip pairs swatch with word, every chart segment is directly labelled. */
 
-  /* Fills — charts, swatches, spines. >= 3:1 vs surface. */
-  --color-crit: #9c2419;
+  --color-crit: #93211a;
   --color-high: #c45a18;
-  --color-med:  #b8880f;
+  --color-med:  #d9a520;
   --color-low:  #2d6db0;
-  --color-info: #807a6b;
+  --color-info: #7e786a;
   --color-ok:   #1f6b33;
 
-  /* Text — labels, values. >= 4.5:1 vs surface. */
-  --color-crit-ink: #8a1f16;
+  --color-crit-ring: #731a14;
+  --color-high-ring: #9c4512;
+  --color-med-ring:  #8a6508;
+  --color-low-ring:  #235789;
+  --color-info-ring: #5f5a50;
+
+  --color-crit-ink: #731a14;
   --color-high-ink: #9c4512;
   --color-med-ink:  #7d5c08;
   --color-low-ink:  #235789;
   --color-info-ink: #5f5a50;
+  --color-ok-ink:   #1b5c2b;
 
-  /* Tints — row and badge backgrounds. */
-  --color-crit-soft: #f7e6e3;
+  --color-crit-soft: #f7e5e2;
   --color-high-soft: #faeade;
-  --color-med-soft:  #f8f0d8;
-  --color-low-soft:  #e4edf7;
-  --color-info-soft: #eeebe4;
-  --color-ok-soft:   #e0efe3;
+  --color-med-soft:  #f9f0d6;
+  --color-low-soft:  #e3ecf7;
+  --color-info-soft: #eeebe3;
+  --color-ok-soft:   #dfeee2;
 
-  /* Type */
-  --font-sans:    var(--font-plex-sans), ui-sans-serif, system-ui, sans-serif;
-  --font-serif:   var(--font-source-serif), Georgia, "Times New Roman", serif;
-  --font-mono:    var(--font-plex-mono), ui-monospace, "Cascadia Code", monospace;
-  --font-arabic:  var(--font-plex-arabic), var(--font-plex-sans), sans-serif;
+  /* ── Type ──────────────────────────────────────────────────────────────
+     Latin: Source Serif 4 display over IBM Plex Sans body.
+     Arabic: Amiri display over IBM Plex Sans Arabic body — the same
+     serif-over-sans tension, using a Naskh book face as the display voice
+     rather than reusing the sans for both. */
+  --font-sans:   var(--font-plex-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-serif:  var(--font-source-serif), Georgia, "Times New Roman", serif;
+  --font-mono:   var(--font-plex-mono), ui-monospace, "Cascadia Code", monospace;
+  --font-arabic: var(--font-plex-arabic), var(--font-plex-sans), sans-serif;
+  --font-naskh:  var(--font-amiri), "Noto Naskh Arabic", Georgia, serif;
 
   --radius-card: 4px;
   --radius-ctl:  3px;
@@ -83,7 +107,11 @@
 
 /* ── Base ─────────────────────────────────────────────────────────────── */
 
-html { background: var(--color-page); }
+html {
+  background: var(--color-page);
+  /* Keeps the 4px baseline rhythm honest on fractional device ratios. */
+  text-size-adjust: 100%;
+}
 
 body {
   background: var(--color-page);
@@ -93,19 +121,45 @@ body {
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+  font-feature-settings: "kern" 1, "liga" 1;
 }
 
-/* Arabic: swap the family and let the designed-together Plex Arabic carry
-   both display and body. Nudge size/leading — Arabic needs more of both. */
+/* Paper grain.
+   A single tile of fractal noise at very low opacity, on the page ground
+   only — never over cards, where it would fight small text. This is the
+   cheapest thing that reads as printed stock rather than as a screen, and
+   it is one of the clearest signals that a human chose the surface. Kept
+   under 3% alpha: visible as texture, never as dirt. */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0.028;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+body > * { position: relative; z-index: 1; }
+
+@media print {
+  body::before { display: none; }
+}
+
+/* ── Arabic ───────────────────────────────────────────────────────────────
+   Arabic is not the Latin scale with different glyphs. Naskh needs more
+   vertical room and reads small at a given px size, so body steps up a
+   point and leading opens considerably. Set here once, rather than with
+   per-component Arabic overrides. */
+
 html[dir="rtl"] body {
   font-family: var(--font-arabic);
   font-size: 15px;
-  line-height: 1.8;
+  line-height: 1.85;
 }
-html[dir="rtl"] .font-serif { font-family: var(--font-arabic); }
 
-/* Display face: serif, tight, slightly dark. The single strongest signal
-   that this is a document and not a generic SaaS dashboard. */
+/* ── Display face ─────────────────────────────────────────────────────────
+   The single strongest signal that this is a document and not a generic
+   SaaS dashboard. */
 .display {
   font-family: var(--font-serif);
   font-weight: 600;
@@ -113,43 +167,92 @@ html[dir="rtl"] .font-serif { font-family: var(--font-arabic); }
   color: var(--color-ink);
 }
 
-/* Small-caps field label. Used for every column head and metric caption. */
+/* Amiri carries the Arabic display voice. It sets noticeably smaller than
+   Source Serif at the same px, hence the size bump; and it needs looser
+   leading than the Latin headings or the ascenders collide. */
+html[dir="rtl"] .display {
+  font-family: var(--font-naskh);
+  font-weight: 700;
+  font-size: 1.14em;
+  line-height: 1.5;
+  letter-spacing: 0;
+}
+
+/* Small-caps field label. Every column head and metric caption.
+   Arabic has no case, so uppercase is a no-op and the tracking that makes
+   Latin small-caps legible actively harms Arabic joins — both are reset. */
 .label {
+  display: inline-block;
+  font-family: var(--font-sans);
   font-size: 10.5px;
   font-weight: 600;
   letter-spacing: 0.085em;
   text-transform: uppercase;
   color: var(--color-ink-3);
-  font-family: var(--font-sans);
 }
-html[dir="rtl"] .label { letter-spacing: 0; font-size: 11.5px; }
+html[dir="rtl"] .label {
+  font-family: var(--font-arabic);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
 
-/* Tabular numerics — metrics, counts and money must not jitter between
-   renders or misalign down a column. */
+/* ── Bidirectional numerics — the load-bearing RTL rule ──────────────────
+   `unicode-bidi: isolate` is the important part. Without it, a composite
+   run like "115 / 130" inside Arabic text is reordered by the bidi
+   algorithm to "130 / 115", because the slash is a neutral character and
+   takes the paragraph's RTL direction. Isolation makes each numeric span a
+   self-contained LTR run, so what you wrote is what renders.
+
+   There is deliberately NO `text-align` here. An earlier version set
+   `text-align: start`, which resolved `start` against the span's own LTR
+   direction and pinned every stat-tile number to the left edge in Arabic
+   while its caption sat right. Alignment must come from the parent: table
+   cells align their own content, and stretched flex children get
+   `self-start` at the call site. */
 .num {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum";
+  direction: ltr;
+  unicode-bidi: isolate;
 }
 
-/* Domains, hashes, identifiers. Mono is load-bearing here: it makes a
-   homoglyph or an extra hyphen visible, which is the whole job. */
+/* Domains, hashes, identifiers, IPs, ASNs, punycode.
+   Mono is load-bearing: it is what makes a homoglyph or an inserted hyphen
+   visible, which is the entire job. Isolated for the same reason as .num —
+   a domain is a left-to-right token no matter what surrounds it. */
 .ident {
   font-family: var(--font-mono);
   font-size: 0.92em;
   letter-spacing: -0.01em;
   word-break: break-all;
+  direction: ltr;
+  unicode-bidi: isolate;
 }
-html[dir="rtl"] .ident, html[dir="rtl"] .num { direction: ltr; text-align: start; }
 
-/* ── Focus: visible, never removed (NFR-UX-01) ───────────────────────── */
+/* Mixed Arabic prose containing a Latin or numeric token. Isolates the
+   token without changing the paragraph direction. */
+.bidi { unicode-bidi: isolate; }
+
+/* ── Focus: visible, never removed (NFR-UX-01) ──────────────────────────
+   Two-tone ring so focus is legible on both pale cards and the darker
+   page ground. */
 :focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
   border-radius: 2px;
 }
+.focus-inset:focus-visible { outline-offset: -2px; }
 
-/* ── Scrollbars, quietly ─────────────────────────────────────────────── */
+/* ── Interaction ────────────────────────────────────────────────────────
+   Rows tint with warmed paper rather than grey, so hover reads as ink
+   soaking in rather than as a UI state. */
+.row-hover { transition: background-color 110ms ease-out; }
+.row-hover:hover { background-color: color-mix(in oklab, var(--color-accent) 4%, var(--color-surface-2)); }
+
+/* ── Scrollbars, quietly ────────────────────────────────────────────────── */
 * { scrollbar-width: thin; scrollbar-color: var(--color-rule) transparent; }
 *::-webkit-scrollbar { width: 10px; height: 10px; }
 *::-webkit-scrollbar-thumb {
@@ -158,20 +261,30 @@ html[dir="rtl"] .ident, html[dir="rtl"] .num { direction: ltr; text-align: start
 }
 *::-webkit-scrollbar-track { background: transparent; }
 
-/* ── Utilities ───────────────────────────────────────────────────────── */
-
-/* Hairline: the primary structural device. */
-.hair { border-block-end: 1px solid var(--color-line); }
+/* ── Utilities ──────────────────────────────────────────────────────────── */
 
 /* Severity spine — the 3px bar at the inline start of a case row. */
 .spine { box-shadow: inset 3px 0 0 0 currentColor; }
 html[dir="rtl"] .spine { box-shadow: inset -3px 0 0 0 currentColor; }
+
+/* Every severity swatch and chart bar gets this: a 1px inner boundary in a
+   darker shade of its own hue, so a light fill is still a defined mark.
+   Set `--ring` alongside the background colour. */
+.marked { box-shadow: inset 0 0 0 1px var(--ring, rgba(21, 20, 15, 0.22)); }
+
+/* A well: content that belongs below the surface — captured payloads,
+   provider correspondence, code. */
+.well {
+  background: var(--color-sunken);
+  box-shadow: inset 0 1px 2px rgba(21, 20, 15, 0.06);
+}
 
 /* Print: reports and handouts come off this UI directly. */
 @media print {
   .no-print { display: none !important; }
   body { background: #fff; font-size: 11px; }
   .print-break { break-inside: avoid; }
+  a[href]::after { content: ""; }
 }
 
 @media (prefers-reduced-motion: reduce) {

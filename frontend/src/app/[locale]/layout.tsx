@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import {
+  Amiri,
   IBM_Plex_Mono,
   IBM_Plex_Sans,
   IBM_Plex_Sans_Arabic,
@@ -12,10 +13,15 @@ import "../globals.css";
 /* Type system.
  *
  * IBM Plex Sans / Plex Sans Arabic / Plex Mono are one designed family, so
- * the Arabic is drawn against the Latin rather than merely substituted —
- * which matters when the same table is read in both directions. Source
- * Serif 4 carries display headings and is what keeps the interface reading
- * as a document rather than a generic dashboard. */
+ * the Arabic body is drawn against the Latin rather than merely substituted
+ * — which matters when the same table is read in both directions.
+ *
+ * Display is a serif in both scripts, and that pairing is the point:
+ * Source Serif 4 for Latin, Amiri for Arabic. Amiri is a Naskh book face,
+ * so the Arabic gets the same serif-display-over-sans-body tension the
+ * Latin has instead of setting headings and body in one sans. Its metrics
+ * differ enough from Source Serif that the Arabic display size and leading
+ * are tuned separately — see the Arabic block in globals.css. */
 
 const plexSans = IBM_Plex_Sans({
   subsets: ["latin"],
@@ -43,6 +49,14 @@ const sourceSerif = Source_Serif_4({
   weight: ["400", "600", "700"],
   style: ["normal", "italic"],
   variable: "--font-source-serif",
+  display: "swap",
+});
+
+/** Arabic display face. Only 400 and 700 exist; display uses 700. */
+const amiri = Amiri({
+  subsets: ["arabic", "latin"],
+  weight: ["400", "700"],
+  variable: "--font-amiri",
   display: "swap",
 });
 
@@ -78,7 +92,7 @@ export default async function LocaleLayout({
     <html
       lang={locale}
       dir={dirOf(locale)}
-      className={`${plexSans.variable} ${plexArabic.variable} ${plexMono.variable} ${sourceSerif.variable}`}
+      className={`${plexSans.variable} ${plexArabic.variable} ${plexMono.variable} ${sourceSerif.variable} ${amiri.variable}`}
     >
       <body>{children}</body>
     </html>

@@ -9,7 +9,7 @@ import {
   SOURCE_HEALTH,
   WORKERS,
 } from "@/lib/mock/ops";
-import { fmtDateTime, fmtDuration, fmtMoney, fmtNum, fmtPct, fmtTime } from "@/lib/format";
+import { fmtDateTime, fmtDuration, fmtMoney, fmtNum, fmtPct, fmtTime, INK_HEX, lri, sevHex } from "@/lib/format";
 import {
   Card,
   CardBody,
@@ -17,6 +17,7 @@ import {
   DataRow,
   Meter,
   Note,
+  Num,
   SectionHead,
   StatTile,
   TD,
@@ -78,7 +79,7 @@ export default async function HealthPage({
           <StatTile
             caption={t("health.queueDepth")}
             value={fmtNum(WORKERS.reduce((s, w) => s + w.queue, 0), locale)}
-            hint={`${t("health.captureConcurrency")}: ${captureQueue.up}/${captureQueue.total}`}
+            hint={`${t("health.captureConcurrency")}: ${lri(`${captureQueue.up}/${captureQueue.total}`)}`}
             tone={captureQueue.queue > 10 ? "crit" : "ink"}
           />
           <StatTile
@@ -89,12 +90,12 @@ export default async function HealthPage({
           <StatTile
             caption={t("health.llmSpend")}
             value={fmtMoney(LLM_STATUS.spendUsd, locale)}
-            hint={`${fmtPct(LLM_STATUS.spendUsd / LLM_STATUS.budgetUsd, locale)} ${t("common.of")} ${fmtMoney(LLM_STATUS.budgetUsd, locale)}`}
+            hint={`${lri(fmtPct(LLM_STATUS.spendUsd / LLM_STATUS.budgetUsd, locale))} ${t("common.of")} ${lri(fmtMoney(LLM_STATUS.budgetUsd, locale))}`}
           />
           <StatTile
             caption={t("health.lastBackup")}
             value={fmtTime(BACKUP_STATUS.lastBackupAt, locale)}
-            hint={`RPO ${BACKUP_STATUS.rpoHours}h · RTO ${BACKUP_STATUS.rtoHours}h`}
+            hint={lri(`RPO ${BACKUP_STATUS.rpoHours}h · RTO ${BACKUP_STATUS.rtoHours}h`)}
             tone="ok"
           />
         </CardBody>
@@ -145,7 +146,7 @@ export default async function HealthPage({
                         ? [2, 4, 7, 11, 14, 12, 14]
                         : [1, 0, 2, 1, 3, 1, w.queue]
                     }
-                    tone={w.queue > 10 ? "#9c2419" : "#1c5fa8"}
+                    tone={w.queue > 10 ? sevHex.critical : INK_HEX.accent}
                   />
                   <span className="num shrink-0 text-[12px] text-ink-2">
                     {fmtNum(w.up, locale)}/{fmtNum(w.total, locale)}
@@ -180,10 +181,12 @@ export default async function HealthPage({
                       <span className="text-[12.5px] font-medium text-ink">
                         {locale === "ar" ? r.labelAr : r.label}
                       </span>
-                      <span className="num text-[11.5px] text-ink-2">
-                        {fmtNum(r.used, locale)} / {fmtNum(r.limit, locale)}{" "}
+                      <span className="flex items-center gap-1.5 text-[11.5px] text-ink-2">
+                        <Num>
+                          {fmtNum(r.used, locale)} / {fmtNum(r.limit, locale)}
+                        </Num>
                         <span className="text-ink-3">
-                          ({fmtPct(pct, locale)} {t("health.used")})
+                          (<Num>{fmtPct(pct, locale)}</Num> {t("health.used")})
                         </span>
                       </span>
                     </div>
@@ -192,8 +195,9 @@ export default async function HealthPage({
                       max={r.limit}
                       tone={pct > 0.85 ? "crit" : pct > 0.6 ? "med" : "accent"}
                     />
-                    <span className="num text-[11px] text-ink-3">
-                      {t("health.resets")} {fmtDateTime(r.resetsAt, locale)}
+                    <span className="text-[11px] text-ink-3">
+                      {t("health.resets")}{" "}
+                      <Num>{fmtDateTime(r.resetsAt, locale)}</Num>
                     </span>
                   </li>
                 );
@@ -286,7 +290,7 @@ export default async function HealthPage({
               {runs.map((r) => {
                 const tenant = tenants.find((x) => x.id === r.tenantId)!;
                 return (
-                  <tr key={r.id} className="transition-colors hover:bg-surface-2">
+                  <tr key={r.id} className="row-hover">
                     <TD>
                       <span className="ident text-[11.5px] text-ink-2">{r.id}</span>
                     </TD>

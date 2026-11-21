@@ -4,17 +4,19 @@ import { isLocale, makeT, type Locale } from "@/i18n";
 import { getCase, listCases, listTenants } from "@/lib/data";
 import { ALL_CASES } from "@/lib/mock/cases";
 import { CURRENT_USER } from "@/lib/mock/tenants";
-import { age, fmtDate, fmtDateTime, fmtNum, fmtPct } from "@/lib/format";
+import { fmtDate, fmtDateTime, fmtNum, fmtPct, relative } from "@/lib/format";
 import {
   Button,
   Card,
   CardBody,
   CardHead,
+  Chevron,
   DataRow,
   Hash,
   Identifier,
   MilestoneTag,
   Note,
+  Num,
   SeverityBanner,
   SeverityChip,
   StateChip,
@@ -101,9 +103,7 @@ export default async function CaseDetailPage({
         <Link href={`/${locale}/console/cases`} className="hover:text-ink hover:underline">
           {t("cases.title")}
         </Link>
-        <svg viewBox="0 0 16 16" aria-hidden className="size-2.5 rtl:-scale-x-100">
-          <path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
+        <Chevron size={11} />
         <span className="ident text-ink-2">{kase.ref}</span>
       </nav>
 
@@ -153,19 +153,40 @@ export default async function CaseDetailPage({
             </div>
           </div>
 
-          {/* Key facts strip. */}
+          {/* Key facts strip.
+              Each row declares what kind of value it carries. Numerics and
+              identifiers get the mono/isolated treatment; prose does not —
+              wrapping a person's name in <Num> renders it in monospace.
+              The wrapper is inline rather than `.num` on the <dd> because an
+              LTR-isolated BLOCK resolves `text-align: start` against its own
+              direction, pinning the value left while its Arabic label sits
+              right. */}
           <dl className="grid grid-cols-2 gap-x-6 gap-y-3 border-t border-line pt-3.5 sm:grid-cols-4 lg:grid-cols-6">
-            {[
-              [t("cases.detected"), fmtDate(kase.firstDetected, locale)],
-              [t("cases.lastSeen"), `${age(kase.lastSeen)} ${locale === "ar" ? "" : "ago"}`],
-              [t("cases.detections"), fmtNum(kase.detections, locale)],
-              [t("caseDetail.scoreTotal"), `${fmtNum(kase.score, locale)} / ${fmtNum(kase.scoreMax, locale)}`],
-              [t("cases.assignee"), kase.assignee ?? t("cases.unassigned")],
-              [t("caseDetail.campaign"), kase.campaignId ?? t("common.none")],
-            ].map(([label, value]) => (
+            {(
+              [
+                [t("cases.detected"), fmtDate(kase.firstDetected, locale), "num"],
+                [t("cases.lastSeen"), relative(kase.lastSeen, t), "text"],
+                [t("cases.detections"), fmtNum(kase.detections, locale), "num"],
+                [
+                  t("caseDetail.scoreTotal"),
+                  `${fmtNum(kase.score, locale)} / ${fmtNum(kase.scoreMax, locale)}`,
+                  "num",
+                ],
+                [t("cases.assignee"), kase.assignee ?? t("cases.unassigned"), "text"],
+                [t("caseDetail.campaign"), kase.campaignId ?? t("common.none"), "ident"],
+              ] as const
+            ).map(([label, value, kind]) => (
               <div key={label} className="flex min-w-0 flex-col gap-0.5">
                 <dt className="label">{label}</dt>
-                <dd className="num truncate text-[13px] text-ink">{value}</dd>
+                <dd className="min-w-0 truncate text-[13px] text-ink">
+                  {kind === "num" ? (
+                    <Num>{value}</Num>
+                  ) : kind === "ident" ? (
+                    <span className="ident">{value}</span>
+                  ) : (
+                    value
+                  )}
+                </dd>
               </div>
             ))}
           </dl>
@@ -437,8 +458,8 @@ function Overview({
             <CardBody className="px-4 py-3.5">
               <p className="label">{t("portal.confirmed")}</p>
               <p className="mt-1 text-[13px] text-ink">{kase.remediationConfirmedBy}</p>
-              <p className="num mt-0.5 text-[11.5px] text-ink-3">
-                {fmtDateTime(kase.remediationConfirmedAt!, locale)}
+              <p className="mt-0.5 text-[11.5px] text-ink-3">
+                <Num>{fmtDateTime(kase.remediationConfirmedAt!, locale)}</Num>
               </p>
             </CardBody>
           </Card>
@@ -519,7 +540,8 @@ function TakedownPanel({
                 </DataRow>
               ) : null}
               <DataRow label={t("takedowns.escalateAfter")}>
-                {fmtNum(td.escalateAfterDays, locale)} {t("takedowns.daysOpen")}
+                <Num>{fmtNum(td.escalateAfterDays, locale)}</Num>{" "}
+                {t("takedowns.daysOpen")}
               </DataRow>
               <DataRow label={t("takedowns.sandbox")}>
                 {td.sandbox ? t("common.yes") : t("common.no")}

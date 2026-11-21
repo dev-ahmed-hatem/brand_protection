@@ -8,6 +8,7 @@ import {
   CardBody,
   CardHead,
   Note,
+  Num,
   SectionHead,
   Select,
   StatTile,
@@ -101,7 +102,7 @@ export default async function PortalAssetsPage({
                 const daysToExpiry = a.certExpiry ? -ageDays(a.certExpiry) : null;
                 const soon = daysToExpiry != null && daysToExpiry < 45;
                 return (
-                  <tr key={a.id} className="transition-colors hover:bg-surface-2">
+                  <tr key={a.id} className="row-hover">
                     <TD>
                       <span className="ident block text-[12.5px] font-medium text-ink">
                         {a.host}
@@ -135,7 +136,8 @@ export default async function PortalAssetsPage({
                           </span>
                           {soon ? (
                             <span className="text-[10.5px] font-medium text-crit-ink">
-                              {t("portal.expiringSoon")} ({fmtNum(daysToExpiry!, locale)}d)
+                              {t("portal.expiringSoon")}{" "}
+                              <Num>({fmtNum(daysToExpiry!, locale)}d)</Num>
                             </span>
                           ) : (
                             <span className="truncate text-[10.5px] text-ink-3">

@@ -227,7 +227,7 @@ export default async function CasesPage({
                 {rows.map((c) => {
                   const tenant = tenants.find((x) => x.id === c.tenantId)!;
                   return (
-                    <tr key={c.id} className="transition-colors hover:bg-surface-2">
+                    <tr key={c.id} className="row-hover">
                       <TD>
                         <SeverityChip severity={c.severity} label={t(`severity.${c.severity}`)} size="sm" />
                       </TD>

@@ -78,15 +78,78 @@ APIs are shadcn-shaped so you can adopt it later, but the look is ours.
 Direction is editorial: warm paper ground, serif display face, hairline rules
 instead of boxes, one accent, essentially no shadows.
 
-**Severity has two colour sets, and they are not interchangeable.** Each level
-has a `-mark` fill (charts, swatches, spines; ≥3:1 on paper) and a darker
-`-ink` text colour (≥4.5:1). The amber that works as a 3.06:1 chart fill is
-unreadable as 12px text. The ramp is ordered by lightness so severity order
-survives protanopia, deuteranopia and tritanopia, and it was stepped against a
+**Severity has THREE colour sets, and they are not interchangeable.** Each
+level has a `-mark` fill (charts, swatches, spines; >=3:1), a `-ring` 1px
+boundary drawn on every mark, and a darker `-ink` text colour (>=4.5:1 on all
+four surfaces). The ring is not decoration: separating Medium from High by
+enough to clear the colourblind floor forces Medium to be a light amber
+(2.17:1), so the mark's legibility rests on its boundary rather than its
+fill. The ramp is ordered by lightness so severity order survives
+protanopia, deuteranopia and tritanopia, and it was stepped against a
 palette validator — the first attempt had High and Medium at ΔE 0.6 under
-deuteranopia, i.e. identical. Severity is never carried by colour alone: every
-chip pairs the swatch with the word and every chart segment is directly
-labelled. See the severity block in `app/globals.css`.
+deuteranopia, i.e. identical. Severity is never carried by colour alone:
+every chip pairs the swatch with the word and every chart segment is
+directly labelled. The same fill/ink split applies to takedown pipeline
+states for the same reason. See the severity block in `app/globals.css`.
+
+**Depth comes from four surface tones, not shadow.** `page` (ground) →
+`surface` (card, lifted) → `surface-2` (fill) → `surface-3` (inset) →
+`sunken` (wells). Shadows are reserved for things that genuinely float, like
+the tenant menu. There is also a paper grain on the page ground at under 3%
+alpha — never over cards, where it would fight small text.
+
+**Arabic is a separate type system, not the Latin one re-glyphed.** Display
+is Amiri, a Naskh book face, so the Arabic gets the same serif-over-sans
+tension the Latin has from Source Serif; body stays IBM Plex Sans Arabic.
+Arabic body steps up a point with much looser leading, and the Arabic
+display size is bumped because Amiri sets small — all of it in one Arabic
+block in `globals.css` rather than per-component overrides. Small-caps
+tracking and `text-transform` are reset for Arabic, which has no case.
+
+**Numerals stay Western (123) in both locales.** Western digits are the
+convention in Saudi financial and regulatory documents, they keep tabular
+alignment working, and identifiers (IPs, hashes, ASNs, ports) can never be
+converted — so this keeps every figure on a screen consistent.
+
+### RTL is enforced by two components, not by vigilance
+
+Read this before adding any screen.
+
+**`<Num>` wraps every run containing digits.** In an Arabic paragraph the
+bidi algorithm treats `/`, `-`, `·` and `—` as neutral and resolves them to
+the paragraph's RTL direction — so `115 / 130` renders as `130 / 115`. `.num`
+carries `unicode-bidi: isolate` to prevent that. Two numbers written as
+separate JSX children with a literal separator between them are two runs and
+**will** reorder, so put the whole expression inside one `<Num>`.
+
+`.num` deliberately sets no `text-align`. An earlier version set
+`text-align: start`, which resolved `start` against the span's own LTR
+direction and pinned every stat-tile number to the left edge in Arabic while
+its caption sat right. Alignment comes from the parent: table cells align
+their own content, and stretched flex children take `self-start` (that is
+what `<Num block>` does). Never put `.num` on a block-level element.
+
+For plain-string props where an element is impossible — `hint`, `title`,
+`aria-label` — use `lri()` from `lib/format.ts`, which wraps a string in
+U+2066…U+2069. Order matters: LRI opens, PDI closes.
+
+**`<Chevron>`** handles direction-aware arrows. The obvious Tailwind
+spelling, `rtl:-scale-x-100 rtl:group-open:rotate-90`, composes to
+`scaleX(-1) rotate(90deg)` and makes the open arrow point **up** in Arabic.
+
+Not every value with digits is a numeric: a person's name is prose and
+belongs in neither `<Num>` nor `.ident`, or it renders in monospace. The
+case-detail key-facts strip types each row `num | ident | text` for exactly
+this reason.
+
+Useful guards when adding screens:
+
+```bash
+# physical-direction utilities that break RTL
+grep -rnoE 'className="[^"]*(ml|mr|pl|pr|text-left|text-right)-' src --include=*.tsx | grep -v 'rtl:'
+# .num on a block element
+grep -rnoE '<(dd|p|div|h[1-6])[^>]*className="num' src --include=*.tsx
+```
 
 **Captured content is inert, always.** Evidence markup renders as escaped text
 in a `<pre>`; it is never injected as HTML, never put in a live iframe, and
@@ -95,7 +158,8 @@ this — a demo that got it wrong would teach the client the wrong habit.
 
 **Charts are inline SVG with no library.** Partly weight, mainly because the
 report engine needs server-rendered SVG with no client JavaScript
-(FR-REP-06), and these components can serve both.
+(FR-REP-06), and these components can serve both. Every mark carries its
+severity ring.
 
 **Plots stay LTR under RTL.** A numeric and time axis reads left-to-right in
 Arabic data presentation too; mirroring would invert the trend. Only the

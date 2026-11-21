@@ -10,10 +10,12 @@ import {
   Card,
   CardBody,
   CardHead,
+  Chevron,
   DataRow,
   FieldLabel,
   Meter,
   Note,
+  Num,
   SectionHead,
   Select,
   TD,
@@ -51,9 +53,7 @@ export default async function TenantAdminPage({
         <Link href={`/${locale}/console/admin`} className="hover:text-ink hover:underline">
           {t("admin.tenantsTitle")}
         </Link>
-        <svg viewBox="0 0 16 16" aria-hidden className="size-2.5 rtl:-scale-x-100">
-          <path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
+        <Chevron size={11} />
         <span className="text-ink-2">{locale === "ar" ? tenant.nameAr : tenant.name}</span>
       </nav>
 
@@ -246,7 +246,7 @@ export default async function TenantAdminPage({
                   <span className="font-medium text-ok">{t("common.yes")}</span>
                 </DataRow>
                 <DataRow label={t("admin.expires")}>
-                  {fmtDate(tenant.brandSeedExpires, locale)}
+                  <Num>{fmtDate(tenant.brandSeedExpires, locale)}</Num>
                 </DataRow>
                 <DataRow label={t("cases.reference")} mono>
                   BSA-{tenant.mark}-2026-04

@@ -13,6 +13,7 @@ import {
   Identifier,
   Meter,
   Note,
+  Num,
   SectionHead,
   SeverityChip,
   StateChip,
@@ -118,9 +119,13 @@ export default async function ReviewPage({
                             {t("admin.holdIndefinitely")}
                           </p>
                         ) : (
-                          <p className="num text-[22px] font-medium leading-none text-med-ink">
-                            {fmtNum(e.remainingMinutes, locale)}
-                            <span className="ms-1 text-[13px] font-normal text-ink-3">min</span>
+                          <p className="flex items-baseline gap-1 text-med-ink">
+                            <Num className="text-[22px] font-medium leading-none">
+                              {fmtNum(e.remainingMinutes, locale)}
+                            </Num>
+                            <span className="text-[13px] font-normal text-ink-3">
+                              {locale === "ar" ? "دقيقة" : "min"}
+                            </span>
                           </p>
                         )}
                         <Meter
@@ -128,9 +133,16 @@ export default async function ReviewPage({
                           max={e.holdMinutes}
                           tone={expired ? "crit" : "med"}
                         />
-                        <span className="text-[11px] text-ink-3">
-                          {t("admin.holdTimer")}: {fmtNum(e.holdMinutes, locale)} min ·{" "}
-                          {fmtDateTime(e.raisedAt, locale)}
+                        <span className="flex flex-wrap items-center gap-x-1.5 text-[11px] text-ink-3">
+                          <span>
+                            {t("admin.holdTimer")}:{" "}
+                            <Num>
+                              {fmtNum(e.holdMinutes, locale)}{" "}
+                              {locale === "ar" ? "د" : "min"}
+                            </Num>
+                          </span>
+                          <span aria-hidden>·</span>
+                          <Num>{fmtDateTime(e.raisedAt, locale)}</Num>
                         </span>
                       </div>
                     </div>
@@ -197,9 +209,14 @@ export default async function ReviewPage({
                           <Identifier value={c.identifier} confusable={c.confusable} />
                         </Link>
                       </div>
-                      <p className="text-[12px] text-ink-3">
-                        {c.takedown?.provider} · {t("caseDetail.actor")}:{" "}
-                        {c.takedown?.draftedBy} · {age(c.takedown!.draftedAt)}
+                      <p className="flex flex-wrap items-center gap-x-1.5 text-[12px] text-ink-3">
+                        <span>{c.takedown?.provider}</span>
+                        <span aria-hidden>·</span>
+                        <span>
+                          {t("caseDetail.actor")}: {c.takedown?.draftedBy}
+                        </span>
+                        <span aria-hidden>·</span>
+                        <Num>{age(c.takedown!.draftedAt)}</Num>
                       </p>
                     </div>
 
@@ -307,9 +324,12 @@ export default async function ReviewPage({
               {q.stale.length > 8 ? (
                 <Link
                   href={`/${locale}/console/cases?open=1&sort=lastSeen`}
-                  className="py-3 text-[12.5px] font-medium text-accent hover:underline"
+                  className="flex items-center gap-1.5 py-3 text-[12.5px] font-medium text-accent hover:underline"
                 >
-                  {fmtNum(q.stale.length - 8, locale)} {t("common.more")} — {t("common.viewAll")}
+                  <Num>{fmtNum(q.stale.length - 8, locale)}</Num>
+                  <span>
+                    {t("common.more")} — {t("common.viewAll")}
+                  </span>
                 </Link>
               ) : null}
             </CardBody>

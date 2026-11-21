@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import type { Locale, T } from "@/i18n";
 import { OPERATOR, CURRENT_USER, TENANTS } from "@/lib/mock/tenants";
 import { reviewQueue } from "@/lib/data";
-import { TenantMark, cn } from "@/components/ui/primitives";
+import { Chevron, TenantMark, cn } from "@/components/ui/primitives";
 import { LocaleToggle, NavLink, TenantSwitcher } from "./interactive";
 
 /* ─────────────────────────────────────────────────────────────────────────
@@ -135,9 +135,7 @@ export function ConsoleShell({
                 className="flex items-center gap-1.5 text-[12.5px] text-accent hover:text-accent-ink hover:underline"
               >
                 {t("common.switchToPortal")}
-                <svg viewBox="0 0 16 16" aria-hidden className="size-3 shrink-0 rtl:-scale-x-100">
-                  <path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
+                <Chevron size={11} />
               </Link>
             </div>
           </div>

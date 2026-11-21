@@ -91,6 +91,21 @@ export function relative(iso: string, t: (k: string, v?: Record<string, number |
   return t("time.daysAgo", { n: Math.round(hours / 24) });
 }
 
+/**
+ * Wrap a string in Unicode isolate controls (U+2066 LRI … U+2069 PDI) so an
+ * embedded Latin/numeric run keeps its own direction inside Arabic prose.
+ *
+ * Use this ONLY for plain-string props — `hint`, `title`, `aria-label` —
+ * where the `<Num>` element is not an option. In rendered markup prefer
+ * `<Num>`: it is visible in review, whereas these controls are invisible.
+ *
+ * The pairing matters: LRI opens, PDI closes. Emitting them out of order
+ * terminates an isolate that was never opened and the run reorders anyway.
+ */
+export function lri(s: string): string {
+  return `⁦${s}⁩`;
+}
+
 /** Shorten a hash for display while keeping enough to be checkable by eye. */
 export function shortHash(sha: string): string {
   return `${sha.slice(0, 10)}…${sha.slice(-6)}`;
@@ -140,15 +155,36 @@ export const sevFill: Record<Severity, string> = {
   informational: "bg-info",
 };
 
+/** Ring token name per severity, consumed as `var(--color-<name>)`.
+ *  Every swatch and chart bar draws this 1px boundary: the medium step is a
+ *  light amber (2.17:1) because separating it from `high` demands that
+ *  lightness, so the mark's legibility rests on its ring, not its fill. */
+export const sevRing: Record<Severity, string> = {
+  critical: "crit-ring",
+  high: "high-ring",
+  medium: "med-ring",
+  low: "low-ring",
+  informational: "info-ring",
+};
+
 /** Fill hex values for inline SVG, where Tailwind classes do not reach.
- *  Validated ramp — ordered by lightness so the severity order survives
- *  protanopia, deuteranopia and tritanopia. */
+ *  Validated ramp — ordered by lightness, adjacent pairs clear both the CVD
+ *  floor and the normal-vision floor (worst 15.3 normal / 13.3 protan). */
 export const sevHex: Record<Severity, string> = {
-  critical: "#9c2419",
+  critical: "#93211a",
   high: "#c45a18",
-  medium: "#b8880f",
+  medium: "#d9a520",
   low: "#2d6db0",
-  informational: "#807a6b",
+  informational: "#7e786a",
+};
+
+/** Matching ring hex for SVG marks. */
+export const sevRingHex: Record<Severity, string> = {
+  critical: "#731a14",
+  high: "#9c4512",
+  medium: "#8a6508",
+  low: "#235789",
+  informational: "#5f5a50",
 };
 
 /** Two-series chart palette for the detection/removal trend.
@@ -157,14 +193,16 @@ export const TREND_HEX = { detected: "#2d6db0", removed: "#1f6b33" } as const;
 
 export const INK_HEX = {
   ink: "#15140f",
-  ink2: "#4a4843",
-  ink3: "#6b6862",
-  muted: "#8d8980",
-  line: "#ddd9d0",
-  rule: "#c3beb2",
-  surface: "#fbfaf7",
-  surface2: "#f4f2ec",
-  surface3: "#e7e4dc",
+  ink2: "#45433e",
+  ink3: "#656158",
+  muted: "#726e64",
+  hairline: "#e0dcd3",
+  line: "#d6d1c6",
+  rule: "#bdb7a9",
+  page: "#e8e5de",
+  surface: "#fcfbf8",
+  surface2: "#f3f1ea",
+  surface3: "#e6e2d9",
   accent: "#1c5fa8",
 } as const;
 

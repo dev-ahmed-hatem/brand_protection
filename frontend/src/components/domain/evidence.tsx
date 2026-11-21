@@ -1,6 +1,6 @@
 import type { Locale, T } from "@/i18n";
 import type { Case, EvidenceObject } from "@/lib/types";
-import { fmtBytes, fmtDateTime, fmtNum, fmtPct } from "@/lib/format";
+import { fmtBytes, fmtDateTime, fmtNum, fmtPct, lri } from "@/lib/format";
 import {
   Card,
   CardBody,
@@ -9,6 +9,7 @@ import {
   Hash,
   Meter,
   Note,
+  Num,
   TD,
   TH,
   TableWrap,
@@ -66,57 +67,57 @@ export function CapturedPageMock({
           {kind === "login" ? (
             <>
               {/* Brand bar + copied logo block */}
-              <rect x="0" y="0" width="320" height="26" fill="#f4f2ec" />
+              <rect x="0" y="0" width="320" height="26" fill="#f3f1ea" />
               <rect x="12" y="8" width="11" height="11" rx="2" fill="#1c5fa8" />
-              <rect x="28" y="10" width="46" height="7" rx="2" fill="#c3beb2" />
+              <rect x="28" y="10" width="46" height="7" rx="2" fill="#bdb7a9" />
               {/* Form card */}
-              <rect x="86" y="46" width="148" height="128" rx="4" fill="#fbfaf7" stroke="#ddd9d0" />
-              <rect x="100" y="60" width="54" height="6" rx="2" fill="#8d8980" />
+              <rect x="86" y="46" width="148" height="128" rx="4" fill="#fcfbf8" stroke="#d6d1c6" />
+              <rect x="100" y="60" width="54" height="6" rx="2" fill="#726e64" />
               {/* Two credential fields — the mandatory score factor */}
-              <rect x="100" y="76" width="120" height="17" rx="2" fill="#ffffff" stroke="#c3beb2" />
-              <rect x="106" y="82" width="34" height="5" rx="2" fill="#ddd9d0" />
-              <rect x="100" y="102" width="120" height="17" rx="2" fill="#ffffff" stroke="#c3beb2" />
-              <rect x="106" y="108" width="52" height="5" rx="2" fill="#ddd9d0" />
+              <rect x="100" y="76" width="120" height="17" rx="2" fill="#ffffff" stroke="#bdb7a9" />
+              <rect x="106" y="82" width="34" height="5" rx="2" fill="#d6d1c6" />
+              <rect x="100" y="102" width="120" height="17" rx="2" fill="#ffffff" stroke="#bdb7a9" />
+              <rect x="106" y="108" width="52" height="5" rx="2" fill="#d6d1c6" />
               {/* Submit */}
               <rect x="100" y="130" width="120" height="18" rx="3" fill="#1c5fa8" />
               <rect x="138" y="136" width="44" height="6" rx="2" fill="#ffffff" opacity="0.85" />
-              <rect x="100" y="158" width="72" height="5" rx="2" fill="#e7e4dc" />
+              <rect x="100" y="158" width="72" height="5" rx="2" fill="#e6e2d9" />
             </>
           ) : kind === "social" ? (
             <>
-              <circle cx="52" cy="52" r="24" fill="#e4edf7" stroke="#c3beb2" />
+              <circle cx="52" cy="52" r="24" fill="#e3ecf7" stroke="#bdb7a9" />
               <rect x="40" y="42" width="24" height="20" rx="3" fill="#1c5fa8" />
-              <rect x="88" y="38" width="112" height="9" rx="2" fill="#4a4843" />
-              <rect x="88" y="54" width="74" height="7" rx="2" fill="#8d8980" />
-              <rect x="88" y="68" width="92" height="6" rx="2" fill="#b8880f" />
-              <rect x="24" y="94" width="272" height="1" fill="#ddd9d0" />
-              <rect x="24" y="106" width="128" height="6" rx="2" fill="#c3beb2" />
-              <rect x="24" y="120" width="200" height="6" rx="2" fill="#ddd9d0" />
-              <rect x="24" y="134" width="172" height="6" rx="2" fill="#ddd9d0" />
-              <rect x="24" y="154" width="86" height="18" rx="3" fill="#f8f0d8" stroke="#b8880f" />
-              <rect x="32" y="161" width="58" height="5" rx="2" fill="#7d5c08" />
+              <rect x="88" y="38" width="112" height="9" rx="2" fill="#45433e" />
+              <rect x="88" y="54" width="74" height="7" rx="2" fill="#726e64" />
+              <rect x="88" y="68" width="92" height="6" rx="2" fill="#d9a520" />
+              <rect x="24" y="94" width="272" height="1" fill="#d6d1c6" />
+              <rect x="24" y="106" width="128" height="6" rx="2" fill="#bdb7a9" />
+              <rect x="24" y="120" width="200" height="6" rx="2" fill="#d6d1c6" />
+              <rect x="24" y="134" width="172" height="6" rx="2" fill="#d6d1c6" />
+              <rect x="24" y="154" width="86" height="18" rx="3" fill="#f9f0d6" stroke="#d9a520" />
+              <rect x="32" y="161" width="58" height="5" rx="2" fill="#8a6508" />
             </>
           ) : kind === "careers" ? (
             <>
-              <rect x="0" y="0" width="320" height="26" fill="#f4f2ec" />
+              <rect x="0" y="0" width="320" height="26" fill="#f3f1ea" />
               <rect x="12" y="8" width="11" height="11" rx="2" fill="#1c5fa8" />
-              <rect x="28" y="10" width="54" height="7" rx="2" fill="#c3beb2" />
-              <rect x="24" y="44" width="150" height="10" rx="2" fill="#4a4843" />
-              <rect x="24" y="62" width="220" height="6" rx="2" fill="#ddd9d0" />
+              <rect x="28" y="10" width="54" height="7" rx="2" fill="#bdb7a9" />
+              <rect x="24" y="44" width="150" height="10" rx="2" fill="#45433e" />
+              <rect x="24" y="62" width="220" height="6" rx="2" fill="#d6d1c6" />
               {[0, 1, 2].map((i) => (
                 <g key={i}>
-                  <rect x="24" y={86 + i * 34} width="272" height="26" rx="3" fill="#fbfaf7" stroke="#ddd9d0" />
-                  <rect x="34" y={94 + i * 34} width="92" height="6" rx="2" fill="#4a4843" />
-                  <rect x="34" y={104 + i * 34} width="62" height="5" rx="2" fill="#8d8980" />
-                  <rect x="246" y={93 + i * 34} width="42" height="14" rx="3" fill="#e4edf7" />
+                  <rect x="24" y={86 + i * 34} width="272" height="26" rx="3" fill="#fcfbf8" stroke="#d6d1c6" />
+                  <rect x="34" y={94 + i * 34} width="92" height="6" rx="2" fill="#45433e" />
+                  <rect x="34" y={104 + i * 34} width="62" height="5" rx="2" fill="#726e64" />
+                  <rect x="246" y={93 + i * 34} width="42" height="14" rx="3" fill="#e3ecf7" />
                 </g>
               ))}
             </>
           ) : (
             <>
-              <rect x="80" y="76" width="160" height="10" rx="2" fill="#c3beb2" />
-              <rect x="104" y="96" width="112" height="7" rx="2" fill="#ddd9d0" />
-              <rect x="120" y="118" width="80" height="16" rx="3" fill="#f4f2ec" stroke="#ddd9d0" />
+              <rect x="80" y="76" width="160" height="10" rx="2" fill="#bdb7a9" />
+              <rect x="104" y="96" width="112" height="7" rx="2" fill="#d6d1c6" />
+              <rect x="120" y="118" width="80" height="16" rx="3" fill="#f3f1ea" stroke="#d6d1c6" />
             </>
           )}
         </svg>
@@ -214,10 +215,17 @@ export function EvidencePanel({
 
             <div className="flex flex-col gap-2 px-3 pb-1 pt-3">
               <Note tone="good">{t("caseDetail.hashVerified")}</Note>
+              {/* Built from parts rather than one interpolated string:
+                  a datetime and a version embedded in Arabic prose are
+                  reordered by the bidi algorithm unless each is its own
+                  isolated run. */}
               <Note>
-                {locale === "ar"
-                  ? `التقطت في ${fmtDateTime(kase.evidence[0]?.capturedAt ?? kase.firstDetected, locale)} بواسطة ${kase.evidence[0]?.agentVersion ?? "—"}`
-                  : `Captured ${fmtDateTime(kase.evidence[0]?.capturedAt ?? kase.firstDetected, locale)} by ${kase.evidence[0]?.agentVersion ?? "—"}`}
+                {locale === "ar" ? "التقطت في" : "Captured"}{" "}
+                <Num>
+                  {fmtDateTime(kase.evidence[0]?.capturedAt ?? kase.firstDetected, locale)}
+                </Num>{" "}
+                {locale === "ar" ? "بواسطة" : "by"}{" "}
+                <span className="ident">{kase.evidence[0]?.agentVersion ?? "—"}</span>
               </Note>
             </div>
           </CardBody>
@@ -343,9 +351,8 @@ export function ScorePanel({ kase, t, locale }: { kase: Case; t: T; locale: Loca
           <CardBody className="flex flex-col gap-3 px-4 py-4">
             <dl className="flex flex-col">
               <DataRow label={t("caseDetail.stage1")}>
-                <span className="num">
-                  {locale === "ar" ? `مسافة ${kase.visual.phash}` : `distance ${kase.visual.phash}`}
-                </span>
+                {locale === "ar" ? "مسافة" : "distance"}{" "}
+                <Num>{fmtNum(kase.visual.phash, locale)}</Num>
               </DataRow>
               <DataRow label={t("caseDetail.stage2")}>
                 <span className="num">{kase.visual.clip.toFixed(2)}</span>
@@ -398,7 +405,7 @@ export function AgentPanel({ kase, t, locale }: { kase: Case; t: T; locale: Loca
         <Card key={run.id}>
           <CardHead
             title={run.kind === "triage" ? t("caseDetail.agentTriage") : t("caseDetail.agentInvestigation")}
-            caption={`${t("caseDetail.confidence")} ${run.confidence.toFixed(2)} · ${fmtDateTime(run.ranAt, locale)}`}
+            caption={`${t("caseDetail.confidence")} ${lri(run.confidence.toFixed(2))} · ${lri(fmtDateTime(run.ranAt, locale))}`}
             trailing={
               <span
                 className={cn(
@@ -480,9 +487,9 @@ export function AgentPanel({ kase, t, locale }: { kase: Case; t: T; locale: Loca
                 <DataRow label={t("caseDetail.model")} mono>{run.model}</DataRow>
                 <DataRow label={t("caseDetail.promptVersion")} mono>{run.promptTemplate}</DataRow>
                 <DataRow label={t("caseDetail.tokens")}>
-                  <span className="num">
+                  <Num>
                     {fmtNum(run.tokensIn, locale)} → {fmtNum(run.tokensOut, locale)}
-                  </span>
+                  </Num>
                 </DataRow>
                 <DataRow label={t("caseDetail.latency")}>
                   <span className="num">{fmtNum(run.latencyMs / 1000, locale, { maximumFractionDigits: 1 })}s</span>

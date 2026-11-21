@@ -2,7 +2,12 @@ import type { Tenant } from "../types";
 
 /* Fictional tenants. No real institution is named anywhere in this build —
  * every brand, domain and finding below is invented for demonstration.
- * Replace this file (and nothing else) to re-brand the demo. */
+ * Replace this file (and nothing else) to re-brand the demo.
+ *
+ * `accent` is the tenant's own mark colour, used only for the two-letter
+ * TenantMark block. It is deliberately outside the design system's palette
+ * and is never used for text, severity or state — tenant identity and
+ * product semantics must not share a colour channel. */
 
 export const OPERATOR = {
   name: "Sentinel",

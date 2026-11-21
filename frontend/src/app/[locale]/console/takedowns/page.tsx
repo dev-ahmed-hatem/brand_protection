@@ -30,13 +30,26 @@ import { PipelineBar } from "@/components/domain/charts";
  * practice is either our approval queue or the provider's inbox, and the
  * two have very different remedies. */
 
-const STATE_COLORS: Record<string, string> = {
-  drafted: "#c3beb2",
+/* Pipeline-state colours, split into fill and ink for the same reason the
+ * severity ramp is: a value chosen to read as a 3:1 chart segment does not
+ * hold 4.5:1 as label text. `under_review` is the one that proves it — the
+ * amber fill is 2.2:1 and would be unreadable as a word. */
+const STATE_FILL: Record<string, string> = {
+  drafted: "#bdb7a9",
   pending_approval: "#1c5fa8",
   submitted: "#2d6db0",
-  under_review: "#b8880f",
+  under_review: "#d9a520",
   removed: "#1f6b33",
-  rejected: "#9c2419",
+  rejected: "#93211a",
+};
+
+const STATE_INK: Record<string, string> = {
+  drafted: "#5f5a50",
+  pending_approval: "#103a69",
+  submitted: "#235789",
+  under_review: "#7d5c08",
+  removed: "#1b5c2b",
+  rejected: "#731a14",
 };
 
 export default async function TakedownsPage({
@@ -71,7 +84,7 @@ export default async function TakedownsPage({
               stages={pipeline.map((s) => ({
                 label: t(`state.${s.state === "drafted" ? "takedown_drafted" : s.state === "removed" ? "resolved_removed" : s.state === "rejected" ? "resolved_rejected" : s.state}`),
                 count: s.count,
-                color: STATE_COLORS[s.state] ?? "#c3beb2",
+                color: STATE_FILL[s.state] ?? "#bdb7a9",
               }))}
             />
           </CardBody>
@@ -151,7 +164,7 @@ export default async function TakedownsPage({
                   const tenant = tenants.find((x) => x.id === c.tenantId)!;
                   const isOwn = td.draftedBy === CURRENT_USER.name;
                   return (
-                    <tr key={td.id} className="transition-colors hover:bg-surface-2">
+                    <tr key={td.id} className="row-hover">
                       <TD>
                         <SeverityChip severity={c.severity} label={t(`severity.${c.severity}`)} size="sm" />
                       </TD>
@@ -180,12 +193,15 @@ export default async function TakedownsPage({
                       <TD>
                         <span
                           className="inline-flex items-center gap-1.5 text-[12px] font-medium"
-                          style={{ color: STATE_COLORS[td.state] ?? undefined }}
+                          style={{ color: STATE_INK[td.state] ?? undefined }}
                         >
                           <span
                             aria-hidden
-                            className="inline-block size-2 shrink-0 rounded-[1px]"
-                            style={{ backgroundColor: STATE_COLORS[td.state] ?? sevHex.informational }}
+                            className="marked inline-block size-2 shrink-0 rounded-[1px]"
+                            style={{
+                              backgroundColor: STATE_FILL[td.state] ?? sevHex.informational,
+                              ["--ring" as string]: STATE_INK[td.state] ?? "rgba(21,20,15,0.2)",
+                            }}
                           />
                           {t(`state.${td.state === "drafted" ? "takedown_drafted" : td.state === "removed" ? "resolved_removed" : td.state === "rejected" ? "resolved_rejected" : td.state === "approved" || td.state === "acknowledged" ? "submitted" : td.state}`)}
                         </span>

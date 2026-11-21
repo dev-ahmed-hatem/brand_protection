@@ -15,14 +15,15 @@ import {
   Card,
   CardBody,
   CardHead,
+  Chevron,
   Identifier,
-  MilestoneTag,
   Meter,
+  MilestoneTag,
   Note,
   SectionHead,
   SeverityChip,
-  StateChip,
   StatTile,
+  StateChip,
   TD,
   TH,
   TableWrap,
@@ -82,9 +83,7 @@ export default async function DashboardPage({
                 className="mt-0.5 inline-flex items-center gap-1 text-[12.5px] font-medium text-accent hover:underline"
               >
                 {t("nav.review")}
-                <svg viewBox="0 0 16 16" aria-hidden className="size-3 rtl:-scale-x-100">
-                  <path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
+                <Chevron size={11} />
               </Link>
             }
           />

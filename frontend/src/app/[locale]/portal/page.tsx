@@ -154,7 +154,7 @@ export default async function PortalDashboard({
             </thead>
             <tbody>
               {open.map((c) => (
-                <tr key={c.id} className="transition-colors hover:bg-surface-2">
+                <tr key={c.id} className="row-hover">
                   <TD>
                     <SeverityChip severity={c.severity} label={sevLabels[c.severity]} size="sm" />
                   </TD>

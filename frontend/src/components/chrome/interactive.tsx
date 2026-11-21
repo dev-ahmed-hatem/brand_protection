@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useId, useState, type ReactNode } from "react";
 import type { Locale } from "@/i18n";
 import { LOCALES } from "@/i18n";
-import { TenantMark, cn } from "@/components/ui/primitives";
+import { Chevron, TenantMark, cn } from "@/components/ui/primitives";
 
 /** Nav link that knows whether it is the current page. Exact match for
  *  index routes, prefix match for sections, so /cases/AN-2611-0087 still
@@ -283,14 +283,12 @@ export function Disclosure({
   return (
     <details open={defaultOpen} className="group">
       <summary className="flex cursor-pointer list-none items-center gap-1.5 text-[12.5px] font-medium text-accent hover:underline">
-        <svg
-          viewBox="0 0 16 16"
-          aria-hidden
-          className="size-3 shrink-0 transition-transform group-open:rotate-90 rtl:-scale-x-100 rtl:group-open:rotate-90"
-          fill="currentColor"
-        >
-          <path d="M6 3l5 5-5 5z" />
-        </svg>
+        {/* Two chevrons rather than one CSS-rotated glyph: `details[open]`
+            cannot be read from a child's class list, and composing a mirror
+            with a rotation is what previously made the Arabic arrow point
+            up. Each state is drawn explicitly instead. */}
+        <span className="group-open:hidden"><Chevron size={11} /></span>
+        <span className="hidden group-open:inline"><Chevron size={11} open /></span>
         {summary}
       </summary>
       <div className="pt-3">{children}</div>
