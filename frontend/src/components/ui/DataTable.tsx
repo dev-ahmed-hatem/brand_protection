@@ -101,6 +101,12 @@ export function DataTable<T>({
                   hrefFor={sortHref}
                   align={c.align}
                   width={c.width}
+                  // Load-bearing: without this a sortable column honoured
+                  // `hideBelow` in its BODY cells but not in its header, so
+                  // on a narrow screen the head row had one more cell than
+                  // every row beneath it and the whole table shifted out of
+                  // alignment by a column.
+                  className={c.hideBelow ? HIDE[c.hideBelow] : undefined}
                 >
                   {c.label}
                 </SortableTH>

@@ -41,7 +41,7 @@ export default async function PortalReportsPage({
                   <div className="flex flex-wrap items-center gap-2">
                     <span
                       className={cn(
-                        "inline-flex items-center rounded-[var(--radius-sm)] border px-1.5 py-0.5 text-[11px] font-medium",
+                        "inline-flex items-center rounded-sm border px-1.5 py-0.5 text-meta font-medium",
                         r.status === "issued"
                           ? "border-ok/30 bg-ok-subtle text-ok-ink"
                           : "border-border bg-sunken text-muted",
@@ -49,27 +49,27 @@ export default async function PortalReportsPage({
                     >
                       {r.status === "issued" ? t("reports.issued") : t("reports.superseded")}
                     </span>
-                    <span className="num rounded-[2px] border border-border bg-surface px-1.5 py-px text-[11px] font-semibold text-ink-2">
+                    <span className="num rounded-xs border border-border bg-surface px-1.5 py-px text-meta font-semibold text-ink-2">
                       v{r.version}
                     </span>
-                    <span className="rounded-[2px] border border-border bg-surface px-1.5 py-px text-[11px] text-ink-3">
+                    <span className="rounded-xs border border-border bg-surface px-1.5 py-px text-meta text-ink-3">
                       {r.mode === "detailed" ? t("reports.detailed") : t("reports.executive")}
                     </span>
-                    <span className="rounded-[2px] border border-border bg-surface px-1.5 py-px text-[11px] uppercase text-ink-3">
+                    <span className="rounded-xs border border-border bg-surface px-1.5 py-px text-meta uppercase text-ink-3">
                       {r.language}
                     </span>
                   </div>
 
                   <h2
-                    className="display min-w-0 text-[16px] leading-snug"
+                    className="display min-w-0 text-subhead leading-snug"
                     lang={r.language}
                     dir={r.language === "ar" ? "rtl" : "ltr"}
                   >
                     {r.name}
                   </h2>
 
-                  <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-ink-3">
-                    <span className="num">
+                  <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-body text-ink-3">
+                    <span className="date">
                       {fmtDate(r.periodStart, locale)} — {fmtDate(r.periodEnd, locale)}
                     </span>
                     <span aria-hidden>·</span>
@@ -77,10 +77,10 @@ export default async function PortalReportsPage({
                       {fmtNum(r.pages, locale)} {locale === "ar" ? "صفحة" : "pages"}
                     </span>
                     <span aria-hidden>·</span>
-                    <span className="num">{fmtDateTime(r.generatedAt, locale)}</span>
+                    <span className="date">{fmtDateTime(r.generatedAt, locale)}</span>
                   </p>
 
-                  <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-ink-3">
+                  <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-meta text-ink-3">
                     <span className="label">{t("reports.templateVersion")}</span>
                     <span className="ident">{r.templateVersion}</span>
                     <span aria-hidden>·</span>

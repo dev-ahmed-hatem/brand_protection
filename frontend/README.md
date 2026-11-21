@@ -58,10 +58,12 @@ src/
   components/
     ui/primitives.tsx     Card, Button, chips, Num, Chevron, Pagination, SortableTH…
     ui/DataTable.tsx      the one table every list uses (server component)
-    chrome/nav.tsx        dark rail: collapse, drawer, quick access, skip link
+    chrome/nav.tsx        dark rail: collapse, quick access, skip link
+    chrome/drawer.tsx     the one mobile drawer, shared by both shells
     chrome/icons.tsx      hand-drawn inline icon set
     chrome/shell.tsx      console + portal shells (server)
-    chrome/interactive.tsx client bits: locale toggle, tenant switcher, tabs
+    chrome/interactive.tsx client bits: locale toggle, tenant switcher, tabs,
+                           nav links, account menu
     domain/charts.tsx     inline-SVG charts, no charting library
     domain/evidence.tsx   evidence / score / agent / history panels
   lib/
@@ -85,7 +87,30 @@ neutral content, soft two-layer elevation, 10px radii, one confident accent.
 An earlier pass aimed at "editorial" — warm paper ground, serif headings,
 paper grain, 3px radii, inset bevels — and that combination read as a
 Windows-XP dialog. If you are tempted to reintroduce any of those five
-things, that is why they are gone.
+things, that is why they are gone. 4px (`rounded-xs`) is the floor for
+anything with a border or a fill; the only shapes below it are four
+severity swatches at 8px and smaller, where a radius is a mark rather
+than chrome.
+
+**Nine type sizes exist and nothing between them.** The steps are named for
+roles — `text-micro`, `text-meta`, `text-body`, `text-ui`, `text-title`,
+`text-subhead`, `text-head`, `text-display`, `text-hero` — and defined as
+`--text-*` in `globals.css`. Before the scale there were twenty sizes across
+twenty-three files, including four pairs half a pixel apart (11/11.5,
+12/12.5, 14/14.5, 21/22): invisible side by side, but enough that the same
+role rendered differently from one screen to the next, which is what reads
+as assembled rather than designed. The ratios are deliberately tight — a
+dense console needs four usable text sizes within 3px of each other, so this
+is not a 1.25 modular scale, and the jumps widen only above `title` where
+display type carries the hierarchy. Reach for the role; if no role fits, the
+screen needs different structure, not a twentieth size. `.label` reads its
+size from `--text-meta` for the same reason.
+
+The four small steps are bumped ~7% under `html[dir="rtl"]` and the display
+steps are not: Arabic at 11.5px has no ascenders to carry the eye and needs
+the pixel, while Arabic headings are already optically larger at a given px
+and grow into wrapped page titles. One block in `globals.css`, not per call
+site.
 
 **Tokens are semantic, not literal.** `--color-surface`, never
 `--color-white`. There is no dark theme yet, but the token names are already
@@ -95,7 +120,7 @@ block in `app/globals.css` and changing no components.
 **Depth is elevation, not shadow-on-everything.** Four surfaces: `page`
 (ground) → `surface` (card) → `sunken` (fill inside a card) → `inset`
 (tracks, wells). Real shadows are reserved for things that genuinely float:
-menus, the drawer, the mobile trigger.
+menus and the drawer.
 
 **Severity has THREE colour sets and they are not interchangeable.** Each
 level has a fill (dots, spines, chart bars), a `-ring` 1px boundary drawn on
@@ -106,7 +131,11 @@ mark's legibility rests on its boundary rather than its fill. The ramp is
 ordered by lightness so the sequence survives protanopia, deuteranopia and
 tritanopia, and it was stepped against a palette validator — the obvious
 Tailwind-style ramp fails adjacent-pair separation at ΔE 2.9 under
-deuteranopia. The same fill/ink split applies to takedown pipeline states.
+deuteranopia. The same fill/ink split applies to takedown pipeline states, which live in
+`globals.css` as tokens too — they reuse the status fills wherever the
+meaning already matches (amber waits on a person, green is done, red is
+refused) and add exactly two of their own, `--color-stage-draft` and
+`--color-stage-sent`, for the two in-flight queues.
 
 **Motion is compositor-only.** Only `transform` and `opacity` are animated,
 120–180ms, on hover/focus/open. Those never trigger layout or paint, so they
@@ -148,12 +177,33 @@ weight because the set is small enough to keep that way.
 
 - Skip link as the first focusable element on every screen; `<main id="main">`.
 - Quick access: `/` or Ctrl/Cmd-K focuses the search field from anywhere.
-- Menu toggle (mobile drawer, with Escape-to-close, scroll lock and focus
-  move) and a rail collapse control, both properly labelled.
+- The mobile drawer traps Tab, closes on Escape and on a route change,
+  locks body scroll and moves focus into the panel; the hamburger that
+  opens it is labelled and carries `aria-expanded`.
+- The rail's collapse control renders both labels and lets CSS show one,
+  which is also what gives it the right accessible name in each state —
+  `display: none` content is excluded from the name computation.
+- Touch targets clear 40px under a coarse pointer (`.tap`), and form text
+  is 16px there so mobile Safari does not zoom the page on focus and leave
+  it zoomed.
 - Sortable column heads carry `aria-sort`; pagination is a labelled `<nav>`.
 - Focus is never removed — a 2px accent ring, switched to the lighter accent
   inside `.on-dark` so it stays visible on the rail.
 - Severity never relies on colour alone; every chip pairs a dot with a word.
+- Anything that navigates is an anchor (`<LinkButton>`), never a `<button>`
+  nested inside one.
+
+### Responsive
+
+The page never scrolls sideways. Tables do, each inside its own `.scroll-x`
+container, which carries a pure-CSS scroll shadow so a column cut off at the
+edge is visible rather than something you discover by swiping.
+
+Below `lg` the console's rail becomes the shared drawer, opened from the top
+bar; the portal does the same below `md`, where its four nav pills stop
+fitting. The trend chart ships two geometries rather than one scaled SVG —
+a 760-unit viewBox squeezed into 330px renders its axis labels at about four
+pixels. CSS picks one, so the chart still works with no client JavaScript.
 
 ### RTL is enforced by two components, not by vigilance
 
@@ -177,6 +227,20 @@ For plain-string props where an element is impossible — `hint`, `title`,
 `aria-label` — use `lri()` from `lib/format.ts`, which wraps a string in
 U+2066…U+2069. Order matters: LRI opens, PDI closes.
 
+**`<DateText>` wraps every localized date**, and `<Num>` must not. In
+Arabic a formatted date carries a month *name*, so `.num`'s `direction: ltr`
+lays the parts out left to right and `21 نوفمبر 2026` renders as 21 · 2026 ·
+نوفمبر — the year wedged between the day and the month. `.date` keeps the
+tabular figures and the isolation (so a neighbouring `·` or `—` cannot leak
+in) and drops the direction override, letting the run order itself from the
+paragraph. `<Num>` stays correct for figures, ratios and times, which carry
+no month in any locale. A date *range* goes inside one `<DateText>`, not one
+per date — same rule as `115 / 130`.
+
+For string props, `fsi()` rather than `lri()`: first-strong isolate fences
+the run off but takes its direction from the run's own first strong
+character, which is what a date needs and what `lri()` gets wrong.
+
 **`<Chevron>`** handles direction-aware arrows. The obvious Tailwind
 spelling, `rtl:-scale-x-100 rtl:group-open:rotate-90`, composes to
 `scaleX(-1) rotate(90deg)` and makes the open arrow point **up** in Arabic.
@@ -196,6 +260,8 @@ Useful guards when adding screens:
 grep -rnoE 'className="[^"]*(ml|mr|pl|pr|text-left|text-right)-' src --include=*.tsx | grep -v 'rtl:'
 # .num on a block element
 grep -rnoE '<(dd|p|div|h[1-6])[^>]*className="num' src --include=*.tsx
+# a localized date forced LTR — must be <DateText>, never <Num>
+grep -rnE '<Num[^>]*>\s*\{fmtDate|className="num[^"]*">\{fmtDate' src --include=*.tsx
 ```
 
 ## Wiring it to the real API

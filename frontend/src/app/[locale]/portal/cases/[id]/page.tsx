@@ -11,15 +11,16 @@ import {
   CardHead,
   Chevron,
   DataRow,
+  DateText,
   Hash,
   Identifier,
   Note,
   Num,
   SeverityBanner,
   StateChip,
+  TableWrap,
   TD,
   TH,
-  TableWrap,
 } from "@/components/ui/primitives";
 import { CapturedPageMock } from "@/components/domain/evidence";
 
@@ -59,7 +60,7 @@ export default async function PortalCaseDetail({
 
   return (
     <div className="flex flex-col gap-5">
-      <nav className="flex items-center gap-1.5 text-[12.5px] text-ink-3">
+      <nav className="flex items-center gap-1.5 text-body text-ink-3">
         <Link href={`/${locale}/portal/cases`} className="hover:text-ink hover:underline">
           {t("portal.yourCases")}
         </Link>
@@ -75,10 +76,10 @@ export default async function PortalCaseDetail({
                 <SeverityBanner severity={kase.severity} label={t(`severity.${kase.severity}`)} />
                 <StateChip state={kase.state} label={t(`state.${kase.state}`)} />
               </div>
-              <h1 className="display min-w-0 text-[21px] leading-tight">
+              <h1 className="display min-w-0 text-head leading-tight">
                 <Identifier value={kase.identifier} punycode={kase.punycode} confusable={kase.confusable} />
               </h1>
-              <p className="text-[12.5px] text-ink-3">
+              <p className="text-body text-ink-3">
                 {t(`abuse.${kase.abuseType}`)} · {t(`hosting.${kase.hostingState}`)}
               </p>
             </div>
@@ -88,7 +89,7 @@ export default async function PortalCaseDetail({
                 <Button variant="primary" size="sm">
                   {t("portal.confirmRemediation")}
                 </Button>
-                <p className="max-w-[30ch] text-end text-[11.5px] leading-snug text-ink-3">
+                <p className="max-w-[30ch] text-end text-meta leading-snug text-ink-3">
                   {t("portal.confirmHint")}
                 </p>
               </div>
@@ -98,16 +99,22 @@ export default async function PortalCaseDetail({
           <dl className="grid grid-cols-2 gap-x-6 gap-y-3 border-t border-border pt-3.5 sm:grid-cols-4">
             {(
               [
-                [t("cases.detected"), fmtDate(kase.firstDetected, locale), "num"],
-                [t("cases.lastSeen"), fmtDate(kase.lastSeen, locale), "num"],
+                [t("cases.detected"), fmtDate(kase.firstDetected, locale), "date"],
+                [t("cases.lastSeen"), fmtDate(kase.lastSeen, locale), "date"],
                 [t("cases.detections"), fmtNum(kase.detections, locale), "num"],
                 [t("cases.reference"), kase.ref, "ident"],
               ] as const
             ).map(([label, value, kind]) => (
               <div key={label} className="flex min-w-0 flex-col gap-0.5">
                 <dt className="label">{label}</dt>
-                <dd className="min-w-0 truncate text-[13px] text-ink">
-                  {kind === "num" ? <Num>{value}</Num> : <span className="ident">{value}</span>}
+                <dd className="min-w-0 truncate text-ui text-ink">
+                  {kind === "num" ? (
+                    <Num>{value}</Num>
+                  ) : kind === "date" ? (
+                    <DateText>{value}</DateText>
+                  ) : (
+                    <span className="ident">{value}</span>
+                  )}
                 </dd>
               </div>
             ))}
@@ -120,12 +127,12 @@ export default async function PortalCaseDetail({
           <CardBody className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
             <div>
               <p className="label">{t("portal.confirmed")}</p>
-              <p className="mt-0.5 text-[13px] text-ink">
+              <p className="mt-0.5 text-ui text-ink">
                 {t("portal.confirmedBy")}: {kase.remediationConfirmedBy}
               </p>
             </div>
-            <p className="text-[12px] text-ink-3">
-              <Num>{fmtDateTime(kase.remediationConfirmedAt!, locale)}</Num>
+            <p className="text-body text-ink-3">
+              <DateText>{fmtDateTime(kase.remediationConfirmedAt!, locale)}</DateText>
             </p>
           </CardBody>
         </Card>
@@ -188,7 +195,7 @@ export default async function PortalCaseDetail({
                   {kase.evidence.slice(0, 6).map((e) => (
                     <tr key={e.id}>
                       <TD>
-                        <span className="text-[12.5px] text-ink">
+                        <span className="text-body text-ink">
                           {t(
                             {
                               screenshot_full: "caseDetail.fullPage",
@@ -227,19 +234,19 @@ export default async function PortalCaseDetail({
             kase.comments.map((c) => (
               <div key={c.id} className="flex flex-col gap-1.5">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-[12.5px] font-medium text-ink">{c.author}</span>
-                  <span className="text-[11.5px] text-ink-3">{t(`roles.${c.role}`)}</span>
-                  <span className="num ms-auto text-[11.5px] text-ink-3">
+                  <span className="text-body font-medium text-ink">{c.author}</span>
+                  <span className="text-meta text-ink-3">{t(`roles.${c.role}`)}</span>
+                  <span className="date ms-auto text-meta text-ink-3">
                     {fmtDateTime(c.at, locale)}
                   </span>
                 </div>
-                <p className="border-s-2 border-s-accent-line ps-3 text-[13px] leading-relaxed text-ink-2">
+                <p className="border-s-2 border-s-accent-border ps-3 text-ui leading-relaxed text-ink-2">
                   {locale === "ar" ? c.bodyAr : c.body}
                 </p>
               </div>
             ))
           ) : (
-            <p className="py-2 text-[13px] text-ink-3">{t("common.noResults")}</p>
+            <p className="py-2 text-ui text-ink-3">{t("common.noResults")}</p>
           )}
 
           <div className="flex flex-col gap-2 border-t border-border pt-4">
@@ -249,7 +256,7 @@ export default async function PortalCaseDetail({
             <textarea
               id="portal-comment"
               rows={3}
-              className="w-full rounded-[var(--radius-sm)] border border-border-strong bg-surface px-3 py-2 text-[13px] text-ink placeholder:text-muted"
+              className="w-full rounded-sm border border-border-strong bg-surface px-3 py-2 text-ui text-ink placeholder:text-muted"
               placeholder={t("portal.commentHint")}
             />
             <div className="flex justify-end">

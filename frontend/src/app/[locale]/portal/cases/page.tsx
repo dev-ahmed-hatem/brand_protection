@@ -14,7 +14,7 @@ import {
 } from "@/lib/tableState";
 import { DataTable, tableLabels, type Column } from "@/components/ui/DataTable";
 import {
-  Button,
+  LinkButton,
   Card,
   CardHead,
   FilterChip,
@@ -103,7 +103,8 @@ export default async function PortalCasesPage({
       label: t("abuse.label"),
       sortable: true,
       width: "176px",
-      cell: (c) => <span className="text-[12px] text-ink-2">{t(`abuse.${c.abuseType}`)}</span>,
+      hideBelow: "md",
+      cell: (c) => <span className="text-body text-ink-2">{t(`abuse.${c.abuseType}`)}</span>,
     },
     {
       key: "state",
@@ -117,10 +118,10 @@ export default async function PortalCasesPage({
       label: t("cases.detected"),
       sortable: true,
       align: "end",
-      width: "108px",
-      hideBelow: "sm",
+      width: "126px",
+      hideBelow: "md",
       cell: (c) => (
-        <span className="num text-[11.5px] text-ink-2">{fmtDate(c.firstDetected, locale)}</span>
+        <span className="date text-meta text-ink-2">{fmtDate(c.firstDetected, locale)}</span>
       ),
     },
     {
@@ -129,7 +130,7 @@ export default async function PortalCasesPage({
       sortable: true,
       align: "end",
       width: "88px",
-      cell: (c) => <span className="num text-[12px] text-ink-3">{age(c.lastSeen)}</span>,
+      cell: (c) => <span className="num text-body text-ink-3">{age(c.lastSeen)}</span>,
     },
   ];
 
@@ -182,21 +183,19 @@ export default async function PortalCasesPage({
           href={href}
           labels={tableLabels(t)}
           rowKey={(c) => c.id}
-          minWidth="900px"
+          minWidth="560px"
           emptyAction={
             state.lists.sev.length ? (
-              <Link href={href({ sev: null, page: null })}>
-                <Button size="sm" variant="subtle">
-                  {t("common.clearAll")}
-                </Button>
-              </Link>
+              <LinkButton href={href({ sev: null, page: null })} size="sm" variant="subtle">
+                {t("common.clearAll")}
+              </LinkButton>
             ) : undefined
           }
         />
       </Card>
 
       <Note tone="neutral">{t("portal.evidenceNote")}</Note>
-      <p className="text-[12px] text-ink-3">
+      <p className="text-body text-ink-3">
         <span className="num font-medium text-ink-2">{fmtNum(all.length, locale)}</span>{" "}
         {t("common.total").toLowerCase()}
       </p>

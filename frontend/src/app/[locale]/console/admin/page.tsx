@@ -65,22 +65,22 @@ export default async function AdminPage({
                   >
                     <TenantMark mark={x.mark} accent={x.accent} size="lg" />
                     <span className="flex min-w-0 flex-col">
-                      <span className="display truncate text-[16px] group-hover:underline">
+                      <span className="display truncate text-subhead group-hover:underline">
                         {locale === "ar" ? x.nameAr : x.name}
                       </span>
-                      <span className="truncate text-[12px] text-ink-3">
+                      <span className="truncate text-body text-ink-3">
                         {locale === "ar" ? x.sectorAr : x.sector}
                       </span>
                     </span>
                   </Link>
 
                   <span className="flex shrink-0 flex-col items-end gap-1">
-                    <span className="rounded-[var(--radius-sm)] border border-border-strong bg-sunken px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-ink-2">
+                    <span className="rounded-sm border border-border-strong bg-sunken px-1.5 py-0.5 text-meta font-semibold uppercase tracking-wide text-ink-2">
                       {t(`admin.${x.tier}`)}
                     </span>
                     <span
                       className={cn(
-                        "flex items-center gap-1.5 text-[11.5px] font-medium",
+                        "flex items-center gap-1.5 text-meta font-medium",
                         x.lifecycle === "active" ? "text-ok-ink" : "text-med-ink",
                       )}
                     >
@@ -96,7 +96,7 @@ export default async function AdminPage({
                   </span>
                 </div>
 
-                <dl className="grid grid-cols-4 gap-x-4 gap-y-2 border-y border-border py-3">
+                <dl className="grid grid-cols-2 gap-x-4 gap-y-3 border-y border-border py-3 sm:grid-cols-4">
                   {[
                     [t("dashboard.openCases"), fmtNum(counts.open, locale), counts.critical > 0],
                     [t("severity.critical"), fmtNum(counts.critical, locale), counts.critical > 0],
@@ -107,7 +107,7 @@ export default async function AdminPage({
                       <dt className="label truncate">{label}</dt>
                       <dd
                         className={cn(
-                          "num text-[17px] font-medium leading-none",
+                          "num text-subhead font-medium leading-none",
                           alert ? "text-crit-ink" : "text-ink",
                         )}
                       >
@@ -122,11 +122,11 @@ export default async function AdminPage({
                     <div className="flex flex-col gap-1">
                       <div className="flex items-baseline justify-between gap-2">
                         <span className="label truncate">{t("admin.limits.domains")}</span>
-                        <span className="num shrink-0 text-[11.5px] text-ink-2">
+                        <span className="num shrink-0 text-meta text-ink-2">
                           {fmtNum(domainQuota.usage ?? 0, locale)} /{" "}
                           {fmtNum(domainQuota.usageOf, locale)}
                           {domainQuota.overridden ? (
-                            <span className="ms-1.5 rounded-[2px] border border-accent-border bg-accent-subtle px-1 py-px font-sans text-[9.5px] font-bold uppercase tracking-wider text-accent-text">
+                            <span className="ms-1.5 rounded-xs border border-accent-border bg-accent-subtle px-1 py-px font-sans text-micro font-bold uppercase tracking-wider text-accent-text">
                               {t("admin.overridden")}
                             </span>
                           ) : null}
@@ -142,7 +142,7 @@ export default async function AdminPage({
                     </div>
                   ) : null}
 
-                  <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-[11.5px]">
+                  <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-meta">
                     <span className="text-ink-3">
                       {t("admin.cadence")}:{" "}
                       <span className="font-medium text-ink-2">{t(`admin.${x.cadence}`)}</span>
@@ -161,7 +161,7 @@ export default async function AdminPage({
                   {x.brandSeedExpires ? (
                     <p
                       className={cn(
-                        "text-[11.5px]",
+                        "text-meta",
                         seedExpiring ? "font-medium text-med-ink" : "text-ink-3",
                       )}
                     >
@@ -169,7 +169,7 @@ export default async function AdminPage({
                       {fmtDate(x.brandSeedExpires, locale)}
                     </p>
                   ) : (
-                    <p className="text-[11.5px] font-medium text-crit-ink">
+                    <p className="text-meta font-medium text-crit-ink">
                       {t("admin.brandSeed")}: {t("common.none")} — {t("admin.brandSeedHint")}
                     </p>
                   )}
@@ -210,16 +210,16 @@ export default async function AdminPage({
               ].map(([limit, basic, pro, ent]) => (
                 <tr key={limit}>
                   <TD>
-                    <span className="text-[12.5px] text-ink">{limit}</span>
+                    <span className="text-body text-ink">{limit}</span>
                   </TD>
                   <TD align="end">
-                    <span className="num text-[12.5px] text-ink-2">{basic}</span>
+                    <span className="num text-body text-ink-2">{basic}</span>
                   </TD>
                   <TD align="end">
-                    <span className="num text-[12.5px] text-ink-2">{pro}</span>
+                    <span className="num text-body text-ink-2">{pro}</span>
                   </TD>
                   <TD align="end">
-                    <span className="num text-[12.5px] text-ink-2">{ent}</span>
+                    <span className="num text-body text-ink-2">{ent}</span>
                   </TD>
                 </tr>
               ))}

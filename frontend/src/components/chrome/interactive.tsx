@@ -2,36 +2,101 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { Locale } from "@/i18n";
 import { LOCALES } from "@/i18n";
 import { Chevron, TenantMark, cn } from "@/components/ui/primitives";
+import {
+  IconAssets,
+  IconCases,
+  IconChevronDown,
+  IconDashboard,
+  IconExternal,
+  IconReports,
+  IconSignOut,
+} from "./icons";
 
-/** Tab-style nav link, used by the portal's horizontal nav. The console
- *  rail renders its own items (see nav.tsx), so this only needs the tab
- *  treatment. The underline scales on X only — compositor-only. */
+/* The portal's nav icons, resolved from a string key for the same reason
+ * the rail's are (see nav.tsx): a server component cannot hand a client
+ * component a function, but it can hand it a key. */
+const NAV_LINK_ICONS = {
+  dashboard: IconDashboard,
+  cases: IconCases,
+  assets: IconAssets,
+  reports: IconReports,
+} as const;
+
+export type NavLinkIcon = keyof typeof NAV_LINK_ICONS;
+
+/** Nav link for a horizontal bar.
+ *
+ *  Two treatments. `tab` is the console's understated underline. `pill` is
+ *  the portal's: a filled, rounded destination with its own icon, which is
+ *  what an occasional visitor can actually aim at — the 13px underlined
+ *  text the portal used before gave a thumb a 30px-tall target with no
+ *  visible boundary, and read as a row of links rather than a navigation.
+ *
+ *  The underline and the fill both scale on X only, so the active marker is
+ *  compositor-only and cannot reflow the bar. */
 export function NavLink({
   href,
   children,
   variant = "tab",
+  icon,
+  count,
 }: {
   href: string;
   children: ReactNode;
-  variant?: "tab";
+  variant?: "tab" | "pill";
+  /** Resolved from a key: a function cannot cross the server boundary. */
+  icon?: NavLinkIcon;
+  count?: number;
 }) {
   const pathname = usePathname();
   const seg = href.split("/").filter(Boolean);
   const last = seg[seg.length - 1];
   const isIndex = last === "console" || last === "portal" || seg.length <= 2;
   const active = isIndex ? pathname === href : pathname.startsWith(href);
-  void variant;
+  const Icon = icon ? NAV_LINK_ICONS[icon] : null;
+
+  if (variant === "pill") {
+    return (
+      <Link
+        href={href}
+        aria-current={active ? "page" : undefined}
+        className={cn(
+          "tap t-fast relative inline-flex shrink-0 items-center gap-2 rounded-sm px-3 py-2 text-ui font-medium",
+          active
+            ? "bg-accent-subtle text-accent-text"
+            : "text-ink-2 hover:bg-sunken hover:text-ink",
+        )}
+      >
+        {Icon ? (
+          <Icon
+            className={cn("size-[17px] shrink-0", active ? "text-accent" : "text-ink-3")}
+          />
+        ) : null}
+        <span className="whitespace-nowrap">{children}</span>
+        {count ? (
+          <span
+            className={cn(
+              "num inline-flex min-w-[20px] items-center justify-center rounded-pill px-1.5 text-micro font-semibold leading-[18px]",
+              active ? "bg-accent text-white" : "bg-inset text-ink-2",
+            )}
+          >
+            {count}
+          </span>
+        ) : null}
+      </Link>
+    );
+  }
 
   return (
     <Link
       href={href}
       aria-current={active ? "page" : undefined}
       className={cn(
-        "t-fast relative whitespace-nowrap px-3 py-3 text-[13px] font-medium",
+        "tap t-fast relative whitespace-nowrap px-3 py-3 text-ui font-medium",
         active ? "text-ink" : "text-ink-3 hover:text-ink",
       )}
     >
@@ -61,7 +126,7 @@ export function LocaleToggle({ locale, label }: { locale: Locale; label: string 
 
   return (
     <div
-      className="inline-flex shrink-0 overflow-hidden rounded-[var(--radius-sm)] border border-border bg-surface"
+      className="inline-flex shrink-0 overflow-hidden rounded-sm border border-border bg-surface"
       role="group"
       aria-label={label}
     >
@@ -71,7 +136,7 @@ export function LocaleToggle({ locale, label }: { locale: Locale; label: string 
           href={swap(l)}
           aria-current={l === locale ? "true" : undefined}
           className={cn(
-            "px-2 py-1 text-[11.5px] font-semibold uppercase tracking-wider transition-colors",
+            "px-2 py-1 text-meta font-semibold uppercase tracking-wider transition-colors",
             l === locale ? "bg-ink text-surface" : "text-ink-3 hover:bg-sunken hover:text-ink",
           )}
           lang={l}
@@ -109,12 +174,12 @@ export function TenantSwitcher({
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         aria-haspopup="listbox"
-        className="flex items-center gap-2 rounded-[var(--radius-sm)] border border-border bg-surface px-2 py-1.5 text-[13px] hover:bg-sunken"
+        className="flex items-center gap-2 rounded-sm border border-border bg-surface px-2 py-1.5 text-ui hover:bg-sunken"
       >
         {current ? (
           <TenantMark mark={current.mark} accent={current.accent} size="sm" />
         ) : (
-          <span aria-hidden className="inline-flex size-5 shrink-0 items-center justify-center rounded-[3px] border border-border-strong text-[9px] font-semibold text-ink-3">
+          <span aria-hidden className="inline-flex size-5 shrink-0 items-center justify-center rounded-xs border border-border-strong text-micro font-semibold text-ink-3">
             ∗
           </span>
         )}
@@ -132,7 +197,7 @@ export function TenantSwitcher({
           <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} aria-hidden />
           <ul
             role="listbox"
-            className="absolute start-0 top-[calc(100%+4px)] z-40 w-[260px] overflow-hidden rounded-[var(--radius-md)] border border-border-strong bg-surface shadow-[0_6px_20px_rgba(21,20,15,0.12)]"
+            className="absolute start-0 top-[calc(100%+4px)] z-40 w-[260px] overflow-hidden rounded-md border border-border-strong bg-surface shadow-lg"
           >
             <li>
               <button
@@ -142,9 +207,9 @@ export function TenantSwitcher({
                   setOpen(false);
                   router.refresh();
                 }}
-                className="flex w-full items-center gap-2 border-b border-border px-3 py-2 text-start text-[13px] hover:bg-sunken"
+                className="flex w-full items-center gap-2 border-b border-border px-3 py-2 text-start text-ui hover:bg-sunken"
               >
-                <span aria-hidden className="inline-flex size-5 shrink-0 items-center justify-center rounded-[3px] border border-border-strong text-[9px] text-ink-3">
+                <span aria-hidden className="inline-flex size-5 shrink-0 items-center justify-center rounded-xs border border-border-strong text-micro text-ink-3">
                   ∗
                 </span>
                 <span className="font-medium">{`${tenantLabel}: ${allLabel}`}</span>
@@ -158,12 +223,12 @@ export function TenantSwitcher({
                     setSelected(x.id);
                     setOpen(false);
                   }}
-                  className="flex w-full items-center gap-2 border-b border-border px-3 py-2 text-start text-[13px] last:border-0 hover:bg-sunken"
+                  className="flex w-full items-center gap-2 border-b border-border px-3 py-2 text-start text-ui last:border-0 hover:bg-sunken"
                   lang={locale}
                 >
                   <TenantMark mark={x.mark} accent={x.accent} size="sm" />
                   <span className="min-w-0 flex-1 truncate">{x.name}</span>
-                  <span className="num shrink-0 text-[11.5px] text-ink-3">{x.openCases}</span>
+                  <span className="num shrink-0 text-meta text-ink-3">{x.openCases}</span>
                 </button>
               </li>
             ))}
@@ -192,7 +257,7 @@ export function Tabs({
 
   return (
     <div className="flex flex-col">
-      <div role="tablist" className="flex gap-0.5 overflow-x-auto border-b border-border-strong">
+      <div role="tablist" className="scroll-strip flex gap-0.5 border-b border-border-strong">
         {panels.map((tab) => {
           const isActive = tab.id === active;
           return (
@@ -205,13 +270,13 @@ export function Tabs({
               aria-controls={`${baseId}-panel-${tab.id}`}
               onClick={() => setActive(tab.id)}
               className={cn(
-                "relative flex shrink-0 items-center gap-1.5 whitespace-nowrap px-3 py-2 text-[13px] transition-colors",
+                "relative flex shrink-0 items-center gap-1.5 whitespace-nowrap px-3 py-2 text-ui transition-colors",
                 isActive ? "font-medium text-ink" : "text-ink-3 hover:text-ink",
               )}
             >
               {tab.label}
               {tab.count != null ? (
-                <span className="num text-[11px] text-ink-3">{tab.count}</span>
+                <span className="num text-meta text-ink-3">{tab.count}</span>
               ) : null}
               <span
                 aria-hidden
@@ -253,7 +318,7 @@ export function Disclosure({
 }) {
   return (
     <details open={defaultOpen} className="group">
-      <summary className="flex cursor-pointer list-none items-center gap-1.5 text-[12.5px] font-medium text-accent hover:underline">
+      <summary className="flex cursor-pointer list-none items-center gap-1.5 text-body font-medium text-accent hover:underline">
         {/* Two chevrons rather than one CSS-rotated glyph: `details[open]`
             cannot be read from a child's class list, and composing a mirror
             with a rotation is what previously made the Arabic arrow point
@@ -264,5 +329,218 @@ export function Disclosure({
       </summary>
       <div className="pt-3">{children}</div>
     </details>
+  );
+}
+
+/* ─────────────────────────────────────────────────────────────────────────
+ * Account menu.
+ *
+ * The portal previously showed a name, a role and an avatar as three inert
+ * spans — and the name and role were `hidden sm:flex`, so on a phone the
+ * only thing identifying the signed-in user was two initials in a circle,
+ * with no way to sign out at all. This turns that corner into a real menu.
+ *
+ * Deliberately a plain button + list rather than a `<select>` or a
+ * roving-tabindex menubar: the contents are links and one action, so native
+ * Tab order through them is the behaviour a user already expects, and Tab
+ * also closes the menu by leaving it.
+ * ───────────────────────────────────────────────────────────────────────── */
+
+export function AccountMenu({
+  name,
+  role,
+  initials,
+  tone = "light",
+  labels,
+  switchHref,
+  switchLabel,
+}: {
+  name: string;
+  role: string;
+  initials: string;
+  /** `tinted` sits on the portal's tenant-coloured bar. */
+  tone?: "light" | "tinted";
+  labels: { account: string; signOut: string };
+  switchHref: string;
+  switchLabel: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement | null>(null);
+
+  // Escape closes; so does focus leaving the subtree, which is what makes
+  // Tab feel right without trapping it. `focusout` fires before the next
+  // element receives focus, so `relatedTarget` is the one to test.
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setOpen(false);
+        root.current?.querySelector("button")?.focus();
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open]);
+
+  return (
+    <div
+      ref={root}
+      className="relative shrink-0"
+      // React's onBlur IS focusout — it bubbles, unlike the DOM's blur —
+      // so one handler on the wrapper closes the menu as soon as focus
+      // leaves the subtree. `relatedTarget` is where focus is going.
+      onBlur={(e) => {
+        if (!root.current?.contains(e.relatedTarget)) setOpen(false);
+      }}
+    >
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        aria-haspopup="menu"
+        aria-label={`${labels.account}: ${name}`}
+        className={cn(
+          "tap t-fast flex items-center gap-2 rounded-pill py-1 ps-1 pe-1 sm:pe-2",
+          tone === "tinted" ? "hover:bg-sunken" : "hover:bg-sunken",
+        )}
+      >
+        <span
+          aria-hidden
+          className="inline-flex size-8 shrink-0 items-center justify-center rounded-pill bg-accent-subtle font-mono text-meta font-semibold text-accent-text"
+        >
+          {initials}
+        </span>
+        {/* The name is the thing worth the horizontal space; the role is
+            detail that the open menu repeats, so it drops out first. */}
+        <span className="hidden min-w-0 flex-col items-start leading-tight md:flex">
+          <span className="max-w-[16ch] truncate text-body font-medium text-ink">{name}</span>
+          <span className="max-w-[16ch] truncate text-meta text-ink-3">{role}</span>
+        </span>
+        <IconChevronDown className="hidden size-3.5 shrink-0 text-ink-3 sm:block" />
+      </button>
+
+      {open ? (
+        <>
+          <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} aria-hidden />
+          <div
+            role="menu"
+            aria-label={labels.account}
+            className="pop-in absolute end-0 top-[calc(100%+6px)] z-40 w-[248px] overflow-hidden rounded-md border border-border-strong bg-surface shadow-lg"
+          >
+            <div className="flex items-center gap-2.5 border-b border-border px-3 py-3">
+              <span
+                aria-hidden
+                className="inline-flex size-9 shrink-0 items-center justify-center rounded-pill bg-accent-subtle font-mono text-body font-semibold text-accent-text"
+              >
+                {initials}
+              </span>
+              <span className="flex min-w-0 flex-col leading-tight">
+                <span className="truncate text-ui font-medium text-ink">{name}</span>
+                <span className="truncate text-meta text-ink-3">{role}</span>
+              </span>
+            </div>
+
+            <Link
+              href={switchHref}
+              role="menuitem"
+              className="tap t-fast flex items-center gap-2.5 px-3 py-2.5 text-ui text-ink-2 hover:bg-sunken hover:text-ink"
+            >
+              <IconExternal className="size-[16px] shrink-0 text-ink-3" />
+              <span className="min-w-0 truncate">{switchLabel}</span>
+            </Link>
+
+            <button
+              type="button"
+              role="menuitem"
+              className="tap t-fast flex w-full items-center gap-2.5 border-t border-border px-3 py-2.5 text-start text-ui text-ink-2 hover:bg-sunken hover:text-ink"
+            >
+              <IconSignOut className="size-[16px] shrink-0 text-ink-3" />
+              <span className="min-w-0 truncate">{labels.signOut}</span>
+            </button>
+          </div>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * The account block as it appears at the foot of the mobile drawer, where
+ * there is room to show it open rather than behind a second tap.
+ */
+export function DrawerAccount({
+  name,
+  role,
+  initials,
+  labels,
+}: {
+  name: string;
+  role: string;
+  initials: string;
+  labels: { signOut: string };
+}) {
+  return (
+    <div className="flex flex-col gap-1 border-t border-border px-3 py-3">
+      <div className="flex items-center gap-2.5 px-1 py-1.5">
+        <span
+          aria-hidden
+          className="inline-flex size-9 shrink-0 items-center justify-center rounded-pill bg-accent-subtle font-mono text-body font-semibold text-accent-text"
+        >
+          {initials}
+        </span>
+        <span className="flex min-w-0 flex-col leading-tight">
+          <span className="truncate text-ui font-medium text-ink">{name}</span>
+          <span className="truncate text-meta text-ink-3">{role}</span>
+        </span>
+      </div>
+      <button
+        type="button"
+        className="tap t-fast flex w-full items-center gap-2.5 rounded-sm px-1 py-2 text-start text-ui text-ink-2 hover:bg-sunken hover:text-ink"
+      >
+        <IconSignOut className="size-[17px] shrink-0 text-ink-3" />
+        {labels.signOut}
+      </button>
+    </div>
+  );
+}
+
+/** A nav entry inside the portal's drawer. Full-width, 44px, icon-led. */
+export function DrawerLink({
+  href,
+  children,
+  icon,
+  count,
+}: {
+  href: string;
+  children: ReactNode;
+  icon?: NavLinkIcon;
+  count?: number;
+}) {
+  const pathname = usePathname();
+  const seg = href.split("/").filter(Boolean);
+  const last = seg[seg.length - 1];
+  const isIndex = last === "portal" || seg.length <= 2;
+  const active = isIndex ? pathname === href : pathname.startsWith(href);
+  const Icon = icon ? NAV_LINK_ICONS[icon] : null;
+
+  return (
+    <Link
+      href={href}
+      aria-current={active ? "page" : undefined}
+      className={cn(
+        "tap t-fast flex items-center gap-3 rounded-sm px-3 py-2.5 text-ui",
+        active ? "bg-accent-subtle font-medium text-accent-text" : "text-ink-2 hover:bg-sunken",
+      )}
+    >
+      {Icon ? (
+        <Icon className={cn("size-[18px] shrink-0", active ? "text-accent" : "text-ink-3")} />
+      ) : null}
+      <span className="min-w-0 flex-1 truncate">{children}</span>
+      {count ? (
+        <span className="num shrink-0 rounded-pill bg-inset px-1.5 text-micro font-semibold leading-[18px] text-ink-2">
+          {count}
+        </span>
+      ) : null}
+    </Link>
   );
 }

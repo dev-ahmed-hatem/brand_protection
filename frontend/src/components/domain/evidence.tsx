@@ -1,19 +1,20 @@
 import type { Locale, T } from "@/i18n";
 import type { Case, EvidenceObject } from "@/lib/types";
-import { fmtBytes, fmtDateTime, fmtNum, fmtPct, lri } from "@/lib/format";
+import { fmtBytes, fmtDateTime, fmtNum, fmtPct, fsi, lri } from "@/lib/format";
 import {
   Card,
   CardBody,
   CardHead,
+  cn,
   DataRow,
+  DateText,
   Hash,
   Meter,
   Note,
   Num,
+  TableWrap,
   TD,
   TH,
-  TableWrap,
-  cn,
 } from "@/components/ui/primitives";
 import { Disclosure } from "@/components/chrome/interactive";
 
@@ -48,7 +49,7 @@ export function CapturedPageMock({
 }) {
   return (
     <figure className="flex flex-col gap-2">
-      <div className="relative overflow-hidden rounded-[var(--radius-sm)] border border-border-strong bg-sunken">
+      <div className="relative overflow-hidden rounded-sm border border-border-strong bg-sunken">
         {/* Browser chrome strip — establishes that this is a page capture. */}
         <div className="flex items-center gap-1.5 border-b border-border bg-inset px-2.5 py-1.5" dir="ltr">
           <span className="flex gap-1" aria-hidden>
@@ -56,7 +57,7 @@ export function CapturedPageMock({
             <span className="inline-block size-1.5 rounded-full bg-border-strong" />
             <span className="inline-block size-1.5 rounded-full bg-border-strong" />
           </span>
-          <span className="ident ms-1 truncate rounded-[2px] bg-surface px-1.5 py-px text-[9.5px] text-ink-3">
+          <span className="ident ms-1 truncate rounded-xs bg-surface px-1.5 py-px text-micro text-ink-3">
             {label}
           </span>
         </div>
@@ -122,7 +123,7 @@ export function CapturedPageMock({
           )}
         </svg>
       </div>
-      <figcaption className="text-[11.5px] leading-snug text-ink-3">
+      <figcaption className="text-meta leading-snug text-ink-3">
         {locale === "ar"
           ? "رسم تخطيطي يمثّل الصفحة الملتقطة. يعرض النظام الحقيقي صورة PNG من مخزن الأدلة."
           : "Schematic of the captured page. A real deployment renders the stored PNG from the evidence store."}
@@ -192,13 +193,13 @@ export function EvidencePanel({
                 {kase.evidence.map((e) => (
                   <tr key={e.id}>
                     <TD>
-                      <span className="block text-[12.5px] font-medium text-ink">
+                      <span className="block text-body font-medium text-ink">
                         {t(KIND_LABEL[e.kind])}
                       </span>
-                      <span className="ident block text-[10.5px] text-ink-3">{e.id}</span>
+                      <span className="ident block text-micro text-ink-3">{e.id}</span>
                     </TD>
                     <TD align="end">
-                      <span className="num text-[12px] text-ink-2">
+                      <span className="num text-body text-ink-2">
                         {fmtBytes(e.sizeBytes, locale)}
                       </span>
                     </TD>
@@ -206,7 +207,7 @@ export function EvidencePanel({
                       <Hash sha={e.sha256} verified={e.verified} />
                     </TD>
                     <TD align="end">
-                      <span className="num text-[11.5px] text-ink-3">{fmtNum(e.chainIndex, locale)}</span>
+                      <span className="num text-meta text-ink-3">{fmtNum(e.chainIndex, locale)}</span>
                     </TD>
                   </tr>
                 ))}
@@ -221,9 +222,9 @@ export function EvidencePanel({
                   isolated run. */}
               <Note>
                 {locale === "ar" ? "التقطت في" : "Captured"}{" "}
-                <Num>
+                <DateText>
                   {fmtDateTime(kase.evidence[0]?.capturedAt ?? kase.firstDetected, locale)}
-                </Num>{" "}
+                </DateText>{" "}
                 {locale === "ar" ? "بواسطة" : "by"}{" "}
                 <span className="ident">{kase.evidence[0]?.agentVersion ?? "—"}</span>
               </Note>
@@ -245,13 +246,13 @@ export function EvidencePanel({
                 summary={
                   <span className="flex items-center gap-2">
                     {t(KIND_LABEL[e.kind])}
-                    <span className="ident text-[10.5px] font-normal text-ink-3">{e.id}</span>
+                    <span className="ident text-micro font-normal text-ink-3">{e.id}</span>
                   </span>
                 }
               >
                 <pre
                   dir="ltr"
-                  className="max-h-[320px] overflow-auto rounded-[var(--radius-sm)] border border-border bg-sunken p-3 font-mono text-[11.5px] leading-relaxed text-ink-2"
+                  className="max-h-[320px] overflow-auto rounded-sm border border-border bg-sunken p-3 font-mono text-meta leading-relaxed text-ink-2"
                 >
                   {e.payload}
                 </pre>
@@ -288,24 +289,24 @@ export function ScorePanel({ kase, t, locale }: { kase: Case; t: T; locale: Loca
                 <tr key={f.id}>
                   <TD>
                     <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                      <span className="text-[12.5px] font-medium text-ink">
+                      <span className="text-body font-medium text-ink">
                         {locale === "ar" ? f.labelAr : f.label}
                       </span>
                       {f.mandatory ? (
-                        <span className="rounded-[2px] border border-crit/35 bg-crit-subtle px-1 py-px text-[9.5px] font-bold uppercase tracking-wider text-crit-ink">
+                        <span className="rounded-xs border border-crit/35 bg-crit-subtle px-1 py-px text-micro font-bold uppercase tracking-wider text-crit-ink">
                           {t("scoring.mandatory")}
                         </span>
                       ) : null}
                     </span>
                     {(locale === "ar" ? f.detailAr : f.detail) ? (
-                      <span className="mt-0.5 block text-[11.5px] leading-snug text-ink-3">
+                      <span className="mt-0.5 block text-meta leading-snug text-ink-3">
                         {locale === "ar" ? f.detailAr : f.detail}
                       </span>
                     ) : null}
                   </TD>
                   <TD>
                     <span className="flex items-center gap-2">
-                      <span className="num w-6 shrink-0 text-end text-[12.5px] font-medium text-ink">
+                      <span className="num w-6 shrink-0 text-end text-body font-medium text-ink">
                         {f.weight}
                       </span>
                       <Meter
@@ -328,10 +329,10 @@ export function ScorePanel({ kase, t, locale }: { kase: Case; t: T; locale: Loca
           <CardHead title={t("caseDetail.scoreTotal")} dense />
           <CardBody className="px-4 py-4">
             <p className="flex items-baseline gap-1.5">
-              <span className="num text-[34px] font-medium leading-none text-ink">
+              <span className="num text-hero font-medium leading-none text-ink">
                 {fmtNum(kase.score, locale)}
               </span>
-              <span className="text-[13px] text-ink-3">
+              <span className="text-ui text-ink-3">
                 {t("caseDetail.scoreOf")} {fmtNum(kase.scoreMax, locale)}
               </span>
             </p>
@@ -380,7 +381,7 @@ export function AgentPanel({ kase, t, locale }: { kase: Case; t: T; locale: Loca
     return (
       <Card>
         <CardBody className="px-5 py-10 text-center">
-          <p className="display text-[15px] text-ink-2">
+          <p className="display text-title text-ink-2">
             {kase.agentEnrichmentMissing
               ? locale === "ar"
                 ? "لا يوجد إثراء من الوكلاء لهذه الحالة"
@@ -388,7 +389,7 @@ export function AgentPanel({ kase, t, locale }: { kase: Case; t: T; locale: Loca
               : t("common.noResults")}
           </p>
           {kase.agentEnrichmentMissing ? (
-            <p className="mx-auto mt-2 max-w-[56ch] text-[13px] text-ink-3">
+            <p className="mx-auto mt-2 max-w-[56ch] text-ui text-ink-3">
               {t("health.fallbackNote")}
             </p>
           ) : null}
@@ -405,11 +406,11 @@ export function AgentPanel({ kase, t, locale }: { kase: Case; t: T; locale: Loca
         <Card key={run.id}>
           <CardHead
             title={run.kind === "triage" ? t("caseDetail.agentTriage") : t("caseDetail.agentInvestigation")}
-            caption={`${t("caseDetail.confidence")} ${lri(run.confidence.toFixed(2))} · ${lri(fmtDateTime(run.ranAt, locale))}`}
+            caption={`${t("caseDetail.confidence")} ${lri(run.confidence.toFixed(2))} · ${fsi(fmtDateTime(run.ranAt, locale))}`}
             trailing={
               <span
                 className={cn(
-                  "inline-flex items-center rounded-[var(--radius-sm)] border px-1.5 py-0.5 text-[11.5px] font-medium",
+                  "inline-flex items-center rounded-sm border px-1.5 py-0.5 text-meta font-medium",
                   run.reviewed === "accepted"
                     ? "border-ok/30 bg-ok-subtle text-ok-ink"
                     : run.reviewed === "rejected"
@@ -427,7 +428,7 @@ export function AgentPanel({ kase, t, locale }: { kase: Case; t: T; locale: Loca
           />
           <CardBody className="flex flex-col gap-4 px-5 py-4">
             {run.proposal ? (
-              <dl className="flex flex-col rounded-[var(--radius-sm)] border border-border bg-sunken px-3 py-1">
+              <dl className="flex flex-col rounded-sm border border-border bg-sunken px-3 py-1">
                 <DataRow label={t("abuse.label")}>{t(`abuse.${run.proposal.abuseType}`)}</DataRow>
                 <DataRow label={t("severity.label")}>{t(`severity.${run.proposal.severity}`)}</DataRow>
               </dl>
@@ -436,10 +437,10 @@ export function AgentPanel({ kase, t, locale }: { kase: Case; t: T; locale: Loca
             <ul className="flex flex-col gap-3">
               {run.claims.map((claim, i) => (
                 <li key={i} className="flex flex-col gap-1.5">
-                  <p className="flex gap-2 text-[13px] leading-relaxed text-ink">
+                  <p className="flex gap-2 text-ui leading-relaxed text-ink">
                     <span
                       className={cn(
-                        "mt-[3px] inline-flex h-[17px] shrink-0 items-center rounded-[2px] border px-1 text-[9.5px] font-bold uppercase tracking-wider",
+                        "mt-[3px] inline-flex h-[17px] shrink-0 items-center rounded-xs border px-1 text-micro font-bold uppercase tracking-wider",
                         claim.kind === "fact"
                           ? "border-ok/35 bg-ok-subtle text-ok-ink"
                           : "border-med/40 bg-med-subtle text-med-ink",
@@ -455,7 +456,7 @@ export function AgentPanel({ kase, t, locale }: { kase: Case; t: T; locale: Loca
                       {claim.cites.map((id) => (
                         <span
                           key={id}
-                          className="ident rounded-[2px] border border-border bg-sunken px-1 py-px text-[10.5px] text-ink-2"
+                          className="ident rounded-xs border border-border bg-sunken px-1 py-px text-micro text-ink-2"
                         >
                           {id}
                         </span>
@@ -471,7 +472,7 @@ export function AgentPanel({ kase, t, locale }: { kase: Case; t: T; locale: Loca
                 <p className="label mb-2">{t("caseDetail.summary")}</p>
                 <ol className="flex flex-col gap-1.5">
                   {run.nextSteps.map((s, i) => (
-                    <li key={i} className="flex gap-2 text-[13px] leading-relaxed text-ink-2">
+                    <li key={i} className="flex gap-2 text-ui leading-relaxed text-ink-2">
                       <span className="num shrink-0 text-ink-3">{i + 1}.</span>
                       <span>{locale === "ar" ? s.textAr : s.text}</span>
                     </li>
@@ -483,7 +484,7 @@ export function AgentPanel({ kase, t, locale }: { kase: Case; t: T; locale: Loca
             {/* Per-invocation audit record. Shown inline because the cost
                 and provenance of agent output is part of the product. */}
             <Disclosure summary={t("caseDetail.agents")}>
-              <dl className="flex flex-col rounded-[var(--radius-sm)] border border-border bg-sunken px-3 py-1">
+              <dl className="flex flex-col rounded-sm border border-border bg-sunken px-3 py-1">
                 <DataRow label={t("caseDetail.model")} mono>{run.model}</DataRow>
                 <DataRow label={t("caseDetail.promptVersion")} mono>{run.promptTemplate}</DataRow>
                 <DataRow label={t("caseDetail.tokens")}>
@@ -538,12 +539,12 @@ export function HistoryPanel({ kase, t, locale }: { kase: Case; t: T; locale: Lo
 
               <span className={cn("flex min-w-0 flex-col gap-0.5", i < arr.length - 1 && "pb-4")}>
                 <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                  <span className="text-[13px] leading-snug text-ink">
+                  <span className="text-ui leading-snug text-ink">
                     {locale === "ar" ? e.actionAr : e.action}
                   </span>
                   {e.to ? <StateTransition from={e.from} to={e.to} t={t} /> : null}
                 </span>
-                <span className="flex flex-wrap items-center gap-x-2 text-[11.5px] text-ink-3">
+                <span className="flex flex-wrap items-center gap-x-2 text-meta text-ink-3">
                   <span
                     className={cn(
                       "font-medium",
@@ -557,15 +558,15 @@ export function HistoryPanel({ kase, t, locale }: { kase: Case; t: T; locale: Lo
                     {e.actor}
                   </span>
                   <span aria-hidden>·</span>
-                  <span className="num">{fmtDateTime(e.at, locale)}</span>
+                  <span className="date">{fmtDateTime(e.at, locale)}</span>
                   {e.actorKind !== "user" ? (
-                    <span className="rounded-[2px] border border-border px-1 py-px text-[9.5px] font-semibold uppercase tracking-wider">
+                    <span className="rounded-xs border border-border px-1 py-px text-micro font-semibold uppercase tracking-wider">
                       {e.actorKind === "agent" ? t("caseDetail.agentActor") : t("caseDetail.systemActor")}
                     </span>
                   ) : null}
                 </span>
                 {(locale === "ar" ? e.reasonAr : e.reason) ? (
-                  <span className="mt-1 border-s-2 border-s-border ps-2 text-[12px] leading-snug text-ink-2">
+                  <span className="mt-1 border-s-2 border-s-border ps-2 text-body leading-snug text-ink-2">
                     {locale === "ar" ? e.reasonAr : e.reason}
                   </span>
                 ) : null}
@@ -588,16 +589,16 @@ function StateTransition({
   t: T;
 }) {
   return (
-    <span className="inline-flex items-center gap-1 text-[11px] text-ink-3">
+    <span className="inline-flex items-center gap-1 text-meta text-ink-3">
       {from ? (
         <>
-          <span className="rounded-[2px] bg-sunken px-1 py-px">{t(`state.${from}`)}</span>
+          <span className="rounded-xs bg-sunken px-1 py-px">{t(`state.${from}`)}</span>
           <svg viewBox="0 0 16 16" aria-hidden className="size-2.5 rtl:-scale-x-100">
             <path d="M3 8h9M9 5l3 3-3 3" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         </>
       ) : null}
-      <span className="rounded-[2px] bg-accent-subtle px-1 py-px font-medium text-accent-text">
+      <span className="rounded-xs bg-accent-subtle px-1 py-px font-medium text-accent-text">
         {t(`state.${to}`)}
       </span>
     </span>

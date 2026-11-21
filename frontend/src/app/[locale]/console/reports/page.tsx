@@ -17,6 +17,8 @@ import {
   Card,
   CardBody,
   CardHead,
+  cn,
+  DateText,
   FieldLabel,
   FilterChip,
   Hash,
@@ -27,7 +29,6 @@ import {
   SectionHead,
   Select,
   TenantMark,
-  cn,
 } from "@/components/ui/primitives";
 import type { ReportInstance } from "@/lib/types";
 
@@ -87,7 +88,7 @@ export default async function ReportsPage({
         <>
           <span
             className={cn(
-              "block text-[12.5px] font-medium",
+              "block text-body font-medium",
               r.status === "superseded" ? "text-ink-3" : "text-ink",
             )}
             lang={r.language}
@@ -95,8 +96,8 @@ export default async function ReportsPage({
           >
             {r.name}
           </span>
-          <span className="block text-[11px] text-ink-3">
-            {r.generatedBy} · <Num>{fmtDateTime(r.generatedAt, locale)}</Num>
+          <span className="block text-meta text-ink-3">
+            {r.generatedBy} · <DateText>{fmtDateTime(r.generatedAt, locale)}</DateText>
           </span>
         </>
       ),
@@ -111,7 +112,7 @@ export default async function ReportsPage({
         return (
           <span className="flex items-center gap-1.5">
             <TenantMark mark={tenant.mark} accent={tenant.accent} size="sm" />
-            <span className="truncate text-[12px] text-ink-2">{tenant.shortName}</span>
+            <span className="truncate text-body text-ink-2">{tenant.shortName}</span>
           </span>
         );
       },
@@ -123,9 +124,9 @@ export default async function ReportsPage({
       width: "150px",
       hideBelow: "lg",
       cell: (r) => (
-        <Num className="text-[11.5px] text-ink-2">
+        <DateText className="text-meta text-ink-2">
           {fmtDate(r.periodStart, locale)} — {fmtDate(r.periodEnd, locale)}
-        </Num>
+        </DateText>
       ),
     },
     {
@@ -135,7 +136,7 @@ export default async function ReportsPage({
       width: "112px",
       hideBelow: "md",
       cell: (r) => (
-        <span className="text-[12px] text-ink-2">
+        <span className="text-body text-ink-2">
           {r.mode === "detailed" ? t("reports.detailed") : t("reports.executive")}
         </span>
       ),
@@ -146,7 +147,7 @@ export default async function ReportsPage({
       sortable: true,
       align: "center",
       width: "72px",
-      cell: (r) => <Num className="text-[12.5px] font-medium text-ink">v{r.version}</Num>,
+      cell: (r) => <Num className="text-body font-medium text-ink">v{r.version}</Num>,
     },
     {
       key: "status",
@@ -156,7 +157,7 @@ export default async function ReportsPage({
       cell: (r) => (
         <span
           className={cn(
-            "inline-flex items-center rounded-[var(--radius-pill)] border px-2 py-0.5 text-[11.5px] font-medium",
+            "inline-flex items-center rounded-pill border px-2 py-0.5 text-meta font-medium",
             r.status === "issued"
               ? "border-ok/25 bg-ok-subtle text-ok-ink"
               : r.status === "generating"
@@ -179,7 +180,7 @@ export default async function ReportsPage({
       hideBelow: "lg",
       cell: (r) =>
         r.status === "generating" ? (
-          <span className="text-[11.5px] text-muted">—</span>
+          <span className="text-meta text-muted">—</span>
         ) : (
           <Hash sha={r.sha256} verified />
         ),
@@ -194,7 +195,7 @@ export default async function ReportsPage({
           {r.formats.map((f) => (
             <span
               key={f}
-              className="rounded-[var(--radius-xs)] border border-border bg-sunken px-1 py-px font-mono text-[10px] font-semibold uppercase text-ink-2"
+              className="rounded-xs border border-border bg-sunken px-1 py-px font-mono text-micro font-semibold uppercase text-ink-2"
             >
               {f}
             </span>
@@ -261,7 +262,7 @@ export default async function ReportsPage({
                   <label
                     key={key}
                     className={cn(
-                      "t-fast flex min-w-0 flex-1 cursor-pointer flex-col gap-0.5 rounded-[var(--radius-sm)] border px-3 py-2",
+                      "t-fast flex min-w-0 flex-1 cursor-pointer flex-col gap-0.5 rounded-sm border px-3 py-2",
                       i === 0
                         ? "border-accent bg-accent-subtle"
                         : "border-border bg-surface hover:border-border-strong",
@@ -274,9 +275,9 @@ export default async function ReportsPage({
                         defaultChecked={i === 0}
                         className="size-3.5 accent-[var(--color-accent)]"
                       />
-                      <span className="text-[12.5px] font-medium text-ink">{label}</span>
+                      <span className="text-body font-medium text-ink">{label}</span>
                     </span>
-                    <span className="ps-5 text-[11.5px] leading-snug text-ink-3">{hint}</span>
+                    <span className="ps-5 text-meta leading-snug text-ink-3">{hint}</span>
                   </label>
                 ))}
               </div>
@@ -320,8 +321,8 @@ export default async function ReportsPage({
         <Card key={r.id} className="border-accent-border bg-accent-subtle/40">
           <CardBody className="flex flex-col gap-2.5 px-5 py-3.5">
             <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-              <span className="ident text-[13px] font-medium text-ink">{r.name}</span>
-              <span className="text-[12.5px] text-accent-text">
+              <span className="ident text-ui font-medium text-ink">{r.name}</span>
+              <span className="text-body text-accent-text">
                 {t("reports.progress")} <Num>{fmtPct(r.progress ?? 0, locale)}</Num>
               </span>
             </div>
@@ -357,7 +358,7 @@ export default async function ReportsPage({
               {activeFilters ? (
                 <Link
                   href={base}
-                  className="t-fast ms-1 text-[12.5px] font-medium text-accent-text hover:underline"
+                  className="t-fast ms-1 text-body font-medium text-accent-text hover:underline"
                 >
                   {t("common.clearAll")}
                 </Link>

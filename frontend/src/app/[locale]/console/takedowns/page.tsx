@@ -15,6 +15,7 @@ import {
 import { DataTable, tableLabels, type Column } from "@/components/ui/DataTable";
 import {
   Button,
+  LinkButton,
   Card,
   CardBody,
   CardHead,
@@ -44,21 +45,21 @@ export const instant = false;
  * 4.5:1 as label text. `under_review` proves it — the amber fill is 1.95:1
  * and would be unreadable as a word. */
 const STATE_FILL: Record<string, string> = {
-  drafted: "#94a3b8",
-  pending_approval: "#2563eb",
-  submitted: "#3b82f6",
-  under_review: "#eab106",
-  removed: "#16a34a",
-  rejected: "#a81c22",
+  drafted: "var(--color-stage-draft)",
+  pending_approval: "var(--color-accent)",
+  submitted: "var(--color-stage-sent)",
+  under_review: "var(--color-med)",
+  removed: "var(--color-ok)",
+  rejected: "var(--color-crit)",
 };
 
 const STATE_INK: Record<string, string> = {
-  drafted: "#4b5563",
-  pending_approval: "#1d4ed8",
-  submitted: "#1d4ed8",
-  under_review: "#7a5c04",
-  removed: "#15703a",
-  rejected: "#a81c22",
+  drafted: "var(--color-info-ink)",
+  pending_approval: "var(--color-accent-text)",
+  submitted: "var(--color-accent-text)",
+  under_review: "var(--color-med-ink)",
+  removed: "var(--color-ok-ink)",
+  rejected: "var(--color-crit-ink)",
 };
 
 const SEV_RANK: Record<Severity, number> = {
@@ -161,11 +162,11 @@ export default async function TakedownsPage({
             <span className="group-hover:underline">
               <Identifier value={c.identifier} confusable={c.confusable} />
             </span>
-            <span className="flex items-center gap-1.5 text-[11px] text-ink-3">
+            <span className="flex items-center gap-1.5 text-meta text-ink-3">
               <TenantMark mark={tenant.mark} accent={tenant.accent} size="sm" />
               {tenant.shortName}
               {td.sandbox ? (
-                <span className="rounded-[var(--radius-xs)] border border-med-ring/35 bg-med-subtle px-1 py-px text-[9.5px] font-bold uppercase tracking-wider text-med-ink">
+                <span className="rounded-xs border border-med-ring/35 bg-med-subtle px-1 py-px text-micro font-bold uppercase tracking-wider text-med-ink">
                   {t("takedowns.sandbox")}
                 </span>
               ) : null}
@@ -182,8 +183,8 @@ export default async function TakedownsPage({
       hideBelow: "md",
       cell: ({ takedown: td }) => (
         <>
-          <span className="block truncate text-[12.5px] text-ink">{td.provider}</span>
-          <span className="ident block truncate text-[10.5px] text-ink-3">{td.playbook}</span>
+          <span className="block truncate text-body text-ink">{td.provider}</span>
+          <span className="ident block truncate text-micro text-ink-3">{td.playbook}</span>
         </>
       ),
     },
@@ -194,14 +195,14 @@ export default async function TakedownsPage({
       width: "150px",
       cell: ({ takedown: td }) => (
         <span
-          className="inline-flex items-center gap-1.5 text-[12px] font-medium"
+          className="inline-flex items-center gap-1.5 text-body font-medium"
           style={{ color: STATE_INK[td.state] }}
         >
           <span
             aria-hidden
             className="marked inline-block size-2 shrink-0 rounded-full"
             style={{
-              backgroundColor: STATE_FILL[td.state] ?? "#94a3b8",
+              backgroundColor: STATE_FILL[td.state] ?? "var(--color-stage-draft)",
               ["--ring" as string]: STATE_INK[td.state] ?? "rgb(15 23 42 / 0.2)",
             }}
           />
@@ -217,9 +218,9 @@ export default async function TakedownsPage({
       hideBelow: "lg",
       cell: ({ takedown: td }) => (
         <>
-          <span className="block truncate text-[12px] text-ink-2">{td.draftedBy}</span>
+          <span className="block truncate text-body text-ink-2">{td.draftedBy}</span>
           {td.approvedBy ? (
-            <span className="block truncate text-[10.5px] text-ok-ink">✓ {td.approvedBy}</span>
+            <span className="block truncate text-micro text-ok-ink">✓ {td.approvedBy}</span>
           ) : null}
         </>
       ),
@@ -231,7 +232,7 @@ export default async function TakedownsPage({
       align: "end",
       width: "84px",
       cell: ({ takedown: td }) => (
-        <Num className="text-[12px] text-ink-2">
+        <Num className="text-body text-ink-2">
           {td.daysOpen != null ? fmtNum(td.daysOpen, locale) : age(td.draftedAt)}
         </Num>
       ),
@@ -254,7 +255,7 @@ export default async function TakedownsPage({
         ) : (
           <Link
             href={`/${locale}/console/cases/${c.id}`}
-            className="t-fast text-[12px] font-medium text-accent-text hover:underline"
+            className="t-fast text-body font-medium text-accent-text hover:underline"
           >
             {t("common.viewCase")}
           </Link>
@@ -275,7 +276,7 @@ export default async function TakedownsPage({
               stages={pipeline.map((s) => ({
                 label: t(stateLabelKey(s.state as TakedownDraft["state"])),
                 count: s.count,
-                color: STATE_FILL[s.state] ?? "#94a3b8",
+                color: STATE_FILL[s.state] ?? "var(--color-stage-draft)",
               }))}
             />
           </CardBody>
@@ -292,10 +293,10 @@ export default async function TakedownsPage({
                   <div key={x.id} className="flex flex-col gap-1.5">
                     <div className="flex items-center gap-2">
                       <TenantMark mark={x.mark} accent={x.accent} size="sm" />
-                      <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-ink">
+                      <span className="min-w-0 flex-1 truncate text-body font-medium text-ink">
                         {locale === "ar" ? x.nameAr : x.name}
                       </span>
-                      <Num className="shrink-0 text-[12px] text-ink-2">
+                      <Num className="shrink-0 text-body text-ink-2">
                         {fmtNum(x.takedownsUsed, locale)} / {fmtNum(x.takedownsAllowed!, locale)}
                       </Num>
                     </div>
@@ -313,7 +314,7 @@ export default async function TakedownsPage({
       </div>
 
       <Card>
-        <CardBody className="grid grid-cols-1 gap-x-8 gap-y-6 px-5 py-5 sm:grid-cols-3">
+        <CardBody className="grid grid-cols-2 gap-x-6 gap-y-6 px-5 py-5 sm:grid-cols-3 sm:gap-x-8">
           <StatTile
             caption={t("review.groups.approvals")}
             value={fmtNum(pending.length, locale)}
@@ -350,7 +351,7 @@ export default async function TakedownsPage({
               {activeFilters ? (
                 <Link
                   href={base}
-                  className="t-fast ms-1 text-[12.5px] font-medium text-accent-text hover:underline"
+                  className="t-fast ms-1 text-body font-medium text-accent-text hover:underline"
                 >
                   {t("common.clearAll")}
                 </Link>
@@ -370,11 +371,9 @@ export default async function TakedownsPage({
           minWidth="1020px"
           emptyAction={
             activeFilters ? (
-              <Link href={base}>
-                <Button size="sm" variant="subtle">
+              <LinkButton href={base} size="sm" variant="subtle">
                   {t("common.clearAll")}
-                </Button>
-              </Link>
+                </LinkButton>
             ) : undefined
           }
         />

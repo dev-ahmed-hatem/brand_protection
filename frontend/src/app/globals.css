@@ -96,6 +96,16 @@
   --color-info-subtle: #f1f3f7;
   --color-ok-subtle:   #e8f6ec;
 
+  /* ── Takedown pipeline ──────────────────────────────────────────────────
+     The pipeline reuses the status fills wherever the meaning already
+     matches — amber is waiting on a person, green is done, red is refused —
+     and adds exactly two values of its own: the two in-flight queues, which
+     differ only in whose inbox the work is sitting in. They are separated by
+     lightness rather than hue, the same rule the severity ramp follows, so
+     the pair survives all three CVD types. Inks come from the status set. */
+  --color-stage-draft: #94a3b8;  /* drafted — nobody is waiting yet */
+  --color-stage-sent:  #3b82f6;  /* submitted — with the provider */
+
   /* ── Type ──────────────────────────────────────────────────────────────
      One family per script, differentiated by weight and tracking. No serif:
      a serif display over a product UI is what read as a printed document.
@@ -104,6 +114,31 @@
   --font-sans:   var(--font-plex-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono:   var(--font-plex-mono), ui-monospace, "Cascadia Code", monospace;
   --font-arabic: var(--font-plex-arabic), var(--font-plex-sans), sans-serif;
+
+  /* ── Type scale ─────────────────────────────────────────────────────────
+     Nine steps, and nothing between them. The pre-scale version of this UI
+     carried twenty hand-picked sizes across twenty-three files, including
+     pairs half a pixel apart (11/11.5, 12/12.5, 14/14.5, 21/22) — invisible
+     side by side, but enough to make the same role render differently from
+     one screen to the next, which is what reads as "assembled" rather than
+     "designed".
+
+     Ratios are tight on purpose: a dense operator console needs four usable
+     text sizes within 3px of each other, so this is not a 1.25 modular
+     scale. The jumps widen only above `title`, where the hierarchy is
+     carried by display type rather than by UI text.
+
+     The step names are roles, not sizes. Reach for the role; if no role
+     fits, the screen needs a different structure, not a twentieth size. */
+  --text-micro:   10px;    /* micro-tag, keycap, count badge              */
+  --text-meta:    11.5px;  /* caption, hint, secondary row text          */
+  --text-body:    12.5px;  /* default UI text                            */
+  --text-ui:      13px;    /* control labels, table cells, running prose */
+  --text-title:   14.5px;  /* card title, group head                     */
+  --text-subhead: 16px;    /* entity name, wordmark, inline figure        */
+  --text-head:    21px;    /* page title, large figure                   */
+  --text-display: 28px;    /* stat-tile figure, standalone screen title   */
+  --text-hero:    34px;    /* the case score, and nothing else            */
 
   /* ── Radii ─────────────────────────────────────────────────────────────── */
   --radius-xs:   4px;
@@ -157,38 +192,83 @@ html[dir="rtl"] body {
   line-height: 1.75;
 }
 
-/* ── Display ────────────────────────────────────────────────────────────────
-   Weight and negative tracking carry the hierarchy. The optical-size and
-   tracking adjustments are what separate this from "bold body text". */
-.display {
-  font-family: var(--font-sans);
-  font-weight: 600;
-  letter-spacing: -0.021em;
-  color: var(--color-ink);
-}
-html[dir="rtl"] .display {
-  font-family: var(--font-arabic);
-  font-weight: 600;
-  letter-spacing: 0;
+/* Arabic at 11.5px is cramped in a way the Latin steps are not: no
+   ascenders or descenders to carry the eye, and dots and diacritics that
+   need the extra pixel to stay separable. The four small steps are bumped
+   by roughly the same 7% the body rule already applies, and the display
+   steps are deliberately left alone — Arabic headings are already optically
+   larger at a given px, and growing them wraps page titles that fit in
+   English. Same reasoning as `.label` below going 11px → 12px. */
+html[dir="rtl"] {
+  --text-micro:   11px;
+  --text-meta:    12.5px;
+  --text-body:    13.5px;
+  --text-ui:      14px;
+  --text-title:   15.5px;
 }
 
-/* Field label / column head. Modest tracking — the wide letterspacing of a
-   true small-cap is what dates an interface. Arabic has no case, so both
-   the casing and the tracking are reset. */
-.label {
-  display: inline-block;
-  font-family: var(--font-sans);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.035em;
-  text-transform: uppercase;
-  color: var(--color-ink-3);
-}
-html[dir="rtl"] .label {
-  font-family: var(--font-arabic);
-  font-size: 12px;
-  letter-spacing: 0;
-  text-transform: none;
+/* ── Display and label ──────────────────────────────────────────────────
+   These two live in `@layer components`, and that is not cosmetic.
+
+   Everything in this file is otherwise UNLAYERED, which in the cascade
+   outranks every layer — including Tailwind's `utilities`. So `.display`,
+   which sets a colour, silently beat `text-nav-text` on the same element
+   and rendered the wordmark in #0f172a on the #0f1420 rail: present,
+   focusable, invisible. The same trap hid `text-ink-2` on two empty
+   states, and `th.label`'s `display: table-cell` beat `hidden md:table-cell`
+   so a column hidden on a phone kept its header and shifted every row
+   below it out of alignment by one cell.
+
+   Inside `components`, layer order settles it: a utility wins, which is
+   what a utility is for. Within the layer, ordinary specificity still
+   applies, so `th.label` keeps overriding `.label`'s `inline-block`.
+   ──────────────────────────────────────────────────────────────────── */
+
+@layer components {
+  /* Weight and negative tracking carry the hierarchy. The optical-size and
+     tracking adjustments are what separate this from "bold body text". */
+  .display {
+    font-family: var(--font-sans);
+    font-weight: 600;
+    letter-spacing: -0.021em;
+    color: var(--color-ink);
+  }
+  html[dir="rtl"] .display {
+    font-family: var(--font-arabic);
+    font-weight: 600;
+    letter-spacing: 0;
+  }
+
+  /* Dark chrome still states its own display colour, so a wordmark on the
+     rail is right without every call site remembering to say so. */
+  .on-dark .display { color: var(--color-nav-text); }
+
+  /* Field label / column head. Modest tracking — the wide letterspacing of a
+     true small-cap is what dates an interface. Arabic has no case, so both
+     the casing and the tracking are reset. */
+  .label {
+    display: inline-block;
+    font-family: var(--font-sans);
+    font-size: var(--text-meta);
+    font-weight: 600;
+    letter-spacing: 0.035em;
+    text-transform: uppercase;
+    color: var(--color-ink-3);
+  }
+  html[dir="rtl"] .label {
+    font-family: var(--font-arabic);
+    letter-spacing: 0;
+    text-transform: none;
+  }
+
+  /* `.label` is inline-block because most labels are spans and need a
+     block-ish box for `truncate` and vertical padding to apply. A <th> is the
+     one place that is actively harmful: `inline-block` drops the cell out of
+     table layout, so the head row wraps onto a second line and stops lining
+     up with the columns underneath it. Table heads keep their own display. */
+  th.label {
+    display: table-cell;
+  }
 }
 
 /* ── Bidirectional numerics — the load-bearing RTL rule ───────────────────
@@ -210,12 +290,35 @@ html[dir="rtl"] .label {
   unicode-bidi: isolate;
 }
 
+/* ── Localized dates ──────────────────────────────────────────────────────
+   A date is not a figure. In Arabic it carries a month NAME, so forcing the
+   run LTR the way `.num` does lays its parts out left to right: "21 نوفمبر
+   2026" renders as 21 · 2026 · نوفمبر, with the year wedged between the day
+   and the month. The month is strongly RTL, the day and year are neutral
+   digits, and the correct order falls out of the paragraph's own direction.
+
+   So `.date` keeps what `.num` is actually for — tabular figures, and
+   isolation so a neighbouring `·` or `—` cannot leak in and reorder — and
+   drops the one property that does the damage. Use `<DateText>`; `<Num>`
+   stays right for pure figures, times and ratios, which have no month in
+   them in any locale. */
+.date {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+  unicode-bidi: isolate;
+}
+
 /* Domains, hashes, IPs, ASNs, punycode. Mono is functional here. */
 .ident {
   font-family: var(--font-mono);
   font-size: 0.92em;
   letter-spacing: -0.01em;
-  word-break: break-all;
+  /* `anywhere`, not `break-all`: break-all splits every long token at the
+     column edge even when it would have fit on the next line, which is what
+     turned `instagram.com/alnoor.privatebanking` into three ragged pieces on
+     a phone. `anywhere` keeps the token whole until it genuinely cannot fit. */
+  overflow-wrap: anywhere;
   direction: ltr;
   unicode-bidi: isolate;
 }
@@ -343,6 +446,139 @@ html[dir="rtl"] .spine { box-shadow: inset -3px 0 0 0 currentColor; }
 .on-dark { scrollbar-color: var(--color-nav-border) transparent; }
 .on-dark *::-webkit-scrollbar-thumb { background-color: var(--color-nav-border); }
 .on-dark *::-webkit-scrollbar-thumb:hover { background-color: var(--color-nav-dim); }
+
+/* ── Touch and small screens ──────────────────────────────────────────────
+   Everything above this point was tuned for a mouse on a 1440px display.
+   These rules are what make the same components usable on a phone.
+
+   The two that are not cosmetic:
+
+   · 16px form text under a coarse pointer. Mobile Safari zooms the whole
+     page in whenever a focused field's text is under 16px, and it does not
+     zoom back out — the user is left on a sideways-scrolling page. The
+     console's fields are 13px by design, so without this every search box
+     and every filter select is a trap.
+
+   · 40px minimum tap size via `.tap`. The dense controls are 28–32px, which
+     is fine under a cursor and below the comfortable floor for a thumb.
+     `.tap` grows the hit area only where the pointer is coarse, so the
+     desktop density is untouched. Applied at the component level rather
+     than as a blanket rule, so a chip in a scrolling row does not suddenly
+     wrap its toolbar on a tablet.
+   ──────────────────────────────────────────────────────────────────────── */
+
+@media (pointer: coarse) {
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+
+  .tap {
+    min-block-size: 40px;
+    min-inline-size: 40px;
+  }
+}
+
+/* Respect the notch and the home indicator on a phone. Applied to the
+   fixed chrome only; content gets its gutter from the layout. */
+.safe-b { padding-block-end: env(safe-area-inset-bottom, 0px); }
+.safe-t { padding-block-start: env(safe-area-inset-top, 0px); }
+
+/* ── Horizontal scroll affordance ─────────────────────────────────────────
+   Tables keep their own horizontal scroll — the page must never scroll
+   sideways — but a cut-off column is invisible until you happen to swipe.
+   This is the four-gradient scroll-shadow: two "cover" layers painted in the
+   card's own surface colour with `background-attachment: local`, so they
+   travel with the content and uncover the shadow underneath only when there
+   is actually more table in that direction, plus two fixed shadow layers.
+
+   Entirely declarative — no scroll listener, no JavaScript, and it keeps
+   working in the static HTML the report engine renders.
+
+   `overscroll-behavior-x: contain` stops a swipe that runs off the end of a
+   table from triggering the browser's back gesture. */
+.scroll-x {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  background:
+    linear-gradient(to right, var(--scroll-bg, var(--color-surface)) 40%, transparent) 0 0 / 36px 100% no-repeat local,
+    linear-gradient(to left, var(--scroll-bg, var(--color-surface)) 40%, transparent) 100% 0 / 36px 100% no-repeat local,
+    radial-gradient(farthest-side at 0 50%, rgb(15 23 42 / 0.2), transparent) 0 0 / 18px 100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, rgb(15 23 42 / 0.2), transparent) 100% 0 / 18px 100% no-repeat scroll;
+}
+
+/* A horizontally scrolling strip of chips or tabs. Same affordance, no
+   shadow — the fade alone is enough on something this short — and the
+   scrollbar is hidden because the content is the affordance. */
+.scroll-strip {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.scroll-strip::-webkit-scrollbar { display: none; }
+
+/* ── Drawer ───────────────────────────────────────────────────────────────
+   The mobile navigation panel. Slides in from the inline start, so it comes
+   from the left in English and the right in Arabic without a second
+   keyframe — `translateX(-100%)` is flipped for us by the RTL rule below. */
+@keyframes drawer-in {
+  from { transform: translateX(-100%); }
+  to   { transform: translateX(0); }
+}
+@keyframes drawer-in-rtl {
+  from { transform: translateX(100%); }
+  to   { transform: translateX(0); }
+}
+@keyframes scrim-in {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+.drawer-in { animation: drawer-in var(--dur) var(--ease-out); }
+html[dir="rtl"] .drawer-in { animation-name: drawer-in-rtl; }
+.scrim-in { animation: scrim-in var(--dur) var(--ease-out); }
+
+/* ── Portal type scope ────────────────────────────────────────────────────
+   The console is an instrument: an analyst lives in it for eight hours and
+   wants density. The client portal is read a few minutes a month by someone
+   who is not a security specialist, often on a phone, and may well be an
+   executive — the same 12.5px body text that reads as precise in the console
+   reads as unreadable fine print there.
+
+   So the portal takes the same roles one step up. This is a scope override,
+   not a second scale: the step NAMES are unchanged, so every component is
+   literally the same component, and nothing had to be forked to make the
+   portal legible. Arabic keeps the ~7% it already gets on top.
+   ──────────────────────────────────────────────────────────────────────── */
+.portal-scope {
+  --text-micro:   11px;
+  --text-meta:    12.5px;
+  --text-body:    14px;
+  --text-ui:      14.5px;
+  --text-title:   16px;
+  --text-subhead: 17.5px;
+  --text-head:    24px;
+  --text-display: 32px;
+  font-size: 15px;
+}
+html[dir="rtl"] .portal-scope {
+  --text-micro:   12px;
+  --text-meta:    13.5px;
+  --text-body:    15px;
+  --text-ui:      15.5px;
+  --text-title:   17px;
+  font-size: 16px;
+}
+
+/* The portal's own ground — a touch cooler and lighter than the console's,
+   so the two surfaces are distinguishable at a glance without introducing a
+   second palette. It has to be painted HERE as well as redefined: `body`
+   resolved `--color-page` long before this scope existed, so overriding the
+   token alone would change nothing. */
+.portal-scope {
+  --color-page: #f5f7fc;
+  background: var(--color-page);
+}
 
 /* ── Print ────────────────────────────────────────────────────────────────── */
 @media print {

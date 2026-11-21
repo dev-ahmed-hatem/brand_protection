@@ -2,11 +2,19 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import type { Locale, T } from "@/i18n";
 import { OPERATOR, CURRENT_USER, TENANTS } from "@/lib/mock/tenants";
-import { reviewQueue } from "@/lib/data";
+import { caseCounts, listDiscoveredAssets, portalTenantId, reviewQueue } from "@/lib/data";
 import { Chevron, TenantMark } from "@/components/ui/primitives";
-import { LocaleToggle, NavLink, TenantSwitcher } from "./interactive";
+import {
+  AccountMenu,
+  DrawerAccount,
+  DrawerLink,
+  LocaleToggle,
+  NavLink,
+  TenantSwitcher,
+} from "./interactive";
+import { MenuButton, NavDrawer, NavDrawerProvider } from "./drawer";
 import { NavRail, QuickAccess, SkipLink, type NavSection } from "./nav";
-import { IconExternal } from "./icons";
+import { IconExternal, IconSearch, IconShieldCheck } from "./icons";
 
 /* ─────────────────────────────────────────────────────────────────────────
  * Application chrome.
@@ -38,11 +46,11 @@ export function Wordmark({ locale, subtitle }: { locale: Locale; subtitle?: stri
         />
       </svg>
       <span className="flex min-w-0 flex-col leading-none">
-        <span className="display text-[16px] leading-none">
+        <span className="display text-subhead leading-none">
           {locale === "ar" ? OPERATOR.nameAr : OPERATOR.name}
         </span>
         {subtitle ? (
-          <span className="mt-1 text-[10px] font-medium uppercase tracking-[0.07em] text-ink-3">
+          <span className="mt-1 text-micro font-medium uppercase tracking-[0.07em] text-ink-3">
             {subtitle}
           </span>
         ) : null}
@@ -103,45 +111,58 @@ export function ConsoleShell({
   ];
 
   return (
-    <div className="flex min-h-screen">
-      <SkipLink label={t("common.skipToContent")} />
+    <NavDrawerProvider>
+      <div className="flex min-h-screen">
+        <SkipLink label={t("common.skipToContent")} />
 
-      <NavRail
-        locale={locale}
-        sections={sections}
-        brand={locale === "ar" ? OPERATOR.nameAr : OPERATOR.name}
-        subtitle={t("app.operator")}
-        labels={{
-          toggleMenu: t("common.toggleMenu"),
-          collapse: t("common.collapseMenu"),
-          expand: t("common.expandMenu"),
-          close: t("common.close"),
-        }}
-        footer={
-          <Link
-            href={`/${locale}/portal`}
-            className="t-fast flex items-center gap-2 text-[12.5px] text-nav-dim hover:text-nav-text"
-          >
-            <IconExternal className="size-[15px] shrink-0" />
-            <span className="min-w-0 truncate">{t("common.switchToPortal")}</span>
-          </Link>
-        }
-      />
+        <NavRail
+          locale={locale}
+          sections={sections}
+          brand={locale === "ar" ? OPERATOR.nameAr : OPERATOR.name}
+          subtitle={t("app.operator")}
+          labels={{
+            collapse: t("common.collapseMenu"),
+            expand: t("common.expandMenu"),
+            close: t("common.close"),
+          }}
+          footer={
+            <Link
+              href={`/${locale}/portal`}
+              className="t-fast flex items-center gap-2 text-body text-nav-dim hover:text-nav-text"
+            >
+              <IconExternal className="size-[15px] shrink-0" />
+              <span className="min-w-0 truncate">{t("common.switchToPortal")}</span>
+            </Link>
+          }
+        />
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <ConsoleTopbar locale={locale} t={t} />
-        <main id="main" className="min-w-0 flex-1 px-4 py-6 pb-24 sm:px-6 lg:pb-6">
-          <div className="mx-auto flex max-w-[1500px] flex-col gap-6">{children}</div>
-        </main>
-        <Footer locale={locale} t={t} />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <ConsoleTopbar locale={locale} t={t} />
+          <main id="main" className="min-w-0 flex-1 px-4 py-6 sm:px-6">
+            <div className="mx-auto flex max-w-[1500px] flex-col gap-6">{children}</div>
+          </main>
+          <Footer locale={locale} t={t} />
+        </div>
       </div>
-    </div>
+    </NavDrawerProvider>
   );
 }
 
 function ConsoleTopbar({ locale, t }: { locale: Locale; t: T }) {
   return (
-    <header className="no-print sticky top-0 z-30 flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border bg-page/85 px-4 py-2.5 backdrop-blur-md sm:px-6">
+    <header className="no-print sticky top-0 z-30 flex flex-wrap items-center gap-x-2 gap-y-2 border-b border-border bg-page/90 px-3 py-2 backdrop-blur-md sm:gap-x-3 sm:px-6 sm:py-2.5">
+      {/* Below `lg` the rail is gone, so the bar carries the menu and the
+          product mark — the two things that were missing when navigation
+          lived in a floating circle at the bottom of the screen. */}
+      <MenuButton label={t("common.toggleMenu")} />
+      <Link
+        href={`/${locale}/console`}
+        className="t-fast -ms-0.5 me-0.5 inline-flex shrink-0 items-center text-accent lg:hidden"
+        aria-label={locale === "ar" ? OPERATOR.nameAr : OPERATOR.name}
+      >
+        <IconShieldCheck className="size-[21px]" />
+      </Link>
+
       <TenantSwitcher
         locale={locale}
         allLabel={t("common.all")}
@@ -155,29 +176,55 @@ function ConsoleTopbar({ locale, t }: { locale: Locale; t: T }) {
         }))}
       />
 
+      {/* Full width on its own row below `sm`, inline from `sm` up. Search
+          is the console's primary entry point, so it keeps the row rather
+          than collapsing to an icon that costs a tap to reach. */}
       <div className="order-last w-full min-w-0 sm:order-none sm:w-auto sm:flex-1">
         <QuickAccess placeholder={t("common.searchPlaceholder")} label={t("common.quickAccess")} />
       </div>
 
-      <LocaleToggle locale={locale} label={t("common.language")} />
-
-      <div className="flex items-center gap-2.5 border-s border-border ps-3">
-        <span className="hidden flex-col items-end leading-tight sm:flex">
-          <span className="text-[12.5px] font-medium text-ink">
-            {locale === "ar" ? CURRENT_USER.nameAr : CURRENT_USER.name}
-          </span>
-          <span className="text-[11px] text-ink-3">{t(`roles.${CURRENT_USER.role}`)}</span>
-        </span>
-        <span
-          aria-hidden
-          className="inline-flex size-8 shrink-0 items-center justify-center rounded-[var(--radius-pill)] bg-accent-subtle font-mono text-[11px] font-semibold text-accent-text"
-        >
-          {CURRENT_USER.initials}
-        </span>
+      <div className="ms-auto flex shrink-0 items-center gap-1.5 sm:ms-0 sm:gap-2.5">
+        <LocaleToggle locale={locale} label={t("common.language")} />
+        <AccountMenu
+          name={locale === "ar" ? CURRENT_USER.nameAr : CURRENT_USER.name}
+          role={t(`roles.${CURRENT_USER.role}`)}
+          initials={CURRENT_USER.initials}
+          labels={{ account: t("common.account"), signOut: t("common.signOut") }}
+          switchHref={`/${locale}/portal`}
+          switchLabel={t("common.switchToPortal")}
+        />
       </div>
     </header>
   );
 }
+
+/* -------------------------------------------------------------------------
+ * Client portal shell.
+ *
+ * The portal is deliberately a different shape from the console: a wide
+ * branded app bar, no operator rail. A tenant user should never feel they
+ * are looking at the operator's tool.
+ *
+ * What changed from the first version, and why:
+ *
+ *   - `portal-scope` raises the whole type scale one step and lightens the
+ *     ground (see globals.css). The console is read for eight hours by a
+ *     specialist who wants density; the portal is read for five minutes a
+ *     month by someone who is not one. Same components, same step names --
+ *     nothing was forked to make this legible.
+ *
+ *   - The navigation is pills with icons, not four underlined words. The
+ *     underlined version gave a thumb an unbounded 30px target and read as
+ *     a row of links; this reads as a navigation and clears 44px.
+ *
+ *   - There is an account menu. Before, the signed-in name and role were
+ *     `hidden sm:flex`, so on a phone the user was two initials in a circle
+ *     with no way to sign out.
+ *
+ *   - The tenant's own colour appears exactly twice: the mark, and a 3px
+ *     rule across the top of the bar. Enough that four tenants are
+ *     distinguishable at a glance; not enough to become a second palette.
+ * ------------------------------------------------------------------------- */
 
 export function PortalShell({
   locale,
@@ -199,86 +246,163 @@ export function PortalShell({
   children: ReactNode;
 }) {
   const base = `/${locale}/portal`;
-  return (
-    <div className="flex min-h-screen flex-col">
-      <SkipLink label={t("common.skipToContent")} />
+  const counts = caseCounts(portalTenantId);
+  const unclassified = listDiscoveredAssets(portalTenantId).filter(
+    (a) => a.classification === "owned_unconfirmed",
+  ).length;
 
-      {/* The portal is deliberately a different shape from the console: a
-          wide top bar, no operator rail. A tenant user should never feel
-          they are looking at the operator's tool. */}
-      <header className="no-print sticky top-0 z-30 border-b border-border bg-surface/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-[1240px] flex-wrap items-center gap-x-5 gap-y-3 px-4 py-3 sm:px-6">
-          <Link href={base} className="flex min-w-0 items-center gap-3">
+  const initials = userName
+    .split(" ")
+    .map((w) => w[0])
+    .slice(0, 2)
+    .join("");
+
+  const nav = [
+    { href: base, label: t("nav.dashboard"), icon: "dashboard" as const },
+    {
+      href: `${base}/cases`,
+      label: t("portal.yourCases"),
+      icon: "cases" as const,
+      count: counts.open,
+    },
+    { href: `${base}/assets`, label: t("nav.assets"), icon: "assets" as const, count: unclassified },
+    { href: `${base}/reports`, label: t("nav.reports"), icon: "reports" as const },
+  ];
+
+  return (
+    <NavDrawerProvider>
+      <div className="portal-scope flex min-h-screen flex-col">
+        <SkipLink label={t("common.skipToContent")} />
+
+        <header className="no-print sticky top-0 z-30 border-b border-border bg-surface/95 backdrop-blur-md">
+          {/* The tenant's colour as a rule rather than a fill: a tinted bar
+              would have forced a second set of text contrast checks for
+              every tenant accent. */}
+          <div aria-hidden className="h-[3px] w-full" style={{ backgroundColor: tenantAccent }} />
+
+          <div className="mx-auto flex max-w-[1240px] items-center gap-2 px-3 py-2.5 sm:gap-3 sm:px-6">
+            <MenuButton label={t("common.toggleMenu")} at="md" />
+
+            <Link href={base} className="flex min-w-0 items-center gap-2.5">
+              <TenantMark mark={tenantMark} accent={tenantAccent} size="lg" />
+              <span className="flex min-w-0 flex-col leading-tight">
+                <span className="display truncate text-subhead">{tenantName}</span>
+                <span className="truncate text-micro font-medium uppercase tracking-[0.07em] text-ink-3">
+                  {t("portal.title")}
+                </span>
+              </span>
+            </Link>
+
+            <div className="ms-auto flex shrink-0 items-center gap-1.5 sm:gap-2.5">
+              <PortalSearch placeholder={t("portal.searchPlaceholder")} label={t("common.search")} />
+              <LocaleToggle locale={locale} label={t("common.language")} />
+              <AccountMenu
+                name={userName}
+                role={userRole}
+                initials={initials}
+                tone="tinted"
+                labels={{ account: t("common.account"), signOut: t("common.signOut") }}
+                switchHref={`/${locale}/console`}
+                switchLabel={t("common.switchToConsole")}
+              />
+            </div>
+          </div>
+
+          {/* Desktop navigation. Hidden below `lg`, where the same four
+              destinations live in the drawer. */}
+          <nav
+            className="mx-auto hidden max-w-[1240px] gap-1 px-4 pb-2 sm:px-5 md:flex"
+            aria-label={t("portal.title")}
+          >
+            {nav.map((item) => (
+              <NavLink
+                key={item.href}
+                href={item.href}
+                variant="pill"
+                icon={item.icon}
+                count={item.count}
+              >
+                {item.label}
+              </NavLink>
+            ))}
+          </nav>
+        </header>
+
+        <NavDrawer label={t("portal.title")} closeLabel={t("common.close")} tone="light" at="md">
+          <div className="flex items-center gap-2.5 border-b border-border px-3 py-3.5 pe-12">
             <TenantMark mark={tenantMark} accent={tenantAccent} size="lg" />
             <span className="flex min-w-0 flex-col leading-tight">
-              <span className="display truncate text-[16px]">{tenantName}</span>
-              <span className="text-[10.5px] font-medium uppercase tracking-[0.07em] text-ink-3">
+              <span className="display truncate text-subhead">{tenantName}</span>
+              <span className="truncate text-micro font-medium uppercase tracking-[0.07em] text-ink-3">
                 {t("portal.title")}
               </span>
             </span>
-          </Link>
-
-          <div className="ms-auto flex items-center gap-3">
-            <LocaleToggle locale={locale} label={t("common.language")} />
-            <span className="hidden flex-col items-end leading-tight sm:flex">
-              <span className="text-[12.5px] font-medium text-ink">{userName}</span>
-              <span className="text-[11px] text-ink-3">{userRole}</span>
-            </span>
-            <span
-              aria-hidden
-              className="inline-flex size-8 shrink-0 items-center justify-center rounded-[var(--radius-pill)] bg-sunken font-mono text-[11px] font-semibold text-ink-2"
-            >
-              {userName
-                .split(" ")
-                .map((w) => w[0])
-                .slice(0, 2)
-                .join("")}
-            </span>
           </div>
-        </div>
 
-        <nav
-          className="mx-auto flex max-w-[1240px] gap-1 overflow-x-auto px-3 sm:px-5"
-          aria-label={t("portal.title")}
+          <nav
+            className="flex flex-1 flex-col gap-0.5 overflow-y-auto p-2"
+            aria-label={t("portal.title")}
+          >
+            {nav.map((item) => (
+              <DrawerLink key={item.href} href={item.href} icon={item.icon} count={item.count}>
+                {item.label}
+              </DrawerLink>
+            ))}
+
+            <div className="mt-2 flex items-center justify-between gap-2 border-t border-border px-3 pt-3">
+              <span className="text-body text-ink-3">{t("common.language")}</span>
+              <LocaleToggle locale={locale} label={t("common.language")} />
+            </div>
+          </nav>
+
+          <DrawerAccount
+            name={userName}
+            role={userRole}
+            initials={initials}
+            labels={{ signOut: t("common.signOut") }}
+          />
+        </NavDrawer>
+
+        <main
+          id="main"
+          className="mx-auto flex w-full max-w-[1240px] flex-1 flex-col gap-5 px-4 py-5 sm:gap-6 sm:px-6 sm:py-7"
         >
-          <NavLink href={base} variant="tab">
-            {t("nav.dashboard")}
-          </NavLink>
-          <NavLink href={`${base}/cases`} variant="tab">
-            {t("portal.yourCases")}
-          </NavLink>
-          <NavLink href={`${base}/assets`} variant="tab">
-            {t("nav.assets")}
-          </NavLink>
-          <NavLink href={`${base}/reports`} variant="tab">
-            {t("nav.reports")}
-          </NavLink>
-        </nav>
-      </header>
+          {children}
+        </main>
 
-      <main
-        id="main"
-        className="mx-auto flex w-full max-w-[1240px] flex-1 flex-col gap-6 px-4 py-7 sm:px-6"
-      >
-        {children}
-      </main>
-
-      <div className="mx-auto w-full max-w-[1240px] px-4 sm:px-6">
-        <Footer locale={locale} t={t} console={false} />
+        <div className="mx-auto w-full max-w-[1240px] px-4 sm:px-6">
+          <Footer locale={locale} t={t} console={false} />
+        </div>
       </div>
-    </div>
+    </NavDrawerProvider>
+  );
+}
+
+/** Portal search. Hidden below `md`, where the bar has no room for a field
+ *  and every destination is one tap away in the drawer anyway. */
+function PortalSearch({ placeholder, label }: { placeholder: string; label: string }) {
+  return (
+    <label className="relative hidden min-w-0 items-center md:flex md:w-[180px] lg:w-[240px]">
+      <IconSearch className="pointer-events-none absolute start-2.5 size-[15px] text-muted" />
+      <span className="sr-only">{label}</span>
+      <input
+        type="search"
+        placeholder={placeholder}
+        className="t-fast h-9 w-full rounded-sm border border-border bg-page px-2.5 ps-8 text-ui text-ink placeholder:text-muted hover:border-border-strong focus:border-accent focus:bg-surface"
+      />
+    </label>
   );
 }
 
 function Footer({ locale, t, console = true }: { locale: Locale; t: T; console?: boolean }) {
   return (
-    <footer className="no-print mt-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-border px-4 py-4 text-[11.5px] text-ink-3 sm:px-6">
+    <footer className="no-print mt-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-border px-4 py-4 text-meta text-ink-3 sm:px-6">
       <span>
         {locale === "ar" ? OPERATOR.legalAr : OPERATOR.legal} ·{" "}
         <span className="ident">Asia/Riyadh</span>
       </span>
       <span className="flex items-center gap-3">
-        <span className="inline-flex items-center gap-1.5 rounded-[var(--radius-pill)] border border-med-ring/30 bg-med-subtle px-2 py-0.5 font-medium text-med-ink">
+        <span className="inline-flex items-center gap-1.5 rounded-pill border border-med-ring/30 bg-med-subtle px-2 py-0.5 font-medium text-med-ink">
           <span aria-hidden className="inline-block size-1.5 rounded-full bg-med" />
           {t("common.demoData")}
         </span>

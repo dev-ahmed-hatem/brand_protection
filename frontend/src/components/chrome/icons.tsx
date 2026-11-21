@@ -29,6 +29,18 @@ function Svg({ children, className }: { children: ReactNode; className?: string 
 
 export type IconProps = { className?: string };
 
+/* Mirror a directional glyph (an arrow, a door, a chevron that means
+ * "forward") under RTL.
+ *
+ * `origin-center` is the load-bearing half. For an SVG CHILD element Chrome
+ * resolves `transform-origin` to `0 0`, not to the `50% 50%` a div gets, so
+ * `-scale-x-100` on its own does not mirror the glyph in place — it reflects
+ * it across the left edge of the viewBox, where it is clipped and simply
+ * vanishes. That is exactly what was happening to the rail's collapse
+ * chevron in Arabic. Naming the origin puts it back in the middle of the
+ * view box, where the flip reads as a mirror. */
+const MIRROR = "origin-center rtl:-scale-x-100";
+
 /** Dashboard — a sparkline in a frame. */
 export const IconDashboard = (p: IconProps) => (
   <Svg {...p}>
@@ -137,7 +149,7 @@ export const IconCollapse = (p: IconProps) => (
   <Svg {...p}>
     <rect x="2.5" y="3.5" width="15" height="13" rx="2.5" />
     <path d="M7.5 3.5v13" />
-    <path d="M13 7.5L10.5 10l2.5 2.5" className="rtl:-scale-x-100" />
+    <path d="M13 7.5L10.5 10l2.5 2.5" className={MIRROR} />
   </Svg>
 );
 
@@ -182,5 +194,63 @@ export const IconCommand = (p: IconProps) => (
   <Svg {...p}>
     <path d="M7.5 7.5h5v5h-5v-5z" />
     <path d="M7.5 7.5V5.8a2.3 2.3 0 10-2.3 2.3h2.3M12.5 7.5V5.8a2.3 2.3 0 112.3 2.3h-2.3M7.5 12.5v1.7a2.3 2.3 0 11-2.3-2.3h2.3M12.5 12.5v1.7a2.3 2.3 0 102.3-2.3h-2.3" />
+  </Svg>
+);
+
+/** Chevron pointing down — dropdown affordance on menu triggers. */
+export const IconChevronDown = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M5 7.5l5 5 5-5" />
+  </Svg>
+);
+
+/** Sign out — a door with an arrow leaving it. Mirrors under RTL. */
+export const IconSignOut = (p: IconProps) => (
+  <Svg {...p}>
+    <g className={MIRROR}>
+      <path d="M12.5 5.5V4A1.5 1.5 0 0011 2.5H5A1.5 1.5 0 003.5 4v12A1.5 1.5 0 005 17.5h6a1.5 1.5 0 001.5-1.5v-1.5" />
+      <path d="M8 10h9M14 7l3 3-3 3" />
+    </g>
+  </Svg>
+);
+
+/** Person — account and profile affordances. */
+export const IconUser = (p: IconProps) => (
+  <Svg {...p}>
+    <circle cx="10" cy="7" r="3.2" />
+    <path d="M4 16.5a6 6 0 0112 0" />
+  </Svg>
+);
+
+/** Shield with a check — "protected", the portal's status mark. */
+export const IconShieldCheck = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M10 2.2l6.2 2.5v5.4c0 3.6-2.4 6.3-6.2 7.4-3.8-1.1-6.2-3.8-6.2-7.4V4.7L10 2.2z" />
+    <path d="M7.4 9.9l1.9 1.9 3.5-3.7" />
+  </Svg>
+);
+
+/** Clock — elapsed time, SLAs, "in progress". */
+export const IconClock = (p: IconProps) => (
+  <Svg {...p}>
+    <circle cx="10" cy="10" r="7" />
+    <path d="M10 5.8V10l2.8 1.8" />
+  </Svg>
+);
+
+/** Warning triangle — something needs the reader's attention. */
+export const IconAlert = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M8.7 3.4L2.5 14.2a1.5 1.5 0 001.3 2.3h12.4a1.5 1.5 0 001.3-2.3L11.3 3.4a1.5 1.5 0 00-2.6 0z" />
+    <path d="M10 7.8v3.4M10 14.1h.01" />
+  </Svg>
+);
+
+/** Arrow pointing along the reading direction. Mirrors under RTL. */
+export const IconArrow = (p: IconProps) => (
+  <Svg {...p}>
+    <g className={MIRROR}>
+      <path d="M3.5 10h13M11.5 5l5 5-5 5" />
+    </g>
   </Svg>
 );

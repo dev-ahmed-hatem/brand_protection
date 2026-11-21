@@ -3,12 +3,14 @@ import { notFound } from "next/navigation";
 import { isLocale, makeT, type Locale } from "@/i18n";
 import { listTenants, reviewQueue } from "@/lib/data";
 import { CURRENT_USER } from "@/lib/mock/tenants";
-import { age, fmtDateTime, fmtNum } from "@/lib/format";
+import { age, fmtDateTime, fmtNum, fsi } from "@/lib/format";
 import {
   Button,
   Card,
   CardBody,
   CardHead,
+  cn,
+  DateText,
   EmptyState,
   Identifier,
   Meter,
@@ -18,7 +20,6 @@ import {
   SeverityChip,
   StateChip,
   TenantMark,
-  cn,
 } from "@/components/ui/primitives";
 
 /* The review queue (FR-CASE-10).
@@ -59,7 +60,7 @@ export default async function ReviewPage({
         caption={t("review.subtitle")}
         trailing={
           <span className="flex items-baseline gap-1.5">
-            <span className="num text-[22px] font-medium leading-none text-crit-ink">
+            <span className="num text-head font-medium leading-none text-crit-ink">
               {fmtNum(q.total, locale)}
             </span>
             <span className="label">{t("dashboard.awaitingDecision")}</span>
@@ -91,18 +92,18 @@ export default async function ReviewPage({
                       <div className="flex min-w-0 flex-col gap-1.5">
                         <div className="flex flex-wrap items-center gap-2">
                           <TenantMark mark={tenant.mark} accent={tenant.accent} size="sm" />
-                          <span className="text-[12.5px] font-medium text-ink">
+                          <span className="text-body font-medium text-ink">
                             {locale === "ar" ? tenant.nameAr : tenant.name}
                           </span>
                           <Link
                             href={`/${locale}/console/cases/${e.caseId}`}
-                            className="ident text-[11.5px] text-accent hover:underline"
+                            className="ident text-meta text-accent hover:underline"
                           >
                             {e.caseId}
                           </Link>
                         </div>
                         <p className="label">{t("review.proposedAction")}</p>
-                        <p className="max-w-[72ch] text-[13.5px] leading-relaxed text-ink">
+                        <p className="max-w-[72ch] text-ui leading-relaxed text-ink">
                           {locale === "ar" ? e.proposedActionAr : e.proposedAction}
                         </p>
                       </div>
@@ -115,15 +116,15 @@ export default async function ReviewPage({
                           {expired ? t("review.expired") : t("review.holdRemaining")}
                         </span>
                         {expired ? (
-                          <p className="text-[13px] font-medium leading-snug text-crit-ink">
+                          <p className="text-ui font-medium leading-snug text-crit-ink">
                             {t("admin.holdIndefinitely")}
                           </p>
                         ) : (
                           <p className="flex items-baseline gap-1 text-med-ink">
-                            <Num className="text-[22px] font-medium leading-none">
+                            <Num className="text-head font-medium leading-none">
                               {fmtNum(e.remainingMinutes, locale)}
                             </Num>
-                            <span className="text-[13px] font-normal text-ink-3">
+                            <span className="text-ui font-normal text-ink-3">
                               {locale === "ar" ? "دقيقة" : "min"}
                             </span>
                           </p>
@@ -133,7 +134,7 @@ export default async function ReviewPage({
                           max={e.holdMinutes}
                           tone={expired ? "crit" : "med"}
                         />
-                        <span className="flex flex-wrap items-center gap-x-1.5 text-[11px] text-ink-3">
+                        <span className="flex flex-wrap items-center gap-x-1.5 text-meta text-ink-3">
                           <span>
                             {t("admin.holdTimer")}:{" "}
                             <Num>
@@ -142,7 +143,7 @@ export default async function ReviewPage({
                             </Num>
                           </span>
                           <span aria-hidden>·</span>
-                          <Num>{fmtDateTime(e.raisedAt, locale)}</Num>
+                          <DateText>{fmtDateTime(e.raisedAt, locale)}</DateText>
                         </span>
                       </div>
                     </div>
@@ -150,11 +151,11 @@ export default async function ReviewPage({
                     <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-t border-border pt-3.5">
                       <div className="flex min-w-0 flex-col gap-1">
                         <span className="label">{t("admin.contacts")}</span>
-                        <span className="ident text-[11.5px] text-ink-2">
+                        <span className="ident text-meta text-ink-2">
                           {e.notified.join(", ")}
                         </span>
                         {e.secondaryNotified ? (
-                          <span className="text-[11.5px] text-med-ink">
+                          <span className="text-meta text-med-ink">
                             {t("review.groups.escalationsHint")}
                           </span>
                         ) : null}
@@ -209,7 +210,7 @@ export default async function ReviewPage({
                           <Identifier value={c.identifier} confusable={c.confusable} />
                         </Link>
                       </div>
-                      <p className="flex flex-wrap items-center gap-x-1.5 text-[12px] text-ink-3">
+                      <p className="flex flex-wrap items-center gap-x-1.5 text-body text-ink-3">
                         <span>{c.takedown?.provider}</span>
                         <span aria-hidden>·</span>
                         <span>
@@ -235,7 +236,7 @@ export default async function ReviewPage({
                         </Button>
                       </div>
                       {isOwn ? (
-                        <span className="text-[11px] font-medium text-crit-ink">
+                        <span className="text-meta font-medium text-crit-ink">
                           {t("review.authoredByYou")}
                         </span>
                       ) : null}
@@ -262,19 +263,19 @@ export default async function ReviewPage({
               <Card key={r.id}>
                 <CardHead
                   title={r.subject}
-                  caption={`${r.from} · ${fmtDateTime(r.receivedAt, locale)}`}
+                  caption={`${r.from} · ${fsi(fmtDateTime(r.receivedAt, locale))}`}
                   dense
                 />
                 <CardBody className="flex flex-col gap-3 px-4 py-3.5">
                   {/* Inbound provider text — quoted, never acted on. */}
-                  <blockquote className="border-s-2 border-s-border-strong ps-3 text-[12.5px] italic leading-relaxed text-ink-2">
+                  <blockquote className="border-s-2 border-s-border-strong ps-3 text-body italic leading-relaxed text-ink-2">
                     {locale === "ar" ? r.excerptAr : r.excerpt}
                   </blockquote>
                   <Note tone="warn">{locale === "ar" ? r.reasonAr : r.reason}</Note>
                   <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
                     <Link
                       href={`/${locale}/console/cases/${r.caseId}`}
-                      className="text-[12.5px] font-medium text-accent hover:underline"
+                      className="text-body font-medium text-accent hover:underline"
                     >
                       {t("common.viewCase")}
                     </Link>
@@ -313,18 +314,18 @@ export default async function ReviewPage({
                   >
                     <SeverityChip severity={c.severity} label={t(`severity.${c.severity}`)} size="sm" />
                     <TenantMark mark={tenant.mark} accent={tenant.accent} size="sm" />
-                    <span className="ident min-w-0 flex-1 truncate text-[12.5px] text-ink group-hover:underline">
+                    <span className="ident min-w-0 flex-1 truncate text-body text-ink group-hover:underline">
                       {c.identifier}
                     </span>
                     <StateChip state={c.state} label={t(`state.${c.state}`)} />
-                    <span className="num shrink-0 text-[12px] text-ink-3">{age(c.lastSeen)}</span>
+                    <span className="num shrink-0 text-body text-ink-3">{age(c.lastSeen)}</span>
                   </Link>
                 );
               })}
               {q.stale.length > 8 ? (
                 <Link
                   href={`/${locale}/console/cases?open=1&sort=lastSeen`}
-                  className="flex items-center gap-1.5 py-3 text-[12.5px] font-medium text-accent hover:underline"
+                  className="flex items-center gap-1.5 py-3 text-body font-medium text-accent hover:underline"
                 >
                   <Num>{fmtNum(q.stale.length - 8, locale)}</Num>
                   <span>
@@ -353,11 +354,11 @@ function GroupHead({
 }) {
   return (
     <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-border-strong pb-2">
-      <h2 className="display text-[15px]">{title}</h2>
-      <span className="num rounded-full bg-inset px-1.5 text-[11px] font-semibold leading-[17px] text-ink-2">
+      <h2 className="display text-title">{title}</h2>
+      <span className="num rounded-full bg-inset px-1.5 text-meta font-semibold leading-[17px] text-ink-2">
         {fmtNum(count, locale)}
       </span>
-      <p className="w-full text-[12.5px] text-ink-3 sm:w-auto">{hint}</p>
+      <p className="w-full text-body text-ink-3 sm:w-auto">{hint}</p>
     </div>
   );
 }

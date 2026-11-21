@@ -58,16 +58,16 @@ export function SeverityDistribution({
                     ["--ring" as string]: sevRingHex[d.severity],
                   }}
                 />
-                <span className="truncate text-[12.5px] font-medium text-ink-2">
+                <span className="truncate text-body font-medium text-ink-2">
                   {labels[d.severity]}
                 </span>
               </span>
 
               {/* Track + bar. 4px rounded data-end, anchored at the inline
                   start, so bars share a baseline and read as lengths. */}
-              <span className="relative block h-3.5 min-w-0 grow rounded-[2px] bg-inset shadow-[inset_0_0_0_1px_rgba(21,20,15,0.05)]">
+              <span className="relative block h-3.5 min-w-0 grow rounded-xs bg-inset shadow-[inset_0_0_0_1px_rgb(15_23_42_/_0.05)]">
                 <span
-                  className="marked absolute inset-y-0 start-0 rounded-e-[4px]"
+                  className="marked absolute inset-y-0 start-0 rounded-e-xs"
                   style={{
                     inlineSize: `${pct}%`,
                     backgroundColor: sevHex[d.severity],
@@ -76,7 +76,7 @@ export function SeverityDistribution({
                 />
               </span>
 
-              <span className="num shrink-0 basis-[34px] text-end text-[13px] font-medium text-ink">
+              <span className="num shrink-0 basis-[34px] text-end text-ui font-medium text-ink">
                 {fmtNum(d.count, locale)}
               </span>
             </li>
@@ -86,7 +86,7 @@ export function SeverityDistribution({
 
       <div className="flex items-baseline justify-between border-t border-border pt-2">
         <span className="label">{totalLabel}</span>
-        <span className="num text-[13px] font-medium text-ink">{fmtNum(total, locale)}</span>
+        <span className="num text-ui font-medium text-ink">{fmtNum(total, locale)}</span>
       </div>
     </div>
   );
@@ -99,9 +99,50 @@ export function SeverityDistribution({
  * day. Both series are direct-labelled at the line end as well as in the
  * legend, so identity never rests on colour. */
 
-const W = 760;
-const H = 210;
-const PAD = { top: 14, right: 58, bottom: 26, left: 32 };
+/* Two geometries, not one.
+ *
+ * The plot used to be a single 760x210 viewBox scaled to fit. That is fine
+ * at 700px wide and illegible at 330: the SVG scales uniformly, so a 10-unit
+ * axis label lands at about 4.5 CSS pixels on a phone. Nothing about the
+ * chart was wrong except that its text had been scaled past readability.
+ *
+ * So the narrow screen gets its own geometry rather than a shrunk copy of
+ * the wide one: a viewBox close to the actual rendered width, so one unit
+ * is roughly one pixel and the labels come out at their intended size, with
+ * proportionally more room for them and fewer date ticks to fit.
+ *
+ * Both are rendered and CSS picks one. That is deliberately NOT a measured
+ * breakpoint in JavaScript: this chart has to survive the server-side SVG
+ * rendering the report engine does (FR-REP-06, no client JS required to
+ * view a report), and a ResizeObserver would leave the static HTML holding
+ * whichever size the server happened to guess. The cost is one extra copy
+ * of ~30 path elements in the markup, which is nothing against the
+ * alternative of an unreadable chart on every phone. */
+interface Geometry {
+  W: number;
+  H: number;
+  PAD: { top: number; right: number; bottom: number; left: number };
+  /** Axis and end-label text, in viewBox units -- so, near CSS pixels. */
+  fs: number;
+  /** How many date ticks fit along the bottom without colliding. */
+  dateTicks: 2 | 3;
+}
+
+const WIDE: Geometry = {
+  W: 760,
+  H: 210,
+  PAD: { top: 14, right: 58, bottom: 26, left: 32 },
+  fs: 10,
+  dateTicks: 3,
+};
+
+const NARROW: Geometry = {
+  W: 340,
+  H: 190,
+  PAD: { top: 12, right: 40, bottom: 24, left: 26 },
+  fs: 10,
+  dateTicks: 2,
+};
 
 export function DetectionTrend({
   data,
@@ -114,8 +155,72 @@ export function DetectionTrend({
   detectedLabel: string;
   removedLabel: string;
 }) {
-  const clipId = useId();
   const [hover, setHover] = useState<number | null>(null);
+
+  return (
+    <div className="flex flex-col gap-2.5">
+      {/* Legend -- always present for two or more series. */}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        {(
+          [
+            ["detected", detectedLabel, TREND_HEX.detected],
+            ["removed", removedLabel, TREND_HEX.removed],
+          ] as const
+        ).map(([key, label, color]) => (
+          <span key={key} className="flex items-center gap-1.5">
+            <span aria-hidden className="inline-block h-0.5 w-4 rounded-full" style={{ backgroundColor: color }} />
+            <span className="text-body text-ink-2">{label}</span>
+          </span>
+        ))}
+      </div>
+
+      {/* The hover index is shared, so moving between the two at a resize
+          boundary does not reset the reading. */}
+      <div className="md:hidden">
+        <TrendPlot
+          geo={NARROW}
+          data={data}
+          locale={locale}
+          detectedLabel={detectedLabel}
+          removedLabel={removedLabel}
+          hover={hover}
+          setHover={setHover}
+        />
+      </div>
+      <div className="hidden md:block">
+        <TrendPlot
+          geo={WIDE}
+          data={data}
+          locale={locale}
+          detectedLabel={detectedLabel}
+          removedLabel={removedLabel}
+          hover={hover}
+          setHover={setHover}
+        />
+      </div>
+    </div>
+  );
+}
+
+function TrendPlot({
+  geo,
+  data,
+  locale,
+  detectedLabel,
+  removedLabel,
+  hover,
+  setHover,
+}: {
+  geo: Geometry;
+  data: Array<{ date: string; detected: number; removed: number }>;
+  locale: Locale;
+  detectedLabel: string;
+  removedLabel: string;
+  hover: number | null;
+  setHover: (i: number | null) => void;
+}) {
+  const clipId = useId();
+  const { W, H, PAD } = geo;
 
   const geom = useMemo(() => {
     const max = Math.max(...data.flatMap((d) => [d.detected, d.removed]));
@@ -128,185 +233,167 @@ export function DetectionTrend({
       data.map((d, i) => `${i === 0 ? "M" : "L"}${x(i).toFixed(1)},${y(d[key]).toFixed(1)}`).join(" ");
     const ticks = [0, niceMax / 2, niceMax];
     return { max: niceMax, x, y, plotH, plotW, line, ticks };
-  }, [data]);
+  }, [data, W, H, PAD]);
 
   const active = hover == null ? null : data[hover];
 
+  const fmtDay = (iso: string) =>
+    new Intl.DateTimeFormat(locale === "ar" ? "ar-SA" : "en-GB", {
+      day: "numeric",
+      month: "short",
+      numberingSystem: "latn",
+    }).format(new Date(iso));
+
+  const dateIdx =
+    geo.dateTicks === 2 ? [0, data.length - 1] : [0, Math.floor(data.length / 2), data.length - 1];
+
   return (
-    <div className="flex flex-col gap-2.5">
-      {/* Legend — always present for two or more series. */}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-        {(
-          [
-            ["detected", detectedLabel, TREND_HEX.detected],
-            ["removed", removedLabel, TREND_HEX.removed],
-          ] as const
-        ).map(([key, label, color]) => (
-          <span key={key} className="flex items-center gap-1.5">
-            <span aria-hidden className="inline-block h-0.5 w-4 rounded-full" style={{ backgroundColor: color }} />
-            <span className="text-[12px] text-ink-2">{label}</span>
-          </span>
-        ))}
-      </div>
+    <div className="relative" dir="ltr">
+      <svg
+        viewBox={`0 0 ${W} ${H}`}
+        className="block h-auto w-full touch-none"
+        role="img"
+        aria-label={`${detectedLabel} and ${removedLabel} over the last ${data.length} days`}
+        onMouseLeave={() => setHover(null)}
+        onMouseMove={(e) => {
+          const rect = e.currentTarget.getBoundingClientRect();
+          const px = ((e.clientX - rect.left) / rect.width) * W;
+          const ratio = (px - PAD.left) / geom.plotW;
+          const idx = Math.round(ratio * (data.length - 1));
+          setHover(Math.max(0, Math.min(data.length - 1, idx)));
+        }}
+      >
+        <defs>
+          <clipPath id={clipId}>
+            <rect x={PAD.left} y={0} width={geom.plotW} height={H} />
+          </clipPath>
+        </defs>
 
-      <div className="relative" dir="ltr">
-        <svg
-          viewBox={`0 0 ${W} ${H}`}
-          className="block h-auto w-full touch-none"
-          role="img"
-          aria-label={`${detectedLabel} and ${removedLabel} over the last ${data.length} days`}
-          onMouseLeave={() => setHover(null)}
-          onMouseMove={(e) => {
-            const rect = e.currentTarget.getBoundingClientRect();
-            const px = ((e.clientX - rect.left) / rect.width) * W;
-            const ratio = (px - PAD.left) / geom.plotW;
-            const idx = Math.round(ratio * (data.length - 1));
-            setHover(Math.max(0, Math.min(data.length - 1, idx)));
-          }}
-        >
-          <defs>
-            <clipPath id={clipId}>
-              <rect x={PAD.left} y={0} width={geom.plotW} height={H} />
-            </clipPath>
-          </defs>
-
-          {/* Recessive gridlines and value axis. */}
-          {geom.ticks.map((tv) => (
-            <g key={tv}>
-              <line
-                x1={PAD.left}
-                x2={W - PAD.right}
-                y1={geom.y(tv)}
-                y2={geom.y(tv)}
-                stroke={tv === 0 ? INK_HEX.borderStrong : INK_HEX.border}
-                strokeWidth={1}
-              />
-              <text
-                x={PAD.left - 7}
-                y={geom.y(tv) + 3.5}
-                textAnchor="end"
-                className="num"
-                fontSize={10}
-                fill={INK_HEX.muted}
-              >
-                {tv}
-              </text>
-            </g>
-          ))}
-
-          {/* Crosshair sits under the marks. */}
-          {hover != null ? (
+        {/* Recessive gridlines and value axis. */}
+        {geom.ticks.map((tv) => (
+          <g key={tv}>
             <line
-              x1={geom.x(hover)}
-              x2={geom.x(hover)}
-              y1={PAD.top - 4}
-              y2={H - PAD.bottom}
-              stroke={INK_HEX.borderStrong}
+              x1={PAD.left}
+              x2={W - PAD.right}
+              y1={geom.y(tv)}
+              y2={geom.y(tv)}
+              stroke={tv === 0 ? INK_HEX.borderStrong : INK_HEX.border}
               strokeWidth={1}
-              strokeDasharray="3 3"
             />
-          ) : null}
-
-          <g clipPath={`url(#${clipId})`}>
-            <path d={geom.line("detected")} fill="none" stroke={TREND_HEX.detected} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
-            <path d={geom.line("removed")} fill="none" stroke={TREND_HEX.removed} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
-          </g>
-
-          {/* Hovered markers get a 2px surface ring so overlapping series
-              stay separable. */}
-          {hover != null && active
-            ? (
-                [
-                  [active.detected, TREND_HEX.detected],
-                  [active.removed, TREND_HEX.removed],
-                ] as const
-              ).map(([v, color], i) => (
-                <circle
-                  key={i}
-                  cx={geom.x(hover)}
-                  cy={geom.y(v)}
-                  r={4.5}
-                  fill={color}
-                  stroke={INK_HEX.surface}
-                  strokeWidth={2}
-                />
-              ))
-            : null}
-
-          {/* Direct end labels — identity without reading the legend. */}
-          <text
-            x={W - PAD.right + 8}
-            y={geom.y(data[data.length - 1].detected) + 3.5}
-            fontSize={10.5}
-            fontWeight={600}
-            fill={TREND_HEX.detected}
-          >
-            {data[data.length - 1].detected}
-          </text>
-          <text
-            x={W - PAD.right + 8}
-            y={geom.y(data[data.length - 1].removed) + 3.5}
-            fontSize={10.5}
-            fontWeight={600}
-            fill={TREND_HEX.removed}
-          >
-            {data[data.length - 1].removed}
-          </text>
-
-          {/* Date axis: first, middle and last only. */}
-          {[0, Math.floor(data.length / 2), data.length - 1].map((i) => (
             <text
-              key={i}
-              x={geom.x(i)}
-              y={H - 8}
-              textAnchor={i === 0 ? "start" : i === data.length - 1 ? "end" : "middle"}
-              fontSize={10}
+              x={PAD.left - 7}
+              y={geom.y(tv) + geo.fs * 0.35}
+              textAnchor="end"
+              className="num"
+              fontSize={geo.fs}
               fill={INK_HEX.muted}
             >
-              {new Intl.DateTimeFormat(locale === "ar" ? "ar-SA" : "en-GB", {
-                day: "numeric",
-                month: "short",
-                numberingSystem: "latn",
-              }).format(new Date(data[i].date))}
+              {tv}
             </text>
-          ))}
-        </svg>
+          </g>
+        ))}
 
-        {/* Tooltip. Positioned in percentages so it tracks the responsive SVG. */}
-        {hover != null && active ? (
-          <div
-            className="pointer-events-none absolute top-0 z-10 w-max rounded-[var(--radius-sm)] border border-border-strong bg-surface px-2.5 py-1.5 shadow-[0_2px_8px_rgba(21,20,15,0.1)]"
-            style={{
-              left: `${(geom.x(hover) / W) * 100}%`,
-              transform: hover > data.length / 2 ? "translateX(-108%)" : "translateX(8%)",
-            }}
-          >
-            <p className="mb-1 text-[11px] font-semibold text-ink">
-              {new Intl.DateTimeFormat(locale === "ar" ? "ar-SA" : "en-GB", {
-                day: "numeric",
-                month: "short",
-                numberingSystem: "latn",
-              }).format(new Date(active.date))}
-            </p>
-            {(
-              [
-                [detectedLabel, active.detected, TREND_HEX.detected],
-                [removedLabel, active.removed, TREND_HEX.removed],
-              ] as const
-            ).map(([label, v, color]) => (
-              <p key={label} className="flex items-center gap-1.5 text-[11.5px] text-ink-2">
-                <span
-                  aria-hidden
-                  className="marked inline-block size-2 rounded-[1px]"
-                  style={{ backgroundColor: color, ["--ring" as string]: "rgba(21,20,15,0.2)" }}
-                />
-                <span>{label}</span>
-                <span className="num ms-auto ps-2 font-medium text-ink">{v}</span>
-              </p>
-            ))}
-          </div>
+        {/* Crosshair sits under the marks. */}
+        {hover != null ? (
+          <line
+            x1={geom.x(hover)}
+            x2={geom.x(hover)}
+            y1={PAD.top - 4}
+            y2={H - PAD.bottom}
+            stroke={INK_HEX.borderStrong}
+            strokeWidth={1}
+            strokeDasharray="3 3"
+          />
         ) : null}
-      </div>
+
+        <g clipPath={`url(#${clipId})`}>
+          <path d={geom.line("detected")} fill="none" stroke={TREND_HEX.detected} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+          <path d={geom.line("removed")} fill="none" stroke={TREND_HEX.removed} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+        </g>
+
+        {/* Hovered markers get a 2px surface ring so overlapping series
+            stay separable. */}
+        {hover != null && active
+          ? (
+              [
+                [active.detected, TREND_HEX.detected],
+                [active.removed, TREND_HEX.removed],
+              ] as const
+            ).map(([v, color], i) => (
+              <circle
+                key={i}
+                cx={geom.x(hover)}
+                cy={geom.y(v)}
+                r={4.5}
+                fill={color}
+                stroke={INK_HEX.surface}
+                strokeWidth={2}
+              />
+            ))
+          : null}
+
+        {/* Direct end labels -- identity without reading the legend. */}
+        {(
+          [
+            ["detected", TREND_HEX.detected],
+            ["removed", TREND_HEX.removed],
+          ] as const
+        ).map(([key, color]) => (
+          <text
+            key={key}
+            x={W - PAD.right + 7}
+            y={geom.y(data[data.length - 1][key]) + geo.fs * 0.35}
+            fontSize={geo.fs + 0.5}
+            fontWeight={600}
+            fill={color}
+          >
+            {data[data.length - 1][key]}
+          </text>
+        ))}
+
+        {/* Date axis: the ends, plus the midpoint where there is room. */}
+        {dateIdx.map((i) => (
+          <text
+            key={i}
+            x={geom.x(i)}
+            y={H - 8}
+            textAnchor={i === 0 ? "start" : i === data.length - 1 ? "end" : "middle"}
+            fontSize={geo.fs}
+            fill={INK_HEX.muted}
+          >
+            {fmtDay(data[i].date)}
+          </text>
+        ))}
+      </svg>
+
+      {/* Tooltip. Positioned in percentages so it tracks the responsive SVG. */}
+      {hover != null && active ? (
+        <div
+          className="pointer-events-none absolute top-0 z-10 w-max rounded-sm border border-border-strong bg-surface px-2.5 py-1.5 shadow-md"
+          style={{
+            left: `${(geom.x(hover) / W) * 100}%`,
+            transform: hover > data.length / 2 ? "translateX(-108%)" : "translateX(8%)",
+          }}
+        >
+          <p className="mb-1 text-meta font-semibold text-ink">{fmtDay(active.date)}</p>
+          {(
+            [
+              [detectedLabel, active.detected, TREND_HEX.detected],
+              [removedLabel, active.removed, TREND_HEX.removed],
+            ] as const
+          ).map(([label, v, color]) => (
+            <p key={label} className="flex items-center gap-1.5 text-meta text-ink-2">
+              <span
+                aria-hidden
+                className="marked inline-block size-2 rounded-[1px]"
+                style={{ backgroundColor: color, ["--ring" as string]: "rgb(15 23 42 / 0.2)" }}
+              />
+              <span>{label}</span>
+              <span className="num ms-auto ps-2 font-medium text-ink">{v}</span>
+            </p>
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -352,16 +439,16 @@ export function PipelineBar({
   const total = stages.reduce((s, x) => s + x.count, 0) || 1;
   return (
     <div className="flex flex-col gap-2.5">
-      <div className="flex h-5 w-full gap-0.5 overflow-hidden rounded-[2px]">
+      <div className="flex h-5 w-full gap-0.5 overflow-hidden rounded-xs">
         {stages.map((s) =>
           s.count ? (
             <div
               key={s.label}
-              className="marked h-full first:rounded-s-[2px] last:rounded-e-[2px]"
+              className="marked h-full first:rounded-s-xs last:rounded-e-xs"
               style={{
                 flexGrow: s.count,
                 backgroundColor: s.color,
-                ["--ring" as string]: "rgba(21,20,15,0.18)",
+                ["--ring" as string]: "rgb(15 23 42 / 0.18)",
               }}
               title={`${s.label}: ${s.count}`}
             />
@@ -374,10 +461,10 @@ export function PipelineBar({
             <span
               aria-hidden
               className="marked inline-block size-2 shrink-0 rounded-[1px]"
-              style={{ backgroundColor: s.color, ["--ring" as string]: "rgba(21,20,15,0.18)" }}
+              style={{ backgroundColor: s.color, ["--ring" as string]: "rgb(15 23 42 / 0.18)" }}
             />
-            <span className="text-[12px] text-ink-2">{s.label}</span>
-            <span className="num text-[12px] font-medium text-ink">{fmtNum(s.count, locale)}</span>
+            <span className="text-body text-ink-2">{s.label}</span>
+            <span className="num text-body font-medium text-ink">{fmtNum(s.count, locale)}</span>
           </li>
         ))}
       </ul>

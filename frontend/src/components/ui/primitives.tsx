@@ -39,6 +39,24 @@ export function Num({
 }
 
 /**
+ * A localized date or timestamp. Deliberately not `<Num>`: in Arabic these
+ * strings contain a month name, and `.num`'s `direction: ltr` reorders the
+ * day, month and year. See `.date` in globals.css.
+ */
+export function DateText({
+  children,
+  className,
+  block,
+}: {
+  children: ReactNode;
+  className?: string;
+  /** As on `<Num>`: keeps the box shrink-to-fit in a stretched flex cell. */
+  block?: boolean;
+}) {
+  return <span className={cn("date", block && "self-start", className)}>{children}</span>;
+}
+
+/**
  * Direction-aware chevron: points inline-end, and when `open` points down in
  * both directions. Hand-rolled because the obvious Tailwind spelling,
  * `rtl:-scale-x-100 rtl:group-open:rotate-90`, composes to
@@ -98,7 +116,7 @@ export function Card({
   return (
     <Tag
       className={cn(
-        "rounded-[var(--radius-md)] border print-break",
+        "rounded-md border print-break",
         tone === "raised"
           ? "border-border bg-surface shadow-xs"
           : "border-border-subtle bg-sunken",
@@ -130,10 +148,15 @@ export function CardHead({
       )}
     >
       <div className="min-w-0">
-        <h2 className="display text-[14.5px] leading-snug">{title}</h2>
-        {caption ? <p className="mt-1 text-[12.5px] leading-snug text-ink-3">{caption}</p> : null}
+        <h2 className="display text-title leading-snug">{title}</h2>
+        {caption ? <p className="mt-1 text-body leading-snug text-ink-3">{caption}</p> : null}
       </div>
-      {trailing ? <div className="shrink-0">{trailing}</div> : null}
+      {/* NOT `shrink-0`. The trailing slot is where the filter toolbars go,
+          and a non-shrinking row of chips is wider than a phone — which is
+          what made the cases and assets screens scroll the PAGE sideways
+          rather than scrolling a table. The head already wraps, so the
+          toolbar drops to its own line instead. */}
+      {trailing ? <div className="min-w-0 max-w-full">{trailing}</div> : null}
     </div>
   );
 }
@@ -164,12 +187,12 @@ export function SectionHead({
   return (
     <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
       <div className="min-w-0">
-        <h1 className="display text-[21px] leading-tight">{title}</h1>
+        <h1 className="display text-head leading-tight">{title}</h1>
         {caption ? (
-          <p className="mt-1.5 max-w-[68ch] text-[13px] leading-relaxed text-ink-3">{caption}</p>
+          <p className="mt-1.5 max-w-[68ch] text-ui leading-relaxed text-ink-3">{caption}</p>
         ) : null}
       </div>
-      {trailing ? <div className="shrink-0">{trailing}</div> : null}
+      {trailing ? <div className="min-w-0 max-w-full shrink-0">{trailing}</div> : null}
     </div>
   );
 }
@@ -201,15 +224,10 @@ export function SeverityChip({
   return (
     <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
       {dot(severity, size === "sm" ? "size-2" : "size-2.5")}
-      <span
-        className={cn(
-          "font-medium",
-          sevText[severity],
-          size === "sm" ? "text-[12px]" : "text-[12.5px]",
-        )}
-      >
-        {label}
-      </span>
+      {/* `size` changes the dot, not the word: the two variants sat half a
+          pixel apart before the type scale existed, which was never a real
+          distinction. The label is body text in both. */}
+      <span className={cn("text-body font-medium", sevText[severity])}>{label}</span>
     </span>
   );
 }
@@ -219,12 +237,12 @@ export function SeverityBanner({ severity, label }: { severity: Severity; label:
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-2 rounded-[var(--radius-pill)] px-2.5 py-1",
+        "inline-flex items-center gap-2 rounded-pill px-2.5 py-1",
         sevBg[severity],
       )}
     >
       {dot(severity, "size-2")}
-      <span className={cn("text-[12px] font-semibold tracking-wide", sevText[severity])}>
+      <span className={cn("text-body font-semibold tracking-wide", sevText[severity])}>
         {label}
       </span>
     </span>
@@ -243,7 +261,7 @@ export function StateChip({ state, label }: { state: CaseState; label: string })
   return (
     <span
       className={cn(
-        "inline-flex items-center whitespace-nowrap rounded-[var(--radius-pill)] border px-2 py-0.5 text-[11.5px] font-medium",
+        "inline-flex items-center whitespace-nowrap rounded-pill border px-2 py-0.5 text-meta font-medium",
         toneClass,
       )}
     >
@@ -264,7 +282,7 @@ export function MilestoneTag({ milestone }: { milestone: Milestone }) {
   return (
     <span
       className={cn(
-        "num inline-flex items-center rounded-[var(--radius-xs)] border px-1 py-px text-[10px] font-semibold",
+        "num inline-flex items-center rounded-xs border px-1 py-px text-micro font-semibold",
         tone,
       )}
       title={`Delivered at milestone ${milestone}`}
@@ -291,7 +309,7 @@ export function CountPill({
   return (
     <span
       className={cn(
-        "num inline-flex min-w-[20px] items-center justify-center rounded-[var(--radius-pill)] px-1.5 text-[10.5px] font-semibold leading-[18px]",
+        "num inline-flex min-w-[20px] items-center justify-center rounded-pill px-1.5 text-micro font-semibold leading-[18px]",
         toneClass,
       )}
     >
@@ -315,9 +333,14 @@ export function TableWrap({
   /** Below this the wrapper scrolls rather than squeezing columns. */
   minWidth?: string;
 }) {
+  /* `.scroll-x` rather than a bare `overflow-x-auto`: it adds the
+     pure-CSS scroll shadow (see globals.css) so a column cut off at the
+     edge is visible rather than something you have to discover by
+     swiping, and it contains the overscroll so running off the end of a
+     table does not trigger the browser's back gesture. */
   return (
-    <div className={cn("overflow-x-auto", className)}>
-      <table className="w-full border-collapse text-[13px]" style={{ minWidth }}>
+    <div className={cn("scroll-x", className)}>
+      <table className="w-full border-collapse text-ui" style={{ minWidth }}>
         {children}
       </table>
     </div>
@@ -363,6 +386,7 @@ export function SortableTH({
   hrefFor,
   align = "start",
   width,
+  className,
 }: {
   children: ReactNode;
   sortKey: string;
@@ -372,13 +396,14 @@ export function SortableTH({
   hrefFor: (key: string, dir: "asc" | "desc") => string;
   align?: "start" | "end" | "center";
   width?: string;
+  className?: string;
 }) {
   const active = activeKey === sortKey;
   // Clicking the active column flips direction; a new column starts desc.
   const nextDir: "asc" | "desc" = active && activeDir === "desc" ? "asc" : "desc";
 
   return (
-    <TH align={align} width={width} className="p-0">
+    <TH align={align} width={width} className={cn("p-0", className)}>
       <Link
         href={hrefFor(sortKey, nextDir)}
         aria-sort={active ? (activeDir === "asc" ? "ascending" : "descending") : "none"}
@@ -489,14 +514,14 @@ export function Pagination({
   }
 
   const navBtn =
-    "t-fast inline-flex size-7 items-center justify-center rounded-[var(--radius-sm)] border border-border bg-surface text-ink-2 hover:border-border-strong hover:text-ink";
+    "t-fast inline-flex size-7 items-center justify-center rounded-sm border border-border bg-surface text-ink-2 hover:border-border-strong hover:text-ink";
 
   return (
     <nav
       className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3 border-t border-border-subtle px-4 py-3"
       aria-label={labels.page}
     >
-      <p className="text-[12px] text-ink-3">
+      <p className="text-body text-ink-3">
         {labels.showing}{" "}
         <Num className="font-medium text-ink-2">
           {from}–{to}
@@ -505,17 +530,17 @@ export function Pagination({
       </p>
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <span className="flex items-center gap-1.5 text-[12px] text-ink-3">
+        <span className="flex items-center gap-1.5 text-body text-ink-3">
           <span>{labels.perPage}</span>
           {/* A link group rather than a <select>, so it works without JS. */}
-          <span className="inline-flex overflow-hidden rounded-[var(--radius-sm)] border border-border">
+          <span className="inline-flex overflow-hidden rounded-sm border border-border">
             {[10, 25, 50].map((n) => (
               <Link
                 key={n}
                 href={hrefFor({ size: n, page: 1 })}
                 aria-current={n === pageSize}
                 className={cn(
-                  "num t-fast px-2 py-0.5 text-[11.5px]",
+                  "num t-fast px-2 py-0.5 text-meta",
                   n === pageSize
                     ? "bg-ink font-semibold text-white"
                     : "bg-surface text-ink-2 hover:bg-sunken hover:text-ink",
@@ -541,7 +566,7 @@ export function Pagination({
 
             {pages.map((p, i) =>
               p === "gap" ? (
-                <span key={`g${i}`} className="px-1 text-[12px] text-muted" aria-hidden>
+                <span key={`g${i}`} className="px-1 text-body text-muted" aria-hidden>
                   …
                 </span>
               ) : (
@@ -550,7 +575,7 @@ export function Pagination({
                   href={hrefFor({ page: p })}
                   aria-current={p === page ? "page" : undefined}
                   className={cn(
-                    "num t-fast inline-flex h-7 min-w-7 items-center justify-center rounded-[var(--radius-sm)] border px-1.5 text-[12px]",
+                    "num t-fast inline-flex h-7 min-w-7 items-center justify-center rounded-sm border px-1.5 text-body",
                     p === page
                       ? "border-ink bg-ink font-semibold text-white"
                       : "border-border bg-surface text-ink-2 hover:border-border-strong hover:text-ink",
@@ -601,10 +626,10 @@ export function StatTile({
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <span className="label">{caption}</span>
-      <Num block className={cn("text-[28px] font-semibold leading-none tracking-tight", toneClass)}>
+      <Num block className={cn("text-display font-semibold leading-none tracking-tight", toneClass)}>
         {value}
       </Num>
-      {hint ? <span className="text-[12px] leading-snug text-ink-3">{hint}</span> : null}
+      {hint ? <span className="text-body leading-snug text-ink-3">{hint}</span> : null}
       {trailing}
     </div>
   );
@@ -642,7 +667,7 @@ export function Meter({
   }[tone];
   return (
     <div
-      className={cn("h-1.5 w-full overflow-hidden rounded-[var(--radius-pill)] bg-inset", className)}
+      className={cn("h-1.5 w-full overflow-hidden rounded-pill bg-inset", className)}
       role="meter"
       aria-valuenow={value}
       aria-valuemin={0}
@@ -650,7 +675,7 @@ export function Meter({
       aria-label={label}
     >
       <div
-        className={cn("marked h-full rounded-[var(--radius-pill)]", fill)}
+        className={cn("marked h-full rounded-pill", fill)}
         style={{ inlineSize: `${pct}%`, ["--ring" as string]: ring }}
       />
     </div>
@@ -663,7 +688,7 @@ export function Meter({
  * call sites. */
 
 const BTN_BASE =
-  "press t-fast inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-[var(--radius-sm)] border font-medium disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none";
+  "tap press t-fast inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-sm border font-medium disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none";
 
 const BTN_VARIANT = {
   default: "border-border bg-surface text-ink shadow-xs hover:border-border-strong hover:bg-sunken",
@@ -674,9 +699,9 @@ const BTN_VARIANT = {
 } as const;
 
 const BTN_SIZE = {
-  sm: "h-7 px-2.5 text-[12px]",
-  md: "h-8 px-3 text-[13px]",
-  lg: "h-10 px-4 text-[14px]",
+  sm: "h-7 px-2.5 text-body",
+  md: "h-8 px-3 text-ui",
+  lg: "h-10 px-4 text-ui",
 } as const;
 
 export function Button({
@@ -703,6 +728,39 @@ export function Button({
     >
       {children}
     </button>
+  );
+}
+
+/**
+ * A link that looks like a button.
+ *
+ * This exists because six call sites were writing `<Link><Button/></Link>`.
+ * An interactive element inside an anchor is invalid HTML -- the parser is
+ * entitled to reparent it -- and assistive technology announces the pair as
+ * a nested control with the inner one swallowing the link's destination.
+ * Something that navigates should BE the anchor, so this shares the button
+ * styling and nothing else.
+ */
+export function LinkButton({
+  children,
+  href,
+  variant = "default",
+  size = "md",
+  className,
+}: {
+  children: ReactNode;
+  href: string;
+  variant?: keyof typeof BTN_VARIANT;
+  size?: keyof typeof BTN_SIZE;
+  className?: string;
+}) {
+  return (
+    <Link
+      href={href}
+      className={cn("tap", BTN_BASE, BTN_VARIANT[variant], BTN_SIZE[size], className)}
+    >
+      {children}
+    </Link>
   );
 }
 
@@ -743,7 +801,7 @@ export function FieldLabel({ children, hint }: { children: ReactNode; hint?: str
     <span className="flex flex-col gap-1">
       <span className="label">{children}</span>
       {hint ? (
-        <span className="text-[12px] font-normal normal-case tracking-normal text-ink-3">
+        <span className="text-body font-normal normal-case tracking-normal text-ink-3">
           {hint}
         </span>
       ) : null}
@@ -768,7 +826,7 @@ export function Input({
       defaultValue={value}
       placeholder={placeholder}
       className={cn(
-        "t-fast h-8 w-full rounded-[var(--radius-sm)] border border-border bg-surface px-2.5 text-[13px] text-ink placeholder:text-muted hover:border-border-strong focus:border-accent",
+        "t-fast h-8 w-full rounded-sm border border-border bg-surface px-2.5 text-ui text-ink placeholder:text-muted hover:border-border-strong focus:border-accent",
         mono && "num",
         className,
       )}
@@ -789,7 +847,7 @@ export function Select({
     <select
       defaultValue={value}
       className={cn(
-        "t-fast h-8 w-full appearance-none rounded-[var(--radius-sm)] border border-border bg-surface bg-[length:14px] bg-[right_0.5rem_center] bg-no-repeat px-2.5 pe-7 text-[13px] text-ink hover:border-border-strong focus:border-accent rtl:bg-[left_0.5rem_center] rtl:pe-2.5 rtl:ps-7",
+        "t-fast h-8 w-full appearance-none rounded-sm border border-border bg-surface bg-[length:14px] bg-[right_0.5rem_center] bg-no-repeat px-2.5 pe-7 text-ui text-ink hover:border-border-strong focus:border-accent rtl:bg-[left_0.5rem_center] rtl:pe-2.5 rtl:ps-7",
         className,
       )}
       style={{
@@ -814,7 +872,7 @@ export function Toggle({ on, label }: { on: boolean; label: string }) {
       aria-label={label}
       tabIndex={0}
       className={cn(
-        "t-fast relative inline-block h-5 w-9 shrink-0 cursor-pointer rounded-[var(--radius-pill)] border",
+        "t-fast relative inline-block h-5 w-9 shrink-0 cursor-pointer rounded-pill border",
         on ? "border-transparent bg-accent" : "border-border bg-inset",
       )}
     >
@@ -845,7 +903,7 @@ export function FilterChip({
       href={href}
       aria-pressed={active}
       className={cn(
-        "press t-fast inline-flex items-center gap-1.5 rounded-[var(--radius-pill)] border px-2.5 py-1 text-[12px] font-medium",
+        "tap press t-fast inline-flex items-center gap-1.5 rounded-pill border px-2.5 py-1 text-body font-medium",
         active
           ? "border-ink bg-ink text-white"
           : "border-border bg-surface text-ink-2 hover:border-border-strong hover:text-ink",
@@ -853,7 +911,7 @@ export function FilterChip({
     >
       {children}
       {count != null ? (
-        <span className={cn("num text-[10.5px]", active ? "text-white/70" : "text-muted")}>
+        <span className={cn("num text-micro", active ? "text-white/70" : "text-muted")}>
           {count}
         </span>
       ) : null}
@@ -882,7 +940,7 @@ export function Note({
   return (
     <p
       className={cn(
-        "rounded-e-[var(--radius-sm)] border-s-2 px-3 py-2 text-[12.5px] leading-relaxed",
+        "rounded-e-sm border-s-2 px-3 py-2 text-body leading-relaxed",
         toneClass,
       )}
     >
@@ -904,15 +962,15 @@ export function EmptyState({
     <div className="flex flex-col items-center px-5 py-16 text-center">
       <span
         aria-hidden
-        className="mb-4 inline-flex size-10 items-center justify-center rounded-[var(--radius-md)] border border-border bg-sunken"
+        className="mb-4 inline-flex size-10 items-center justify-center rounded-md border border-border bg-sunken"
       >
         <svg viewBox="0 0 20 20" className="size-4 text-muted" fill="none">
           <circle cx="9" cy="9" r="6" stroke="currentColor" strokeWidth="1.6" />
           <path d="M13.5 13.5L17 17" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
         </svg>
       </span>
-      <p className="display text-[14.5px] text-ink-2">{title}</p>
-      {hint ? <p className="mx-auto mt-1.5 max-w-[48ch] text-[13px] text-ink-3">{hint}</p> : null}
+      <p className="display text-title text-ink-2">{title}</p>
+      {hint ? <p className="mx-auto mt-1.5 max-w-[48ch] text-ui text-ink-3">{hint}</p> : null}
       {action ? <div className="mt-4">{action}</div> : null}
     </div>
   );
@@ -928,7 +986,7 @@ export function Skeleton({ lines = 3, className }: { lines?: number; className?:
       {Array.from({ length: lines }).map((_, i) => (
         <span
           key={i}
-          className="skeleton block h-3 rounded-[var(--radius-xs)]"
+          className="skeleton block h-3 rounded-xs"
           style={{ inlineSize: `${100 - (i % 3) * 14}%` }}
         />
       ))}
@@ -955,14 +1013,14 @@ export function Identifier({
         <span className="ident font-medium text-ink">{value}</span>
         {confusable ? (
           <span
-            className="shrink-0 rounded-[var(--radius-xs)] border border-med-ring/40 bg-med-subtle px-1 py-px font-sans text-[9.5px] font-bold uppercase tracking-wider text-med-ink"
+            className="shrink-0 rounded-xs border border-med-ring/40 bg-med-subtle px-1 py-px font-sans text-micro font-bold uppercase tracking-wider text-med-ink"
             title="Contains confusable characters"
           >
             confusable
           </span>
         ) : null}
       </span>
-      {punycode ? <span className="ident text-[11px] text-ink-3">{punycode}</span> : null}
+      {punycode ? <span className="ident text-meta text-ink-3">{punycode}</span> : null}
     </span>
   );
 }
@@ -971,7 +1029,7 @@ export function Hash({ sha, verified, label }: { sha: string; verified?: boolean
   return (
     <span className="inline-flex items-center gap-1.5" title={sha}>
       {label ? <span className="label">{label}</span> : null}
-      <span className="ident text-[11.5px] text-ink-2">{shortHash(sha)}</span>
+      <span className="ident text-meta text-ink-2">{shortHash(sha)}</span>
       {verified ? (
         <svg viewBox="0 0 16 16" aria-hidden className="size-3 shrink-0 text-ok" fill="none">
           <path
@@ -996,14 +1054,14 @@ export function TenantMark({
   accent: string;
   size?: "sm" | "md" | "lg";
 }) {
-  const dim = { sm: "size-5 text-[9.5px]", md: "size-7 text-[11px]", lg: "size-9 text-[13px]" }[
+  const dim = { sm: "size-5 text-micro", md: "size-7 text-meta", lg: "size-9 text-ui" }[
     size
   ];
   return (
     <span
       aria-hidden
       className={cn(
-        "inline-flex shrink-0 items-center justify-center rounded-[var(--radius-sm)] font-mono font-semibold tracking-tight text-white",
+        "inline-flex shrink-0 items-center justify-center rounded-sm font-mono font-semibold tracking-tight text-white",
         dim,
       )}
       style={{ backgroundColor: accent, direction: "ltr" }}
@@ -1025,7 +1083,7 @@ export function DataRow({
   return (
     <div className="grid grid-cols-1 gap-x-4 gap-y-0.5 border-b border-border-subtle py-2.5 last:border-0 sm:grid-cols-[minmax(130px,34%)_1fr]">
       <dt className="label pt-0.5">{label}</dt>
-      <dd className={cn("min-w-0 text-[13px] text-ink", mono && "ident")}>{children}</dd>
+      <dd className={cn("min-w-0 text-ui text-ink", mono && "ident")}>{children}</dd>
     </div>
   );
 }

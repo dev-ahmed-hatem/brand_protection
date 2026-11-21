@@ -71,7 +71,7 @@ export default async function DashboardPage({
       {/* Headline metrics. The first tile is the only one that is a call to
           action, so it is the only one that carries colour and a link. */}
       <Card>
-        <CardBody className="grid grid-cols-1 gap-x-8 gap-y-6 px-5 py-5 sm:grid-cols-2 lg:grid-cols-4">
+        <CardBody className="grid grid-cols-2 gap-x-6 gap-y-6 px-5 py-5 sm:gap-x-8 lg:grid-cols-4">
           <StatTile
             caption={t("dashboard.awaitingDecision")}
             value={fmtNum(queue.total, locale)}
@@ -80,7 +80,7 @@ export default async function DashboardPage({
             trailing={
               <Link
                 href={`/${locale}/console/review`}
-                className="mt-0.5 inline-flex items-center gap-1 text-[12.5px] font-medium text-accent hover:underline"
+                className="mt-0.5 inline-flex items-center gap-1 text-body font-medium text-accent hover:underline"
               >
                 {t("nav.review")}
                 <Chevron size={11} />
@@ -103,7 +103,7 @@ export default async function DashboardPage({
             value={
               <>
                 {fmtNum(median, locale)}
-                <span className="ms-1 text-[15px] font-normal text-ink-3">
+                <span className="ms-1 text-title font-normal text-ink-3">
                   {t("dashboard.days")}
                 </span>
               </>
@@ -150,7 +150,7 @@ export default async function DashboardPage({
             trailing={
               <Link
                 href={`/${locale}/console/cases`}
-                className="text-[12.5px] font-medium text-accent hover:underline"
+                className="text-body font-medium text-accent hover:underline"
               >
                 {t("common.viewAll")}
               </Link>
@@ -183,7 +183,7 @@ export default async function DashboardPage({
                           className="flex flex-col gap-0.5 hover:underline"
                         >
                           <Identifier value={c.identifier} confusable={c.confusable} />
-                          <span className="flex items-center gap-1.5 text-[11.5px] text-ink-3">
+                          <span className="flex items-center gap-1.5 text-meta text-ink-3">
                             {t(`abuse.${c.abuseType}`)}
                             <MilestoneTag milestone={c.milestone} />
                           </span>
@@ -192,7 +192,7 @@ export default async function DashboardPage({
                       <TD>
                         <span className="flex items-center gap-1.5">
                           <TenantMark mark={tenant.mark} accent={tenant.accent} size="sm" />
-                          <span className="truncate text-[12.5px] text-ink-2">
+                          <span className="truncate text-body text-ink-2">
                             {tenant.shortName}
                           </span>
                         </span>
@@ -201,7 +201,7 @@ export default async function DashboardPage({
                         <StateChip state={c.state} label={t(`state.${c.state}`)} />
                       </TD>
                       <TD align="end">
-                        <span className="num text-[12.5px] text-ink-2">{age(c.lastSeen)}</span>
+                        <span className="num text-body text-ink-2">{age(c.lastSeen)}</span>
                       </TD>
                     </tr>
                   );
@@ -236,16 +236,16 @@ export default async function DashboardPage({
                       )}
                     />
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[12.5px] font-medium text-ink">
+                      <span className="block truncate text-body font-medium text-ink">
                         {locale === "ar" ? s.labelAr : s.label}
                       </span>
-                      <span className="block truncate text-[11.5px] text-ink-3">
+                      <span className="block truncate text-meta text-ink-3">
                         {locale === "ar" ? s.detailAr : s.detail}
                       </span>
                     </span>
                     <span
                       className={cn(
-                        "shrink-0 text-[11px] font-semibold uppercase tracking-wide",
+                        "shrink-0 text-meta font-semibold uppercase tracking-wide",
                         s.status === "available"
                           ? "text-ok-ink"
                           : s.status === "degraded"
@@ -276,17 +276,17 @@ export default async function DashboardPage({
                         <TenantMark mark={x.mark} accent={x.accent} size="sm" />
                         <Link
                           href={`/${locale}/console/admin/${x.id}`}
-                          className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-ink hover:underline"
+                          className="min-w-0 flex-1 truncate text-body font-medium text-ink hover:underline"
                         >
                           {locale === "ar" ? x.nameAr : x.name}
                         </Link>
                         {x.criticalCases > 0 ? (
-                          <span className="flex items-center gap-1 text-[11px] font-semibold text-crit-ink">
+                          <span className="flex items-center gap-1 text-meta font-semibold text-crit-ink">
                             <span aria-hidden className={cn("inline-block size-1.5 rounded-[1px]", sevFill.critical)} />
                             {fmtNum(x.criticalCases, locale)}
                           </span>
                         ) : null}
-                        <span className="num shrink-0 text-[12.5px] text-ink-2">
+                        <span className="num shrink-0 text-body text-ink-2">
                           {fmtNum(x.openCases, locale)}
                         </span>
                       </span>

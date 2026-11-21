@@ -74,7 +74,8 @@
     "rowsSelected": "selected",
     "sortBy": "Sort by",
     "reset": "Reset",
-    "quickAccess": "Quick access"
+    "quickAccess": "Quick access",
+    "account": "Account"
   },
   "severity": {
     "label": "Severity",
@@ -475,7 +476,25 @@
     "certExpiry": "Certificate expires",
     "expiringSoon": "Expiring soon",
     "whatWeDid": "What we did",
-    "evidenceNote": "Screenshots are images of the abusive page. Nothing here is live or clickable."
+    "evidenceNote": "Screenshots are images of the abusive page. Nothing here is live or clickable.",
+    "searchPlaceholder": "Search cases and assets…",
+    "heroProtected": "Your brand is protected",
+    "heroAttention": "Cases need your attention",
+    "heroLine": "We are monitoring {assets} assets and have removed {removed} impersonations to date.",
+    "reviewCritical": "Review critical cases",
+    "needsYou": "Needs you",
+    "needsYouNone": "Nothing is waiting on you",
+    "inProgress": "In progress",
+    "inProgressHint": "Submitted to hosting and registrar providers",
+    "assetsToClassify": "assets awaiting your classification",
+    "awaitingProvider": "with providers now",
+    "resolvedThisMonth": "Removed this month",
+    "lastReportHint": "Issued {date}",
+    "viewReport": "View reports",
+    "openCasesHint": "Live impersonations we are working on",
+    "protectedHint": "Domains, subdomains and certificates watched",
+    "criticalNow": "critical",
+    "classifyAction": "Classify assets"
   },
   "login": {
     "signIn": "Sign in",

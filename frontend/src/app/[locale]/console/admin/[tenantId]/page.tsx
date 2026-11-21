@@ -11,18 +11,18 @@ import {
   CardBody,
   CardHead,
   Chevron,
+  cn,
   DataRow,
+  DateText,
   FieldLabel,
   Meter,
   Note,
-  Num,
   Select,
-  TD,
-  TH,
   TableWrap,
+  TD,
   TenantMark,
+  TH,
   Toggle,
-  cn,
 } from "@/components/ui/primitives";
 import { Disclosure } from "@/components/chrome/interactive";
 
@@ -48,7 +48,7 @@ export default async function TenantAdminPage({
 
   return (
     <div className="flex flex-col gap-5">
-      <nav className="flex items-center gap-1.5 text-[12.5px] text-ink-3">
+      <nav className="flex items-center gap-1.5 text-body text-ink-3">
         <Link href={`/${locale}/console/admin`} className="hover:text-ink hover:underline">
           {t("admin.tenantsTitle")}
         </Link>
@@ -60,10 +60,10 @@ export default async function TenantAdminPage({
         <div className="flex min-w-0 items-center gap-3.5">
           <TenantMark mark={tenant.mark} accent={tenant.accent} size="lg" />
           <div className="min-w-0">
-            <h1 className="display text-[22px] leading-tight">
+            <h1 className="display text-head leading-tight">
               {locale === "ar" ? tenant.nameAr : tenant.name}
             </h1>
-            <p className="text-[12.5px] text-ink-3">
+            <p className="text-body text-ink-3">
               {locale === "ar" ? tenant.sectorAr : tenant.sector} · {t(`admin.${tenant.tier}`)} ·{" "}
               {t(`admin.${tenant.lifecycle}`)}
             </p>
@@ -103,9 +103,9 @@ export default async function TenantAdminPage({
                 <tr key={q.key}>
                   <TD>
                     <span className="flex flex-wrap items-center gap-2">
-                      <span className="text-[12.5px] text-ink">{t(`admin.limits.${q.key}`)}</span>
+                      <span className="text-body text-ink">{t(`admin.limits.${q.key}`)}</span>
                       {q.overridden ? (
-                        <span className="rounded-[2px] border border-accent-border bg-accent-subtle px-1 py-px text-[9.5px] font-bold uppercase tracking-wider text-accent-text">
+                        <span className="rounded-xs border border-accent-border bg-accent-subtle px-1 py-px text-micro font-bold uppercase tracking-wider text-accent-text">
                           {t("admin.overridden")}
                         </span>
                       ) : null}
@@ -114,7 +114,7 @@ export default async function TenantAdminPage({
                       <div className="mt-1.5">
                         <Disclosure
                           summary={
-                            <span className="text-[11.5px]">
+                            <span className="text-meta">
                               {t("admin.changeHistory")} ({q.history.length})
                             </span>
                           }
@@ -122,15 +122,15 @@ export default async function TenantAdminPage({
                           <ul className="flex flex-col gap-2 border-s-2 border-s-border ps-3">
                             {q.history.map((h, i) => (
                               <li key={i} className="flex flex-col gap-0.5">
-                                <span className="text-[11.5px] text-ink-2">
+                                <span className="text-meta text-ink-2">
                                   <span className="font-medium text-ink">{h.by}</span>{" "}
                                   {t("admin.from")} <span className="num">{h.from}</span>{" "}
                                   {t("admin.to")} <span className="num font-medium">{h.to}</span>
                                 </span>
-                                <span className="num text-[10.5px] text-ink-3">
+                                <span className="date text-micro text-ink-3">
                                   {fmtDateTime(h.at, locale)}
                                 </span>
-                                <span className="text-[11.5px] italic leading-snug text-ink-3">
+                                <span className="text-meta italic leading-snug text-ink-3">
                                   {t("admin.reason")}: {locale === "ar" ? h.reasonAr : h.reason}
                                 </span>
                               </li>
@@ -143,7 +143,7 @@ export default async function TenantAdminPage({
                   <TD align="end">
                     <span
                       className={cn(
-                        "num text-[12.5px]",
+                        "num text-body",
                         q.overridden ? "text-ink-3 line-through" : "text-ink-2",
                       )}
                     >
@@ -151,14 +151,14 @@ export default async function TenantAdminPage({
                     </span>
                   </TD>
                   <TD align="end">
-                    <span className="num text-[12.5px] font-medium text-ink">
+                    <span className="num text-body font-medium text-ink">
                       {q.effectiveValue}
                     </span>
                   </TD>
                   <TD>
                     {q.usageOf ? (
                       <span className="flex flex-col gap-1">
-                        <span className="num text-[11.5px] text-ink-2">
+                        <span className="num text-meta text-ink-2">
                           {fmtNum(q.usage ?? 0, locale)} / {fmtNum(q.usageOf, locale)}
                         </span>
                         <Meter
@@ -168,11 +168,11 @@ export default async function TenantAdminPage({
                         />
                       </span>
                     ) : q.usage != null ? (
-                      <span className="num text-[11.5px] text-ink-2">
+                      <span className="num text-meta text-ink-2">
                         {fmtNum(q.usage, locale)}
                       </span>
                     ) : (
-                      <span className="text-[11.5px] text-muted">—</span>
+                      <span className="text-meta text-muted">—</span>
                     )}
                   </TD>
                   <TD align="end">
@@ -225,8 +225,8 @@ export default async function TenantAdminPage({
 
             <div className="flex items-center justify-between gap-4 border-t border-border pt-3.5">
               <span className="flex min-w-0 flex-col gap-0.5">
-                <span className="text-[12.5px] font-medium text-ink">{t("admin.fourEyes")}</span>
-                <span className="text-[11.5px] text-ink-3">
+                <span className="text-body font-medium text-ink">{t("admin.fourEyes")}</span>
+                <span className="text-meta text-ink-3">
                   {t("review.groups.approvalsHint")}
                 </span>
               </span>
@@ -245,7 +245,7 @@ export default async function TenantAdminPage({
                   <span className="font-medium text-ok-ink">{t("common.yes")}</span>
                 </DataRow>
                 <DataRow label={t("admin.expires")}>
-                  <Num>{fmtDate(tenant.brandSeedExpires, locale)}</Num>
+                  <DateText>{fmtDate(tenant.brandSeedExpires, locale)}</DateText>
                 </DataRow>
                 <DataRow label={t("cases.reference")} mono>
                   BSA-{tenant.mark}-2026-04
@@ -292,21 +292,21 @@ export default async function TenantAdminPage({
                 {assets.map((a) => (
                   <tr key={a.id}>
                     <TD>
-                      <span className="block text-[12.5px] text-ink">
+                      <span className="block text-body text-ink">
                         {locale === "ar" ? a.labelAr : a.label}
                       </span>
-                      <span className="block text-[11px] text-ink-3">
+                      <span className="block text-meta text-ink-3">
                         {t(`admin.assetTypes.${a.type}`)}
                       </span>
                     </TD>
                     <TD>
-                      <span className="ident text-[12px] text-ink-2">{a.value}</span>
+                      <span className="ident text-body text-ink-2">{a.value}</span>
                     </TD>
                     <TD>
                       <span className="flex items-center gap-2">
-                        <span className="text-[12px] text-ink">{t(`admin.${a.cadence}`)}</span>
+                        <span className="text-body text-ink">{t(`admin.${a.cadence}`)}</span>
                         {a.override ? (
-                          <span className="rounded-[2px] border border-accent-border bg-accent-subtle px-1 py-px text-[9.5px] font-bold uppercase tracking-wider text-accent-text">
+                          <span className="rounded-xs border border-accent-border bg-accent-subtle px-1 py-px text-micro font-bold uppercase tracking-wider text-accent-text">
                             {t("admin.override")}
                           </span>
                         ) : null}
@@ -320,7 +320,7 @@ export default async function TenantAdminPage({
               </tbody>
             </TableWrap>
           ) : (
-            <p className="px-4 py-8 text-center text-[13px] text-ink-3">
+            <p className="px-4 py-8 text-center text-ui text-ink-3">
               {t("common.noResults")}
             </p>
           )}
@@ -344,15 +344,15 @@ export default async function TenantAdminPage({
                 {allowlist.map((a) => (
                   <tr key={a.id}>
                     <TD>
-                      <span className="ident text-[12px] font-medium text-ink">{a.value}</span>
+                      <span className="ident text-body font-medium text-ink">{a.value}</span>
                     </TD>
                     <TD>
-                      <span className="text-[12px] text-ink-2">
+                      <span className="text-body text-ink-2">
                         {locale === "ar" ? a.noteAr : a.note}
                       </span>
                     </TD>
                     <TD>
-                      <span className="text-[12px] text-ink-3">
+                      <span className="text-body text-ink-3">
                         {locale === "ar" ? a.addedByAr : a.addedBy}
                       </span>
                     </TD>

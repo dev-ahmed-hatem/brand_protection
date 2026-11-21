@@ -11,7 +11,9 @@ import {
   CardBody,
   CardHead,
   Chevron,
+  cn,
   DataRow,
+  DateText,
   Hash,
   Identifier,
   MilestoneTag,
@@ -20,11 +22,10 @@ import {
   SeverityBanner,
   SeverityChip,
   StateChip,
-  TD,
-  TH,
   TableWrap,
+  TD,
   TenantMark,
-  cn,
+  TH,
 } from "@/components/ui/primitives";
 import { Tabs } from "@/components/chrome/interactive";
 import {
@@ -99,7 +100,7 @@ export default async function CaseDetailPage({
   return (
     <div className="flex flex-col gap-5">
       {/* Breadcrumb */}
-      <nav className="flex items-center gap-1.5 text-[12.5px] text-ink-3">
+      <nav className="flex items-center gap-1.5 text-body text-ink-3">
         <Link href={`/${locale}/console/cases`} className="hover:text-ink hover:underline">
           {t("cases.title")}
         </Link>
@@ -119,10 +120,10 @@ export default async function CaseDetailPage({
                 <StateChip state={kase.state} label={t(`state.${kase.state}`)} />
                 <MilestoneTag milestone={kase.milestone} />
               </div>
-              <h1 className="display min-w-0 text-[22px] leading-tight">
+              <h1 className="display min-w-0 text-head leading-tight">
                 <Identifier value={kase.identifier} punycode={kase.punycode} confusable={kase.confusable} />
               </h1>
-              <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12.5px] text-ink-3">
+              <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-body text-ink-3">
                 <span>{t(`abuse.${kase.abuseType}`)}</span>
                 <span aria-hidden>·</span>
                 <span>{t(`hosting.${kase.hostingState}`)}</span>
@@ -140,10 +141,10 @@ export default async function CaseDetailPage({
               >
                 <TenantMark mark={tenant.mark} accent={tenant.accent} size="md" />
                 <span className="flex flex-col items-end leading-tight">
-                  <span className="text-[13px] font-medium text-ink">
+                  <span className="text-ui font-medium text-ink">
                     {locale === "ar" ? tenant.nameAr : tenant.name}
                   </span>
-                  <span className="text-[11px] text-ink-3">{t(`admin.${tenant.tier}`)}</span>
+                  <span className="text-meta text-ink-3">{t(`admin.${tenant.tier}`)}</span>
                 </span>
               </Link>
               <div className="flex gap-1.5">
@@ -164,7 +165,7 @@ export default async function CaseDetailPage({
           <dl className="grid grid-cols-2 gap-x-6 gap-y-3 border-t border-border pt-3.5 sm:grid-cols-4 lg:grid-cols-6">
             {(
               [
-                [t("cases.detected"), fmtDate(kase.firstDetected, locale), "num"],
+                [t("cases.detected"), fmtDate(kase.firstDetected, locale), "date"],
                 [t("cases.lastSeen"), relative(kase.lastSeen, t), "text"],
                 [t("cases.detections"), fmtNum(kase.detections, locale), "num"],
                 [
@@ -178,9 +179,11 @@ export default async function CaseDetailPage({
             ).map(([label, value, kind]) => (
               <div key={label} className="flex min-w-0 flex-col gap-0.5">
                 <dt className="label">{label}</dt>
-                <dd className="min-w-0 truncate text-[13px] text-ink">
+                <dd className="min-w-0 truncate text-ui text-ink">
                   {kind === "num" ? (
                     <Num>{value}</Num>
+                  ) : kind === "date" ? (
+                    <DateText>{value}</DateText>
                   ) : kind === "ident" ? (
                     <span className="ident">{value}</span>
                   ) : (
@@ -224,14 +227,14 @@ function ApprovalBar({
       <CardBody className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-5 py-3.5">
         <div className="flex min-w-0 flex-col gap-1">
           <p className="label">{t("review.groups.approvals")}</p>
-          <p className="text-[13px] text-ink">
+          <p className="text-ui text-ink">
             {t("caseDetail.provider")}: <span className="font-medium">{td.provider}</span>
             <span className="mx-1.5 text-ink-3" aria-hidden>
               ·
             </span>
-            <span className="ident text-[12px] text-ink-2">{td.playbook}</span>
+            <span className="ident text-body text-ink-2">{td.playbook}</span>
           </p>
-          <p className="text-[12px] text-ink-3">
+          <p className="text-body text-ink-3">
             {t("caseDetail.actor")}: {td.draftedBy} · {fmtDateTime(td.draftedAt, locale)}
           </p>
         </div>
@@ -252,9 +255,9 @@ function ApprovalBar({
             </Button>
           </div>
           {isOwnDraft ? (
-            <p className="text-[11.5px] font-medium text-crit-ink">{t("review.cannotApproveOwn")}</p>
+            <p className="text-meta font-medium text-crit-ink">{t("review.cannotApproveOwn")}</p>
           ) : (
-            <p className="text-[11.5px] text-ink-3">{t("review.groups.approvalsHint")}</p>
+            <p className="text-meta text-ink-3">{t("review.groups.approvalsHint")}</p>
           )}
         </div>
       </CardBody>
@@ -319,7 +322,7 @@ function Overview({
                     {kase.whois.mx ? t("common.yes") : t("common.no")}
                   </span>
                   {kase.whois.mx ? (
-                    <span className="text-[11.5px] text-ink-3">{t("caseDetail.mxHint")}</span>
+                    <span className="text-meta text-ink-3">{t("caseDetail.mxHint")}</span>
                   ) : null}
                 </span>
               </DataRow>
@@ -342,8 +345,8 @@ function Overview({
               <ol className="flex flex-col gap-1.5" dir="ltr">
                 {kase.whois.redirectChain.map((url, i) => (
                   <li key={i} className="flex items-start gap-2">
-                    <span className="num mt-px shrink-0 text-[11px] text-ink-3">{i + 1}</span>
-                    <span className="ident min-w-0 text-[12px] text-ink-2">{url}</span>
+                    <span className="num mt-px shrink-0 text-meta text-ink-3">{i + 1}</span>
+                    <span className="ident min-w-0 text-body text-ink-2">{url}</span>
                   </li>
                 ))}
               </ol>
@@ -358,11 +361,11 @@ function Overview({
               {kase.comments.map((c) => (
                 <div key={c.id} className="flex flex-col gap-1.5">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-[12.5px] font-medium text-ink">{c.author}</span>
-                    <span className="text-[11.5px] text-ink-3">{t(`roles.${c.role}`)}</span>
+                    <span className="text-body font-medium text-ink">{c.author}</span>
+                    <span className="text-meta text-ink-3">{t(`roles.${c.role}`)}</span>
                     <span
                       className={cn(
-                        "rounded-[2px] border px-1 py-px text-[9.5px] font-bold uppercase tracking-wider",
+                        "rounded-xs border px-1 py-px text-micro font-bold uppercase tracking-wider",
                         c.visibility === "client_visible"
                           ? "border-accent-border bg-accent-subtle text-accent-text"
                           : "border-border bg-sunken text-ink-3",
@@ -372,11 +375,11 @@ function Overview({
                         ? t("caseDetail.clientVisible")
                         : t("caseDetail.internalNote")}
                     </span>
-                    <span className="num ms-auto text-[11.5px] text-ink-3">
+                    <span className="date ms-auto text-meta text-ink-3">
                       {fmtDateTime(c.at, locale)}
                     </span>
                   </div>
-                  <p className="border-s-2 border-s-border ps-3 text-[13px] leading-relaxed text-ink-2">
+                  <p className="border-s-2 border-s-border ps-3 text-ui leading-relaxed text-ink-2">
                     {locale === "ar" ? c.bodyAr : c.body}
                   </p>
                 </div>
@@ -395,18 +398,18 @@ function Overview({
                 <Link
                   key={link.id}
                   href={`/${locale}/console/cases/${link.id}`}
-                  className="group flex flex-col gap-1.5 rounded-[var(--radius-sm)] border border-border bg-sunken px-3 py-2.5 hover:border-border-strong"
+                  className="group flex flex-col gap-1.5 rounded-sm border border-border bg-sunken px-3 py-2.5 hover:border-border-strong"
                 >
                   <span className="flex items-center justify-between gap-2">
                     <SeverityChip severity={rc!.severity} label={t(`severity.${rc!.severity}`)} size="sm" />
-                    <span className="num text-[11px] text-ink-3">
+                    <span className="num text-meta text-ink-3">
                       {fmtPct(link.confidence, locale)}
                     </span>
                   </span>
-                  <span className="ident text-[12px] font-medium text-ink group-hover:underline">
+                  <span className="ident text-body font-medium text-ink group-hover:underline">
                     {rc!.identifier}
                   </span>
-                  <span className="text-[11.5px] leading-snug text-ink-3">
+                  <span className="text-meta leading-snug text-ink-3">
                     <span className="label">{t("caseDetail.sharedAttribute")}</span>{" "}
                     {locale === "ar" ? link.attributeAr : link.attribute}
                   </span>
@@ -437,7 +440,7 @@ function Overview({
                       <TD>
                         <Link
                           href={`/${locale}/console/cases/${s.id}`}
-                          className="ident text-[12px] text-ink hover:underline"
+                          className="ident text-body text-ink hover:underline"
                         >
                           {s.identifier}
                         </Link>
@@ -457,9 +460,9 @@ function Overview({
           <Card className="border-ok/30 bg-ok-subtle/40">
             <CardBody className="px-4 py-3.5">
               <p className="label">{t("portal.confirmed")}</p>
-              <p className="mt-1 text-[13px] text-ink">{kase.remediationConfirmedBy}</p>
-              <p className="mt-0.5 text-[11.5px] text-ink-3">
-                <Num>{fmtDateTime(kase.remediationConfirmedAt!, locale)}</Num>
+              <p className="mt-1 text-ui text-ink">{kase.remediationConfirmedBy}</p>
+              <p className="mt-0.5 text-meta text-ink-3">
+                <DateText>{fmtDateTime(kase.remediationConfirmedAt!, locale)}</DateText>
               </p>
             </CardBody>
           </Card>
@@ -490,7 +493,7 @@ function TakedownPanel({
         <CardBody className="flex flex-col gap-4 px-5 py-4">
           <Note tone="accent">{t("caseDetail.redacted")}</Note>
           {/* Provider-appropriate prose, not a bulk template (FR-TKD-05). */}
-          <div className="whitespace-pre-wrap rounded-[var(--radius-sm)] border border-border bg-sunken p-4 text-[13px] leading-relaxed text-ink-2">
+          <div className="whitespace-pre-wrap rounded-sm border border-border bg-sunken p-4 text-ui leading-relaxed text-ink-2">
             {locale === "ar" ? td.bodyAr : td.body}
           </div>
           {td.manifest.length ? (
@@ -502,7 +505,7 @@ function TakedownPanel({
                     key={m.evidenceId}
                     className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-border py-1.5 last:border-0"
                   >
-                    <span className="text-[12.5px] text-ink">
+                    <span className="text-body text-ink">
                       {locale === "ar" ? m.labelAr : m.label}
                     </span>
                     <Hash sha={m.sha256} verified />

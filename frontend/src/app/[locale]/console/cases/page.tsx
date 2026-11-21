@@ -15,6 +15,7 @@ import {
 import { DataTable, tableLabels, type Column } from "@/components/ui/DataTable";
 import {
   Button,
+  LinkButton,
   Card,
   CardBody,
   FilterChip,
@@ -119,7 +120,7 @@ export default async function CasesPage({
           <span className="group-hover:underline">
             <Identifier value={c.identifier} punycode={c.punycode} confusable={c.confusable} />
           </span>
-          <span className="flex flex-wrap items-center gap-1.5 text-[11.5px] text-ink-3">
+          <span className="flex flex-wrap items-center gap-1.5 text-meta text-ink-3">
             {t(`abuse.${c.abuseType}`)}
             <span aria-hidden>·</span>
             {t(`hosting.${c.hostingState}`)}
@@ -131,12 +132,17 @@ export default async function CasesPage({
     {
       key: "ref",
       label: t("cases.reference"),
-      width: "98px",
+      /* Wide enough for a full reference on one line in both locales —
+         Arabic runs a step larger, so 98px broke `AN-2611-0092` across two
+         lines there and across two in English too. `.ident` carries
+         `word-break: break-all` for hashes and URLs, which is wrong for a
+         short reference, hence the nowrap on the cell. */
+      width: "122px",
       hideBelow: "lg",
       cell: (c) => (
         <Link
           href={`/${locale}/console/cases/${c.id}`}
-          className="ident text-[11.5px] text-ink-2 hover:underline"
+          className="ident whitespace-nowrap text-meta text-ink-2 hover:underline"
         >
           {c.ref}
         </Link>
@@ -152,7 +158,7 @@ export default async function CasesPage({
         return (
           <span className="flex items-center gap-1.5">
             <TenantMark mark={tenant.mark} accent={tenant.accent} size="sm" />
-            <span className="truncate text-[12px] text-ink-2">{tenant.shortName}</span>
+            <span className="truncate text-body text-ink-2">{tenant.shortName}</span>
           </span>
         );
       },
@@ -170,7 +176,7 @@ export default async function CasesPage({
       width: "126px",
       hideBelow: "md",
       cell: (c) => (
-        <span className="truncate text-[12px] text-ink-2">
+        <span className="truncate text-body text-ink-2">
           {c.assignee ?? <span className="text-muted">{t("cases.unassigned")}</span>}
         </span>
       ),
@@ -182,7 +188,7 @@ export default async function CasesPage({
       align: "end",
       width: "82px",
       hideBelow: "md",
-      cell: (c) => <span className="num text-[12px] text-ink-2">{fmtNum(c.detections, locale)}</span>,
+      cell: (c) => <span className="num text-body text-ink-2">{fmtNum(c.detections, locale)}</span>,
     },
     {
       key: "lastSeen",
@@ -190,7 +196,7 @@ export default async function CasesPage({
       sortable: true,
       align: "end",
       width: "80px",
-      cell: (c) => <span className="num text-[12px] text-ink-2">{age(c.lastSeen)}</span>,
+      cell: (c) => <span className="num text-body text-ink-2">{age(c.lastSeen)}</span>,
     },
   ];
 
@@ -264,7 +270,7 @@ export default async function CasesPage({
             {activeFilters > 0 ? (
               <Link
                 href={base}
-                className="t-fast text-[12.5px] font-medium text-accent-text hover:underline"
+                className="t-fast text-body font-medium text-accent-text hover:underline"
               >
                 {t("common.clearAll")} ({activeFilters})
               </Link>
@@ -286,11 +292,9 @@ export default async function CasesPage({
           minWidth="960px"
           emptyAction={
             activeFilters ? (
-              <Link href={base}>
-                <Button size="sm" variant="subtle">
+              <LinkButton href={base} size="sm" variant="subtle">
                   {t("common.clearAll")}
-                </Button>
-              </Link>
+                </LinkButton>
             ) : undefined
           }
         />

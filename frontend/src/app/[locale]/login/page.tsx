@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { isLocale, makeT } from "@/i18n";
 import { OPERATOR } from "@/lib/mock/tenants";
 import {
-  Button,
+  LinkButton,
   Card,
   CardBody,
   FieldLabel,
@@ -36,8 +36,8 @@ export default async function LoginPage({
       <main className="flex flex-1 items-center justify-center px-4 py-10">
         <div className="w-full max-w-[400px]">
           <div className="mb-6 text-center">
-            <h1 className="display text-[24px] leading-tight">{t("login.signIn")}</h1>
-            <p className="mt-1.5 text-[13px] text-ink-3">{t("app.tagline")}</p>
+            <h1 className="display text-display leading-tight">{t("login.signIn")}</h1>
+            <p className="mt-1.5 text-ui text-ink-3">{t("app.tagline")}</p>
           </div>
 
           <Card>
@@ -57,11 +57,13 @@ export default async function LoginPage({
                 <Input placeholder="000 000" mono className="tracking-[0.3em]" />
               </label>
 
-              <Link href={`/${locale}/console`} className="mt-1 block">
-                <Button variant="primary" className="w-full justify-center">
-                  {t("login.continue")}
-                </Button>
-              </Link>
+              <LinkButton
+                href={`/${locale}/console`}
+                variant="primary"
+                className="mt-1 w-full justify-center"
+              >
+                {t("login.continue")}
+              </LinkButton>
 
               <Note tone="accent">{t("login.mfaRequired")}</Note>
             </CardBody>
@@ -69,7 +71,7 @@ export default async function LoginPage({
 
           <div className="mt-4 flex flex-col gap-3">
             <Note tone="warn">{t("login.demoNotice")}</Note>
-            <div className="flex justify-center gap-4 text-[12.5px]">
+            <div className="flex justify-center gap-4 text-body">
               <Link href={`/${locale}/console`} className="text-accent hover:underline">
                 {t("app.operator")}
               </Link>

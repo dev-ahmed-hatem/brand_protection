@@ -78,12 +78,12 @@ export default async function ScoringPage({
       cell: (r) => (
         <div className={cn(!r.enabled && "opacity-55")}>
           <span className="flex flex-wrap items-center gap-2">
-            <span className="text-[12.5px] font-medium text-ink">
+            <span className="text-body font-medium text-ink">
               {locale === "ar" ? r.labelAr : r.label}
             </span>
             {r.mandatory ? (
               <span
-                className="rounded-[var(--radius-xs)] border border-crit/30 bg-crit-subtle px-1 py-px text-[9.5px] font-bold uppercase tracking-wider text-crit-ink"
+                className="rounded-xs border border-crit/30 bg-crit-subtle px-1 py-px text-micro font-bold uppercase tracking-wider text-crit-ink"
                 title={t("scoring.mandatoryHint")}
               >
                 {t("scoring.mandatory")}
@@ -94,7 +94,7 @@ export default async function ScoringPage({
             {r.appliesTo.map((a) => (
               <span
                 key={a}
-                className="rounded-[var(--radius-xs)] bg-sunken px-1.5 py-px text-[10px] text-ink-3"
+                className="rounded-xs bg-sunken px-1.5 py-px text-micro text-ink-3"
               >
                 {t(`abuse.${a}`)}
               </span>
@@ -129,7 +129,7 @@ export default async function ScoringPage({
         r.floor ? (
           <SeverityChip severity={r.floor} label={t(`severity.${r.floor}`)} size="sm" />
         ) : (
-          <span className="text-[12px] text-muted">—</span>
+          <span className="text-body text-muted">—</span>
         ),
     },
     {
@@ -167,14 +167,14 @@ export default async function ScoringPage({
                 <span className="basis-[112px]">
                   <SeverityChip severity={b.severity} label={t(`severity.${b.severity}`)} size="sm" />
                 </span>
-                <span className="num shrink-0 basis-[96px] text-[12.5px] text-ink-2">
+                <span className="num shrink-0 basis-[96px] text-body text-ink-2">
                   {fmtNum(b.from, locale)}–{fmtNum(b.to, locale)}
                 </span>
                 {/* Band extent drawn against the full 0–130 scale so the
                     relative width of each band is legible at a glance. */}
-                <span className="relative block h-3 min-w-0 grow overflow-hidden rounded-[2px] bg-sunken">
+                <span className="relative block h-3 min-w-0 grow overflow-hidden rounded-xs bg-sunken">
                   <span
-                    className="absolute inset-y-0 rounded-[2px]"
+                    className="absolute inset-y-0 rounded-xs"
                     style={{
                       insetInlineStart: `${(b.from / 130) * 100}%`,
                       inlineSize: `${((b.to - b.from) / 130) * 100}%`,

@@ -74,7 +74,8 @@
     "rowsSelected": "محدَّد",
     "sortBy": "ترتيب بحسب",
     "reset": "إعادة تعيين",
-    "quickAccess": "وصول سريع"
+    "quickAccess": "وصول سريع",
+    "account": "الحساب"
   },
   "severity": {
     "label": "درجة الخطورة",
@@ -475,7 +476,25 @@
     "certExpiry": "انتهاء الشهادة",
     "expiringSoon": "تنتهي قريباً",
     "whatWeDid": "ما قمنا به",
-    "evidenceNote": "الصور لقطات من الصفحة المُنتهِكة. لا شيء هنا حيّ أو قابل للنقر."
+    "evidenceNote": "الصور لقطات من الصفحة المُنتهِكة. لا شيء هنا حيّ أو قابل للنقر.",
+    "searchPlaceholder": "ابحث في القضايا والأصول…",
+    "heroProtected": "علامتكم التجارية محمية",
+    "heroAttention": "قضايا تحتاج إلى انتباهكم",
+    "heroLine": "نراقب {assets} أصلًا وأزلنا {removed} حالة انتحال حتى الآن.",
+    "reviewCritical": "مراجعة القضايا الحرجة",
+    "needsYou": "بانتظاركم",
+    "needsYouNone": "لا شيء بانتظاركم",
+    "inProgress": "قيد المعالجة",
+    "inProgressHint": "مُقدّمة إلى مزودي الاستضافة والتسجيل",
+    "assetsToClassify": "أصول بانتظار تصنيفكم",
+    "awaitingProvider": "لدى المزودين الآن",
+    "resolvedThisMonth": "أُزيلت هذا الشهر",
+    "lastReportHint": "صدر في {date}",
+    "viewReport": "عرض التقارير",
+    "openCasesHint": "انتحالات نشطة نعمل عليها",
+    "protectedHint": "نطاقات ونطاقات فرعية وشهادات تحت المراقبة",
+    "criticalNow": "حرجة",
+    "classifyAction": "تصنيف الأصول"
   },
   "login": {
     "signIn": "تسجيل الدخول",

@@ -15,6 +15,7 @@ import {
 import { DataTable, tableLabels, type Column } from "@/components/ui/DataTable";
 import {
   Button,
+  LinkButton,
   Card,
   CardBody,
   CardHead,
@@ -123,7 +124,7 @@ export default async function FindingsPage({
         return (
           <span className="flex items-center gap-1.5">
             <TenantMark mark={tenant.mark} accent={tenant.accent} size="sm" />
-            <span className="truncate text-[12px] text-ink-2">{tenant.shortName}</span>
+            <span className="truncate text-body text-ink-2">{tenant.shortName}</span>
           </span>
         );
       },
@@ -134,7 +135,7 @@ export default async function FindingsPage({
       sortable: true,
       width: "164px",
       cell: (c) => (
-        <span className="flex flex-wrap items-center gap-1.5 text-[12px] text-ink-2">
+        <span className="flex flex-wrap items-center gap-1.5 text-body text-ink-2">
           {t(`abuse.${c.abuseType}`)}
           <MilestoneTag milestone={c.milestone} />
         </span>
@@ -147,7 +148,7 @@ export default async function FindingsPage({
       width: "150px",
       hideBelow: "lg",
       cell: (c) => (
-        <span className="truncate text-[12px] text-ink-3">{t(`findings.sources.${c.source}`)}</span>
+        <span className="truncate text-body text-ink-3">{t(`findings.sources.${c.source}`)}</span>
       ),
     },
     {
@@ -163,7 +164,7 @@ export default async function FindingsPage({
       sortable: true,
       align: "end",
       width: "104px",
-      cell: (c) => <span className="num text-[11.5px] text-ink-2">{fmtDate(c.lastSeen, locale)}</span>,
+      cell: (c) => <span className="date text-meta text-ink-2">{fmtDate(c.lastSeen, locale)}</span>,
     },
   ];
 
@@ -184,7 +185,7 @@ export default async function FindingsPage({
       />
 
       <Card>
-        <CardBody className="grid grid-cols-2 gap-x-8 gap-y-6 px-5 py-5 sm:grid-cols-3 lg:grid-cols-5">
+        <CardBody className="grid grid-cols-2 gap-x-6 gap-y-6 px-5 py-5 sm:grid-cols-3 sm:gap-x-8 lg:grid-cols-5">
           <StatTile caption={t("common.total")} value={fmtNum(counts.total, locale)} />
           <StatTile caption={t("dashboard.openCases")} value={fmtNum(counts.open, locale)} />
           <StatTile
@@ -212,7 +213,7 @@ export default async function FindingsPage({
             activeFilters ? (
               <Link
                 href={base}
-                className="t-fast text-[12.5px] font-medium text-accent-text hover:underline"
+                className="t-fast text-body font-medium text-accent-text hover:underline"
               >
                 {t("common.clearAll")} ({activeFilters})
               </Link>
@@ -278,11 +279,9 @@ export default async function FindingsPage({
           minWidth="980px"
           emptyAction={
             activeFilters ? (
-              <Link href={base}>
-                <Button size="sm" variant="subtle">
+              <LinkButton href={base} size="sm" variant="subtle">
                   {t("common.clearAll")}
-                </Button>
-              </Link>
+                </LinkButton>
             ) : undefined
           }
         />

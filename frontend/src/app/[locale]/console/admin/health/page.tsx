@@ -24,15 +24,16 @@ import {
   Card,
   CardBody,
   CardHead,
+  cn,
   DataRow,
-  Meter,
+  DateText,
   FilterChip,
+  Meter,
   Note,
   Num,
   SectionHead,
   StatTile,
   TenantMark,
-  cn,
 } from "@/components/ui/primitives";
 import { Sparkline } from "@/components/domain/charts";
 
@@ -58,7 +59,7 @@ function StatusPill({
 }) {
   const tone = STATUS_TONE[status];
   return (
-    <span className={cn("flex shrink-0 items-center gap-1.5 text-[11.5px] font-semibold uppercase tracking-wide", tone.text)}>
+    <span className={cn("flex shrink-0 items-center gap-1.5 text-meta font-semibold uppercase tracking-wide", tone.text)}>
       <span aria-hidden className={cn("inline-block size-1.5 rounded-full", tone.dot)} />
       {label}
     </span>
@@ -114,7 +115,7 @@ export default async function HealthPage({
       label: t("cases.reference"),
       sortable: true,
       width: "104px",
-      cell: (r) => <span className="ident text-[11.5px] text-ink-2">{r.id}</span>,
+      cell: (r) => <span className="ident text-meta text-ink-2">{r.id}</span>,
     },
     {
       key: "tenant",
@@ -126,7 +127,7 @@ export default async function HealthPage({
         return (
           <span className="flex items-center gap-1.5">
             <TenantMark mark={tenant.mark} accent={tenant.accent} size="sm" />
-            <span className="truncate text-[12px] text-ink-2">{tenant.shortName}</span>
+            <span className="truncate text-body text-ink-2">{tenant.shortName}</span>
           </span>
         );
       },
@@ -138,7 +139,7 @@ export default async function HealthPage({
       width: "158px",
       hideBelow: "lg",
       cell: (r) => (
-        <span className="truncate text-[12px] text-ink-2">
+        <span className="truncate text-body text-ink-2">
           {t(`findings.sources.${r.source}`)}
         </span>
       ),
@@ -149,14 +150,14 @@ export default async function HealthPage({
       sortable: true,
       width: "110px",
       hideBelow: "md",
-      cell: (r) => <span className="text-[12px] text-ink-3">{t(`health.${r.trigger}`)}</span>,
+      cell: (r) => <span className="text-body text-ink-3">{t(`health.${r.trigger}`)}</span>,
     },
     {
       key: "started",
       label: t("common.today"),
       sortable: true,
       width: "148px",
-      cell: (r) => <Num className="text-[11.5px] text-ink-2">{fmtDateTime(r.startedAt, locale)}</Num>,
+      cell: (r) => <DateText className="text-meta text-ink-2">{fmtDateTime(r.startedAt, locale)}</DateText>,
     },
     {
       key: "duration",
@@ -165,7 +166,7 @@ export default async function HealthPage({
       align: "end",
       width: "94px",
       hideBelow: "md",
-      cell: (r) => <Num className="text-[12px] text-ink-2">{fmtDuration(r.durationSec, locale)}</Num>,
+      cell: (r) => <Num className="text-body text-ink-2">{fmtDuration(r.durationSec, locale)}</Num>,
     },
     {
       key: "assets",
@@ -174,7 +175,7 @@ export default async function HealthPage({
       align: "end",
       width: "84px",
       hideBelow: "lg",
-      cell: (r) => <Num className="text-[12px] text-ink-2">{fmtNum(r.assetsChecked, locale)}</Num>,
+      cell: (r) => <Num className="text-body text-ink-2">{fmtNum(r.assetsChecked, locale)}</Num>,
     },
     {
       key: "candidates",
@@ -183,7 +184,7 @@ export default async function HealthPage({
       align: "end",
       width: "94px",
       cell: (r) => (
-        <Num className="text-[12px] font-medium text-ink">{fmtNum(r.candidates, locale)}</Num>
+        <Num className="text-body font-medium text-ink">{fmtNum(r.candidates, locale)}</Num>
       ),
     },
     {
@@ -194,7 +195,7 @@ export default async function HealthPage({
       cell: (r) => (
         <span
           className={cn(
-            "flex items-center gap-1.5 text-[12px] font-medium",
+            "flex items-center gap-1.5 text-body font-medium",
             r.status === "succeeded"
               ? "text-ok-ink"
               : r.status === "running"
@@ -218,7 +219,7 @@ export default async function HealthPage({
             )}
           />
           {t(`health.${r.status}`)}
-          {r.errors ? <Num className="text-[11px] text-crit-ink">({fmtNum(r.errors, locale)})</Num> : null}
+          {r.errors ? <Num className="text-meta text-crit-ink">({fmtNum(r.errors, locale)})</Num> : null}
         </span>
       ),
     },
@@ -229,7 +230,7 @@ export default async function HealthPage({
       <SectionHead title={t("health.title")} caption={t("health.subtitle")} />
 
       <Card>
-        <CardBody className="grid grid-cols-2 gap-x-8 gap-y-6 px-5 py-5 sm:grid-cols-4">
+        <CardBody className="grid grid-cols-2 gap-x-6 gap-y-6 px-5 py-5 sm:grid-cols-4 sm:gap-x-8">
           <StatTile
             caption={t("health.queueDepth")}
             value={fmtNum(WORKERS.reduce((s, w) => s + w.queue, 0), locale)}
@@ -267,10 +268,10 @@ export default async function HealthPage({
                   className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border py-2.5 last:border-0"
                 >
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[12.5px] font-medium text-ink">
+                    <span className="block truncate text-body font-medium text-ink">
                       {locale === "ar" ? s.labelAr : s.label}
                     </span>
-                    <span className="block truncate text-[11.5px] text-ink-3">
+                    <span className="block truncate text-meta text-ink-3">
                       {locale === "ar" ? s.detailAr : s.detail}
                     </span>
                   </span>
@@ -291,7 +292,7 @@ export default async function HealthPage({
                   key={w.id}
                   className="flex items-center gap-3 border-b border-border py-2.5 last:border-0"
                 >
-                  <span className="min-w-0 flex-1 truncate text-[12.5px] text-ink">
+                  <span className="min-w-0 flex-1 truncate text-body text-ink">
                     {locale === "ar" ? w.labelAr : w.label}
                   </span>
                   <Sparkline
@@ -302,12 +303,12 @@ export default async function HealthPage({
                     }
                     tone={w.queue > 10 ? sevHex.critical : INK_HEX.accent}
                   />
-                  <span className="num shrink-0 text-[12px] text-ink-2">
+                  <span className="num shrink-0 text-body text-ink-2">
                     {fmtNum(w.up, locale)}/{fmtNum(w.total, locale)}
                   </span>
                   <span
                     className={cn(
-                      "num shrink-0 basis-[52px] text-end text-[12px]",
+                      "num shrink-0 basis-[52px] text-end text-body",
                       w.queue > 10 ? "font-medium text-crit-ink" : "text-ink-3",
                     )}
                   >
@@ -332,10 +333,10 @@ export default async function HealthPage({
                 return (
                   <li key={r.id} className="flex flex-col gap-1.5">
                     <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-                      <span className="text-[12.5px] font-medium text-ink">
+                      <span className="text-body font-medium text-ink">
                         {locale === "ar" ? r.labelAr : r.label}
                       </span>
-                      <span className="flex items-center gap-1.5 text-[11.5px] text-ink-2">
+                      <span className="flex items-center gap-1.5 text-meta text-ink-2">
                         <Num>
                           {fmtNum(r.used, locale)} / {fmtNum(r.limit, locale)}
                         </Num>
@@ -349,9 +350,9 @@ export default async function HealthPage({
                       max={r.limit}
                       tone={pct > 0.85 ? "crit" : pct > 0.6 ? "med" : "accent"}
                     />
-                    <span className="text-[11px] text-ink-3">
+                    <span className="text-meta text-ink-3">
                       {t("health.resets")}{" "}
-                      <Num>{fmtDateTime(r.resetsAt, locale)}</Num>
+                      <DateText>{fmtDateTime(r.resetsAt, locale)}</DateText>
                     </span>
                   </li>
                 );
@@ -399,10 +400,10 @@ export default async function HealthPage({
                     className="flex items-center gap-2.5 border-b border-border py-2 last:border-0"
                   >
                     <span className="min-w-0 flex-1">
-                      <span className="ident block truncate text-[11.5px] font-medium text-ink">
+                      <span className="ident block truncate text-meta font-medium text-ink">
                         {m.address}
                       </span>
-                      <span className="block truncate text-[11px] text-ink-3">
+                      <span className="block truncate text-meta text-ink-3">
                         {locale === "ar" ? m.purposeAr : m.purpose}
                       </span>
                     </span>

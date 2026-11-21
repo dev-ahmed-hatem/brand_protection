@@ -106,6 +106,17 @@ export function lri(s: string): string {
   return `⁦${s}⁩`;
 }
 
+/**
+ * First-strong isolate. Like `lri()` it fences a run off from its
+ * neighbours, but it takes its direction from the run's own first strong
+ * character instead of forcing LTR — which is what a localized date needs,
+ * since `lri()` would transpose an Arabic month against its year. Same
+ * pairing rule: FSI opens, PDI closes.
+ */
+export function fsi(s: string): string {
+  return `⁨${s}⁩`;
+}
+
 /** Shorten a hash for display while keeping enough to be checkable by eye. */
 export function shortHash(sha: string): string {
   return `${sha.slice(0, 10)}…${sha.slice(-6)}`;

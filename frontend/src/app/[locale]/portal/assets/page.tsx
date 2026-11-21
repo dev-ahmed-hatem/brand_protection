@@ -17,13 +17,14 @@ import {
   Card,
   CardBody,
   CardHead,
+  cn,
+  DateText,
   FilterChip,
   Note,
   Num,
   SectionHead,
   Select,
   StatTile,
-  cn,
 } from "@/components/ui/primitives";
 import type { DiscoveredAsset } from "@/lib/types";
 
@@ -91,9 +92,9 @@ export default async function PortalAssetsPage({
       sortable: true,
       cell: (a) => (
         <>
-          <span className="ident block text-[12.5px] font-medium text-ink">{a.host}</span>
-          <span className="block text-[11px] text-ink-3">
-            {t("cases.detected")}: <Num>{fmtDate(a.firstSeen, locale)}</Num>
+          <span className="ident block text-body font-medium text-ink">{a.host}</span>
+          <span className="block text-meta text-ink-3">
+            {t("cases.detected")}: <DateText>{fmtDate(a.firstSeen, locale)}</DateText>
           </span>
         </>
       ),
@@ -104,7 +105,7 @@ export default async function PortalAssetsPage({
       sortable: true,
       width: "132px",
       hideBelow: "md",
-      cell: (a) => <span className="ident text-[11.5px] text-ink-2">{a.ip}</span>,
+      cell: (a) => <span className="ident text-meta text-ink-2">{a.ip}</span>,
     },
     {
       key: "source",
@@ -113,7 +114,7 @@ export default async function PortalAssetsPage({
       width: "142px",
       hideBelow: "lg",
       cell: (a) => (
-        <span className="text-[12px] text-ink-3">
+        <span className="text-body text-ink-3">
           {a.source === "ct"
             ? t("findings.sources.ct")
             : locale === "ar"
@@ -127,21 +128,22 @@ export default async function PortalAssetsPage({
       label: t("portal.certExpiry"),
       sortable: true,
       width: "158px",
+      hideBelow: "sm",
       cell: (a) => {
         const days = a.certExpiry ? -ageDays(a.certExpiry) : null;
         const soon = days != null && days < 45;
-        if (!a.certExpiry) return <span className="text-[12px] text-muted">—</span>;
+        if (!a.certExpiry) return <span className="text-body text-muted">—</span>;
         return (
           <span className="flex flex-col gap-0.5">
-            <Num className={cn("text-[11.5px]", soon ? "font-medium text-crit-ink" : "text-ink-2")}>
+            <DateText className={cn("text-meta", soon ? "font-medium text-crit-ink" : "text-ink-2")}>
               {fmtDate(a.certExpiry, locale)}
-            </Num>
+            </DateText>
             {soon ? (
-              <span className="text-[10.5px] font-medium text-crit-ink">
+              <span className="text-micro font-medium text-crit-ink">
                 {t("portal.expiringSoon")} <Num>({fmtNum(days!, locale)}d)</Num>
               </span>
             ) : (
-              <span className="truncate text-[10.5px] text-ink-3">{a.certIssuer}</span>
+              <span className="truncate text-micro text-ink-3">{a.certIssuer}</span>
             )}
           </span>
         );
@@ -161,7 +163,7 @@ export default async function PortalAssetsPage({
         ) : (
           <span
             className={cn(
-              "inline-flex items-center rounded-[var(--radius-pill)] border px-2 py-0.5 text-[11.5px] font-medium",
+              "inline-flex items-center rounded-pill border px-2 py-0.5 text-meta font-medium",
               CLASS_TONE[a.classification],
             )}
           >
@@ -191,7 +193,7 @@ export default async function PortalAssetsPage({
       />
 
       <Card>
-        <CardBody className="grid grid-cols-2 gap-x-8 gap-y-6 px-5 py-5 sm:grid-cols-4">
+        <CardBody className="grid grid-cols-2 gap-x-6 gap-y-6 px-5 py-5 sm:grid-cols-4 sm:gap-x-8">
           <StatTile caption={t("common.total")} value={fmtNum(all.length, locale)} />
           <StatTile
             caption={t("portal.classifications.owned_confirmed")}
@@ -232,7 +234,7 @@ export default async function PortalAssetsPage({
               {state.lists.cls.length ? (
                 <Link
                   href={base}
-                  className="t-fast ms-1 text-[12.5px] font-medium text-accent-text hover:underline"
+                  className="t-fast ms-1 text-body font-medium text-accent-text hover:underline"
                 >
                   {t("common.clearAll")}
                 </Link>
@@ -249,7 +251,7 @@ export default async function PortalAssetsPage({
           href={href}
           labels={tableLabels(t)}
           rowKey={(a) => a.id}
-          minWidth="1000px"
+          minWidth="620px"
         />
       </Card>
 
