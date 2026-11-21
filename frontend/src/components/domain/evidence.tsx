@@ -1,0 +1,598 @@
+import type { Locale, T } from "@/i18n";
+import type { Case, EvidenceObject } from "@/lib/types";
+import { fmtBytes, fmtDateTime, fmtNum, fmtPct } from "@/lib/format";
+import {
+  Card,
+  CardBody,
+  CardHead,
+  DataRow,
+  Hash,
+  Meter,
+  Note,
+  TD,
+  TH,
+  TableWrap,
+  cn,
+} from "@/components/ui/primitives";
+import { Disclosure } from "@/components/chrome/interactive";
+
+/* ─────────────────────────────────────────────────────────────────────────
+ * Evidence presentation.
+ *
+ * Two rules govern every component in this file:
+ *
+ *  1. Captured content is INERT. Markup is escaped text inside a <pre>; it
+ *     is never injected as HTML, never put in a live iframe, and never
+ *     given a clickable link to the abusive host (FR-CAP-06). A demo that
+ *     got this wrong would be teaching the client the wrong habit.
+ *  2. Every object shows its hash and verification state, because the
+ *     evidence is only worth as much as its provenance (FR-CAP-03).
+ * ───────────────────────────────────────────────────────────────────────── */
+
+/** A drawn stand-in for a captured screenshot.
+ *
+ *  Deliberately a diagram, not a fake screenshot: it shows the *shape* of
+ *  what was captured (brand bar, two credential fields, a submit button)
+ *  and is visibly a schematic, so nobody in the room mistakes it for a real
+ *  captured page or for a real institution's site. Real deployments show
+ *  the actual PNG from the evidence store. */
+export function CapturedPageMock({
+  kind = "login",
+  label,
+  locale,
+}: {
+  kind?: "login" | "social" | "careers" | "parked";
+  label: string;
+  locale: Locale;
+}) {
+  return (
+    <figure className="flex flex-col gap-2">
+      <div className="relative overflow-hidden rounded-[var(--radius-ctl)] border border-rule bg-surface-2">
+        {/* Browser chrome strip — establishes that this is a page capture. */}
+        <div className="flex items-center gap-1.5 border-b border-line bg-surface-3 px-2.5 py-1.5" dir="ltr">
+          <span className="flex gap-1" aria-hidden>
+            <span className="inline-block size-1.5 rounded-full bg-rule" />
+            <span className="inline-block size-1.5 rounded-full bg-rule" />
+            <span className="inline-block size-1.5 rounded-full bg-rule" />
+          </span>
+          <span className="ident ms-1 truncate rounded-[2px] bg-surface px-1.5 py-px text-[9.5px] text-ink-3">
+            {label}
+          </span>
+        </div>
+
+        <svg viewBox="0 0 320 200" className="block h-auto w-full" role="img" aria-label={label}>
+          <rect width="320" height="200" fill="#ffffff" />
+
+          {kind === "login" ? (
+            <>
+              {/* Brand bar + copied logo block */}
+              <rect x="0" y="0" width="320" height="26" fill="#f4f2ec" />
+              <rect x="12" y="8" width="11" height="11" rx="2" fill="#1c5fa8" />
+              <rect x="28" y="10" width="46" height="7" rx="2" fill="#c3beb2" />
+              {/* Form card */}
+              <rect x="86" y="46" width="148" height="128" rx="4" fill="#fbfaf7" stroke="#ddd9d0" />
+              <rect x="100" y="60" width="54" height="6" rx="2" fill="#8d8980" />
+              {/* Two credential fields — the mandatory score factor */}
+              <rect x="100" y="76" width="120" height="17" rx="2" fill="#ffffff" stroke="#c3beb2" />
+              <rect x="106" y="82" width="34" height="5" rx="2" fill="#ddd9d0" />
+              <rect x="100" y="102" width="120" height="17" rx="2" fill="#ffffff" stroke="#c3beb2" />
+              <rect x="106" y="108" width="52" height="5" rx="2" fill="#ddd9d0" />
+              {/* Submit */}
+              <rect x="100" y="130" width="120" height="18" rx="3" fill="#1c5fa8" />
+              <rect x="138" y="136" width="44" height="6" rx="2" fill="#ffffff" opacity="0.85" />
+              <rect x="100" y="158" width="72" height="5" rx="2" fill="#e7e4dc" />
+            </>
+          ) : kind === "social" ? (
+            <>
+              <circle cx="52" cy="52" r="24" fill="#e4edf7" stroke="#c3beb2" />
+              <rect x="40" y="42" width="24" height="20" rx="3" fill="#1c5fa8" />
+              <rect x="88" y="38" width="112" height="9" rx="2" fill="#4a4843" />
+              <rect x="88" y="54" width="74" height="7" rx="2" fill="#8d8980" />
+              <rect x="88" y="68" width="92" height="6" rx="2" fill="#b8880f" />
+              <rect x="24" y="94" width="272" height="1" fill="#ddd9d0" />
+              <rect x="24" y="106" width="128" height="6" rx="2" fill="#c3beb2" />
+              <rect x="24" y="120" width="200" height="6" rx="2" fill="#ddd9d0" />
+              <rect x="24" y="134" width="172" height="6" rx="2" fill="#ddd9d0" />
+              <rect x="24" y="154" width="86" height="18" rx="3" fill="#f8f0d8" stroke="#b8880f" />
+              <rect x="32" y="161" width="58" height="5" rx="2" fill="#7d5c08" />
+            </>
+          ) : kind === "careers" ? (
+            <>
+              <rect x="0" y="0" width="320" height="26" fill="#f4f2ec" />
+              <rect x="12" y="8" width="11" height="11" rx="2" fill="#1c5fa8" />
+              <rect x="28" y="10" width="54" height="7" rx="2" fill="#c3beb2" />
+              <rect x="24" y="44" width="150" height="10" rx="2" fill="#4a4843" />
+              <rect x="24" y="62" width="220" height="6" rx="2" fill="#ddd9d0" />
+              {[0, 1, 2].map((i) => (
+                <g key={i}>
+                  <rect x="24" y={86 + i * 34} width="272" height="26" rx="3" fill="#fbfaf7" stroke="#ddd9d0" />
+                  <rect x="34" y={94 + i * 34} width="92" height="6" rx="2" fill="#4a4843" />
+                  <rect x="34" y={104 + i * 34} width="62" height="5" rx="2" fill="#8d8980" />
+                  <rect x="246" y={93 + i * 34} width="42" height="14" rx="3" fill="#e4edf7" />
+                </g>
+              ))}
+            </>
+          ) : (
+            <>
+              <rect x="80" y="76" width="160" height="10" rx="2" fill="#c3beb2" />
+              <rect x="104" y="96" width="112" height="7" rx="2" fill="#ddd9d0" />
+              <rect x="120" y="118" width="80" height="16" rx="3" fill="#f4f2ec" stroke="#ddd9d0" />
+            </>
+          )}
+        </svg>
+      </div>
+      <figcaption className="text-[11.5px] leading-snug text-ink-3">
+        {locale === "ar"
+          ? "رسم تخطيطي يمثّل الصفحة الملتقطة. يعرض النظام الحقيقي صورة PNG من مخزن الأدلة."
+          : "Schematic of the captured page. A real deployment renders the stored PNG from the evidence store."}
+      </figcaption>
+    </figure>
+  );
+}
+
+const KIND_LABEL: Record<EvidenceObject["kind"], string> = {
+  screenshot_full: "caseDetail.fullPage",
+  screenshot_viewport: "caseDetail.viewport",
+  dom: "caseDetail.dom",
+  headers: "caseDetail.headers",
+  rdap: "caseDetail.rdap",
+  dns: "caseDetail.dns",
+  har: "caseDetail.har",
+  tls: "caseDetail.tls",
+  capture_failure: "health.failed",
+};
+
+export function EvidencePanel({
+  kase,
+  t,
+  locale,
+}: {
+  kase: Case;
+  t: T;
+  locale: Locale;
+}) {
+  const withPayload = kase.evidence.filter((e) => e.payload);
+  const mockKind =
+    kase.abuseType === "social_impersonation" || kase.abuseType === "executive_impersonation"
+      ? "social"
+      : kase.abuseType === "job_fraud"
+        ? "careers"
+        : kase.hostingState === "parked" || kase.hostingState === "unregistered"
+          ? "parked"
+          : "login";
+
+  return (
+    <div className="flex flex-col gap-5">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,420px)_1fr]">
+        <Card>
+          <CardHead title={t("caseDetail.evidence")} caption={t("caseDetail.screenshotNotice")} dense />
+          <CardBody className="px-4 py-4">
+            <CapturedPageMock kind={mockKind} label={kase.whois.finalUrl} locale={locale} />
+          </CardBody>
+        </Card>
+
+        <Card>
+          <CardHead title={t("caseDetail.evidenceManifest")} dense />
+          <CardBody pad={false} className="px-2 py-2">
+            <TableWrap>
+              <thead>
+                <tr>
+                  <TH>{t("caseDetail.evidence")}</TH>
+                  <TH width="78px" align="end">
+                    {t("common.total")}
+                  </TH>
+                  <TH width="190px">{t("caseDetail.contentHash")}</TH>
+                  <TH width="58px" align="end">
+                    #
+                  </TH>
+                </tr>
+              </thead>
+              <tbody>
+                {kase.evidence.map((e) => (
+                  <tr key={e.id}>
+                    <TD>
+                      <span className="block text-[12.5px] font-medium text-ink">
+                        {t(KIND_LABEL[e.kind])}
+                      </span>
+                      <span className="ident block text-[10.5px] text-ink-3">{e.id}</span>
+                    </TD>
+                    <TD align="end">
+                      <span className="num text-[12px] text-ink-2">
+                        {fmtBytes(e.sizeBytes, locale)}
+                      </span>
+                    </TD>
+                    <TD>
+                      <Hash sha={e.sha256} verified={e.verified} />
+                    </TD>
+                    <TD align="end">
+                      <span className="num text-[11.5px] text-ink-3">{fmtNum(e.chainIndex, locale)}</span>
+                    </TD>
+                  </tr>
+                ))}
+              </tbody>
+            </TableWrap>
+
+            <div className="flex flex-col gap-2 px-3 pb-1 pt-3">
+              <Note tone="good">{t("caseDetail.hashVerified")}</Note>
+              <Note>
+                {locale === "ar"
+                  ? `التقطت في ${fmtDateTime(kase.evidence[0]?.capturedAt ?? kase.firstDetected, locale)} بواسطة ${kase.evidence[0]?.agentVersion ?? "—"}`
+                  : `Captured ${fmtDateTime(kase.evidence[0]?.capturedAt ?? kase.firstDetected, locale)} by ${kase.evidence[0]?.agentVersion ?? "—"}`}
+              </Note>
+            </div>
+          </CardBody>
+        </Card>
+      </div>
+
+      {/* Captured payloads. Escaped text in a scroll container — never
+          rendered, never executed, never linked. */}
+      {withPayload.length ? (
+        <Card>
+          <CardHead title={t("caseDetail.dom")} caption={t("caseDetail.domWarning")} dense />
+          <CardBody className="flex flex-col gap-4 px-4 py-4">
+            {withPayload.map((e) => (
+              <Disclosure
+                key={e.id}
+                defaultOpen={e.kind === "dom"}
+                summary={
+                  <span className="flex items-center gap-2">
+                    {t(KIND_LABEL[e.kind])}
+                    <span className="ident text-[10.5px] font-normal text-ink-3">{e.id}</span>
+                  </span>
+                }
+              >
+                <pre
+                  dir="ltr"
+                  className="max-h-[320px] overflow-auto rounded-[var(--radius-ctl)] border border-line bg-surface-2 p-3 font-mono text-[11.5px] leading-relaxed text-ink-2"
+                >
+                  {e.payload}
+                </pre>
+              </Disclosure>
+            ))}
+          </CardBody>
+        </Card>
+      ) : null}
+    </div>
+  );
+}
+
+/** Explainable score breakdown. The whole point is that a human can read
+ *  why a severity was set, so weights are shown as both number and bar and
+ *  nothing is hidden behind a tooltip. */
+export function ScorePanel({ kase, t, locale }: { kase: Case; t: T; locale: Locale }) {
+  const sorted = [...kase.factors].sort((a, b) => b.weight - a.weight);
+  const maxWeight = Math.max(...sorted.map((f) => f.weight));
+
+  return (
+    <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1fr_minmax(0,320px)]">
+      <Card>
+        <CardHead title={t("caseDetail.scoring")} caption={t("caseDetail.scoreExplain")} dense />
+        <CardBody pad={false} className="px-2 py-2">
+          <TableWrap>
+            <thead>
+              <tr>
+                <TH>{t("caseDetail.factor")}</TH>
+                <TH width="150px">{t("caseDetail.weight")}</TH>
+              </tr>
+            </thead>
+            <tbody>
+              {sorted.map((f) => (
+                <tr key={f.id}>
+                  <TD>
+                    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="text-[12.5px] font-medium text-ink">
+                        {locale === "ar" ? f.labelAr : f.label}
+                      </span>
+                      {f.mandatory ? (
+                        <span className="rounded-[2px] border border-crit/35 bg-crit-soft px-1 py-px text-[9.5px] font-bold uppercase tracking-wider text-crit-ink">
+                          {t("scoring.mandatory")}
+                        </span>
+                      ) : null}
+                    </span>
+                    {(locale === "ar" ? f.detailAr : f.detail) ? (
+                      <span className="mt-0.5 block text-[11.5px] leading-snug text-ink-3">
+                        {locale === "ar" ? f.detailAr : f.detail}
+                      </span>
+                    ) : null}
+                  </TD>
+                  <TD>
+                    <span className="flex items-center gap-2">
+                      <span className="num w-6 shrink-0 text-end text-[12.5px] font-medium text-ink">
+                        {f.weight}
+                      </span>
+                      <Meter
+                        value={f.weight}
+                        max={maxWeight}
+                        tone={f.mandatory ? "crit" : "ink"}
+                        className="min-w-0 grow"
+                      />
+                    </span>
+                  </TD>
+                </tr>
+              ))}
+            </tbody>
+          </TableWrap>
+        </CardBody>
+      </Card>
+
+      <div className="flex flex-col gap-5">
+        <Card>
+          <CardHead title={t("caseDetail.scoreTotal")} dense />
+          <CardBody className="px-4 py-4">
+            <p className="flex items-baseline gap-1.5">
+              <span className="num text-[34px] font-medium leading-none text-ink">
+                {fmtNum(kase.score, locale)}
+              </span>
+              <span className="text-[13px] text-ink-3">
+                {t("caseDetail.scoreOf")} {fmtNum(kase.scoreMax, locale)}
+              </span>
+            </p>
+            <Meter value={kase.score} max={kase.scoreMax} tone="crit" className="mt-3" />
+            {kase.severityOverriddenBy ? (
+              <Note tone="warn">
+                {t("caseDetail.overriddenBy")}: {kase.severityOverriddenBy}
+              </Note>
+            ) : null}
+          </CardBody>
+        </Card>
+
+        {/* Three-stage visual similarity, cheapest first. Showing the stages
+            explains why this is affordable at scale. */}
+        <Card>
+          <CardHead title={t("caseDetail.visualSimilarity")} dense />
+          <CardBody className="flex flex-col gap-3 px-4 py-4">
+            <dl className="flex flex-col">
+              <DataRow label={t("caseDetail.stage1")}>
+                <span className="num">
+                  {locale === "ar" ? `مسافة ${kase.visual.phash}` : `distance ${kase.visual.phash}`}
+                </span>
+              </DataRow>
+              <DataRow label={t("caseDetail.stage2")}>
+                <span className="num">{kase.visual.clip.toFixed(2)}</span>
+              </DataRow>
+              {kase.visual.vision != null ? (
+                <DataRow label={t("caseDetail.stage3")}>
+                  <span className="num">{fmtPct(kase.visual.vision, locale)}</span>
+                </DataRow>
+              ) : null}
+              <DataRow label={t("caseDetail.referenceAsset")} mono>
+                {kase.visual.reference}
+              </DataRow>
+            </dl>
+          </CardBody>
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+/** Agent output. Every claim is tagged observed-or-inferred and carries the
+ *  evidence ids it rests on, and the whole panel is framed as a proposal. */
+export function AgentPanel({ kase, t, locale }: { kase: Case; t: T; locale: Locale }) {
+  if (!kase.agentRuns.length) {
+    return (
+      <Card>
+        <CardBody className="px-5 py-10 text-center">
+          <p className="display text-[15px] text-ink-2">
+            {kase.agentEnrichmentMissing
+              ? locale === "ar"
+                ? "لا يوجد إثراء من الوكلاء لهذه الحالة"
+                : "No agent enrichment for this case"
+              : t("common.noResults")}
+          </p>
+          {kase.agentEnrichmentMissing ? (
+            <p className="mx-auto mt-2 max-w-[56ch] text-[13px] text-ink-3">
+              {t("health.fallbackNote")}
+            </p>
+          ) : null}
+        </CardBody>
+      </Card>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-5">
+      <Note tone="accent">{t("caseDetail.agentDisclaimer")}</Note>
+
+      {kase.agentRuns.map((run) => (
+        <Card key={run.id}>
+          <CardHead
+            title={run.kind === "triage" ? t("caseDetail.agentTriage") : t("caseDetail.agentInvestigation")}
+            caption={`${t("caseDetail.confidence")} ${run.confidence.toFixed(2)} · ${fmtDateTime(run.ranAt, locale)}`}
+            trailing={
+              <span
+                className={cn(
+                  "inline-flex items-center rounded-[var(--radius-ctl)] border px-1.5 py-0.5 text-[11.5px] font-medium",
+                  run.reviewed === "accepted"
+                    ? "border-ok/30 bg-ok-soft text-ok"
+                    : run.reviewed === "rejected"
+                      ? "border-crit/30 bg-crit-soft text-crit-ink"
+                      : "border-accent-line bg-accent-soft text-accent-ink",
+                )}
+              >
+                {run.reviewed === "accepted"
+                  ? t("caseDetail.acceptProposal")
+                  : run.reviewed === "rejected"
+                    ? t("caseDetail.rejectProposal")
+                    : t("state.pending_approval")}
+              </span>
+            }
+          />
+          <CardBody className="flex flex-col gap-4 px-5 py-4">
+            {run.proposal ? (
+              <dl className="flex flex-col rounded-[var(--radius-ctl)] border border-line bg-surface-2 px-3 py-1">
+                <DataRow label={t("abuse.label")}>{t(`abuse.${run.proposal.abuseType}`)}</DataRow>
+                <DataRow label={t("severity.label")}>{t(`severity.${run.proposal.severity}`)}</DataRow>
+              </dl>
+            ) : null}
+
+            <ul className="flex flex-col gap-3">
+              {run.claims.map((claim, i) => (
+                <li key={i} className="flex flex-col gap-1.5">
+                  <p className="flex gap-2 text-[13px] leading-relaxed text-ink">
+                    <span
+                      className={cn(
+                        "mt-[3px] inline-flex h-[17px] shrink-0 items-center rounded-[2px] border px-1 text-[9.5px] font-bold uppercase tracking-wider",
+                        claim.kind === "fact"
+                          ? "border-ok/35 bg-ok-soft text-ok"
+                          : "border-med/40 bg-med-soft text-med-ink",
+                      )}
+                    >
+                      {claim.kind === "fact" ? t("caseDetail.fact") : t("caseDetail.inference")}
+                    </span>
+                    <span>{locale === "ar" ? claim.textAr : claim.text}</span>
+                  </p>
+                  {claim.cites.length ? (
+                    <p className="flex flex-wrap items-center gap-1.5 ps-[46px]">
+                      <span className="label">{t("caseDetail.citesEvidence")}</span>
+                      {claim.cites.map((id) => (
+                        <span
+                          key={id}
+                          className="ident rounded-[2px] border border-line bg-surface-2 px-1 py-px text-[10.5px] text-ink-2"
+                        >
+                          {id}
+                        </span>
+                      ))}
+                    </p>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+
+            {run.nextSteps?.length ? (
+              <div className="border-t border-line pt-3">
+                <p className="label mb-2">{t("caseDetail.summary")}</p>
+                <ol className="flex flex-col gap-1.5">
+                  {run.nextSteps.map((s, i) => (
+                    <li key={i} className="flex gap-2 text-[13px] leading-relaxed text-ink-2">
+                      <span className="num shrink-0 text-ink-3">{i + 1}.</span>
+                      <span>{locale === "ar" ? s.textAr : s.text}</span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            ) : null}
+
+            {/* Per-invocation audit record. Shown inline because the cost
+                and provenance of agent output is part of the product. */}
+            <Disclosure summary={t("caseDetail.agents")}>
+              <dl className="flex flex-col rounded-[var(--radius-ctl)] border border-line bg-surface-2 px-3 py-1">
+                <DataRow label={t("caseDetail.model")} mono>{run.model}</DataRow>
+                <DataRow label={t("caseDetail.promptVersion")} mono>{run.promptTemplate}</DataRow>
+                <DataRow label={t("caseDetail.tokens")}>
+                  <span className="num">
+                    {fmtNum(run.tokensIn, locale)} → {fmtNum(run.tokensOut, locale)}
+                  </span>
+                </DataRow>
+                <DataRow label={t("caseDetail.latency")}>
+                  <span className="num">{fmtNum(run.latencyMs / 1000, locale, { maximumFractionDigits: 1 })}s</span>
+                </DataRow>
+                <DataRow label={t("caseDetail.cost")}>
+                  <span className="num">${run.costUsd.toFixed(4)}</span>
+                </DataRow>
+              </dl>
+              <Note tone="neutral">{t("caseDetail.rejectionRecorded")}</Note>
+            </Disclosure>
+          </CardBody>
+        </Card>
+      ))}
+    </div>
+  );
+}
+
+/** Append-only case history. Human, agent and system actors are visually
+ *  distinct — FR-AUD-05 requires that an automated action is never
+ *  mistakable for a human decision. */
+export function HistoryPanel({ kase, t, locale }: { kase: Case; t: T; locale: Locale }) {
+  return (
+    <Card>
+      <CardHead title={t("caseDetail.history")} caption={`${kase.events.length} ${t("common.results")}`} dense />
+      <CardBody className="px-4 py-4">
+        <ol className="flex flex-col">
+          {[...kase.events].reverse().map((e, i, arr) => (
+            <li key={e.id} className="relative flex gap-3 ps-0">
+              {/* Spine */}
+              <span className="relative flex w-5 shrink-0 flex-col items-center">
+                <span
+                  aria-hidden
+                  className={cn(
+                    "mt-1 inline-flex size-[13px] shrink-0 items-center justify-center rounded-full border-2 bg-surface",
+                    e.actorKind === "user"
+                      ? "border-accent"
+                      : e.actorKind === "agent"
+                        ? "border-med"
+                        : "border-rule",
+                  )}
+                />
+                {i < arr.length - 1 ? (
+                  <span aria-hidden className="w-px flex-1 bg-line" />
+                ) : null}
+              </span>
+
+              <span className={cn("flex min-w-0 flex-col gap-0.5", i < arr.length - 1 && "pb-4")}>
+                <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                  <span className="text-[13px] leading-snug text-ink">
+                    {locale === "ar" ? e.actionAr : e.action}
+                  </span>
+                  {e.to ? <StateTransition from={e.from} to={e.to} t={t} /> : null}
+                </span>
+                <span className="flex flex-wrap items-center gap-x-2 text-[11.5px] text-ink-3">
+                  <span
+                    className={cn(
+                      "font-medium",
+                      e.actorKind === "user"
+                        ? "text-accent-ink"
+                        : e.actorKind === "agent"
+                          ? "text-med-ink"
+                          : "text-ink-3",
+                    )}
+                  >
+                    {e.actor}
+                  </span>
+                  <span aria-hidden>·</span>
+                  <span className="num">{fmtDateTime(e.at, locale)}</span>
+                  {e.actorKind !== "user" ? (
+                    <span className="rounded-[2px] border border-line px-1 py-px text-[9.5px] font-semibold uppercase tracking-wider">
+                      {e.actorKind === "agent" ? t("caseDetail.agentActor") : t("caseDetail.systemActor")}
+                    </span>
+                  ) : null}
+                </span>
+                {(locale === "ar" ? e.reasonAr : e.reason) ? (
+                  <span className="mt-1 border-s-2 border-s-line ps-2 text-[12px] leading-snug text-ink-2">
+                    {locale === "ar" ? e.reasonAr : e.reason}
+                  </span>
+                ) : null}
+              </span>
+            </li>
+          ))}
+        </ol>
+      </CardBody>
+    </Card>
+  );
+}
+
+function StateTransition({
+  from,
+  to,
+  t,
+}: {
+  from?: Case["state"];
+  to: Case["state"];
+  t: T;
+}) {
+  return (
+    <span className="inline-flex items-center gap-1 text-[11px] text-ink-3">
+      {from ? (
+        <>
+          <span className="rounded-[2px] bg-surface-2 px-1 py-px">{t(`state.${from}`)}</span>
+          <svg viewBox="0 0 16 16" aria-hidden className="size-2.5 rtl:-scale-x-100">
+            <path d="M3 8h9M9 5l3 3-3 3" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </>
+      ) : null}
+      <span className="rounded-[2px] bg-accent-soft px-1 py-px font-medium text-accent-ink">
+        {t(`state.${to}`)}
+      </span>
+    </span>
+  );
+}

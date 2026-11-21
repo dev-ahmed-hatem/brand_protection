@@ -1,0 +1,1037 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Brand Protection — How It Works For You</title>
+<style>
+  :root{
+    --ink:#0b0b0b; --ink2:#52514e; --muted:#898781;
+    --surface:#fcfcfb; --page:#eceae4; --line:#e1e0d9; --rule:#c3c2b7;
+    --blue:#2a78d6; --blue-d:#0d366b; --blue-l:#cde2fb; --blue-m:#86b6ef;
+    --crit:#d03b3b; --high:#ec835a; --med:#fab219; --good:#0ca30c;
+    --r:14px;
+    --sans: system-ui,-apple-system,"Segoe UI",sans-serif;
+  }
+  *{box-sizing:border-box}
+  body{background:var(--page);color:var(--ink);font-family:var(--sans);
+       -webkit-font-smoothing:antialiased;margin:0;padding:0}
+
+  /* ---------- deck shell ---------- */
+  .deck{padding:28px 16px 80px;max-width:1180px;margin:0 auto}
+  .slide{
+    background:var(--surface);border-radius:20px;
+    box-shadow:0 1px 2px rgba(11,11,11,.05),0 12px 34px rgba(11,11,11,.07);
+    padding:52px 56px;margin:0 auto 26px;position:relative;
+    min-height:620px;display:flex;flex-direction:column;justify-content:center;
+    overflow:hidden;
+  }
+  .slide::after{content:attr(data-n);position:absolute;right:22px;bottom:16px;
+    font-size:11px;color:var(--rule);letter-spacing:.08em}
+
+  .eyebrow{font-size:12px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;
+    color:var(--blue);margin:0 0 14px}
+  h1{font-size:clamp(30px,4.6vw,56px);line-height:1.04;letter-spacing:-.025em;margin:0 0 18px;font-weight:700}
+  h2{font-size:clamp(24px,3.1vw,38px);line-height:1.1;letter-spacing:-.022em;margin:0 0 10px;font-weight:700}
+  h3{font-size:16px;margin:0 0 6px;font-weight:650;letter-spacing:-.01em}
+  .lede{font-size:clamp(16px,1.6vw,21px);line-height:1.5;color:var(--ink2);max-width:62ch;margin:0}
+  p{margin:0 0 10px;line-height:1.55}
+  .sm{font-size:13px;color:var(--ink2);line-height:1.5}
+  .xs{font-size:11.5px;color:var(--muted);line-height:1.5}
+  .mt{margin-top:26px}.mt-s{margin-top:14px}.mt-l{margin-top:38px}
+  .center{text-align:center}
+
+  /* ---------- primitives ---------- */
+  .grid{display:grid;gap:16px}
+  .g2{grid-template-columns:repeat(2,1fr)}
+  .g3{grid-template-columns:repeat(3,1fr)}
+  .g4{grid-template-columns:repeat(4,1fr)}
+  .g5{grid-template-columns:repeat(5,1fr)}
+  .split{display:grid;grid-template-columns:1fr 1fr;gap:34px;align-items:center}
+  .split-2{display:grid;grid-template-columns:.85fr 1.15fr;gap:34px;align-items:center}
+
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:20px}
+  .card.tint{background:#f7f6f2}
+  .card.navy{background:var(--blue-d);border-color:var(--blue-d);color:#fff}
+  .card.navy h3,.card.navy .big{color:#fff}
+  .card.navy .sm{color:#cde2fb}
+
+  .ic{width:26px;height:26px;display:block;stroke:var(--blue);stroke-width:1.6;
+      fill:none;stroke-linecap:round;stroke-linejoin:round}
+  .ic.lg{width:34px;height:34px}
+  .ic.wht{stroke:#fff}
+  .icbox{width:46px;height:46px;border-radius:11px;background:var(--blue-l);
+    display:flex;align-items:center;justify-content:center;margin-bottom:14px}
+  .icbox.red{background:#fbe2e2}.icbox.red .ic{stroke:var(--crit)}
+  .icbox.grn{background:#d6f3d6}.icbox.grn .ic{stroke:#0a7d0a}
+  .icbox.amb{background:#fdeecb}.icbox.amb .ic{stroke:#9a6b00}
+
+  .big{font-size:clamp(28px,3.4vw,44px);font-weight:700;letter-spacing:-.03em;line-height:1}
+  .num{width:28px;height:28px;border-radius:50%;background:var(--blue);color:#fff;
+    display:inline-flex;align-items:center;justify-content:center;
+    font-size:14px;font-weight:700;flex:0 0 auto}
+
+  .chip{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;
+    padding:5px 11px;border-radius:999px;background:#f2f1ed;color:var(--ink2);
+    border:1px solid var(--line)}
+  .chip.red{background:#fbe2e2;border-color:#f3c9c9;color:#8e2020}
+  .chip.amb{background:#fdeecb;border-color:#f6ddaa;color:#7a5400}
+  .chip.grn{background:#d6f3d6;border-color:#b6e5b6;color:#0a5c0a}
+  .chip.blu{background:var(--blue-l);border-color:#a8cdf6;color:#124b86}
+  .chips{display:flex;flex-wrap:wrap;gap:8px}
+
+  .pill{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:700;
+    padding:3px 9px;border-radius:999px;letter-spacing:.02em}
+  .pill.crit{background:#fbe2e2;color:#8e2020}
+  .pill.high{background:#fbe8de;color:#8a4420}
+  .pill.med{background:#fdeecb;color:#7a5400}
+  .pill.low{background:#eceae4;color:#55544f}
+  .pill.done{background:#d6f3d6;color:#0a5c0a}
+  .dot{width:8px;height:8px;border-radius:50%;flex:0 0 auto}
+
+  /* ---------- flow row ---------- */
+  .flow{display:flex;align-items:stretch;gap:0;flex-wrap:wrap}
+  .flow-step{flex:1 1 180px;min-width:150px;background:#f7f6f2;border:1px solid var(--line);
+    border-radius:var(--r);padding:20px 18px;position:relative}
+  .flow-arrow{flex:0 0 36px;display:flex;align-items:center;justify-content:center;color:var(--rule)}
+  .flow-arrow svg{width:20px;height:20px;stroke:var(--rule);stroke-width:2;fill:none}
+
+  /* ---------- rail timeline ---------- */
+  .rail{position:relative;padding-left:0}
+  .rail-row{display:grid;grid-template-columns:34px 1fr;gap:16px;position:relative;padding-bottom:18px}
+  .rail-row:last-child{padding-bottom:0}
+  .rail-row::before{content:"";position:absolute;left:16px;top:30px;bottom:-4px;width:2px;background:var(--line)}
+  .rail-row:last-child::before{display:none}
+  .rail-dot{width:34px;height:34px;border-radius:50%;background:var(--blue-l);border:2px solid var(--blue);
+    display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;color:var(--blue-d);z-index:1}
+  .rail-dot.hot{background:#fbe2e2;border-color:var(--crit);color:#8e2020}
+  .rail-dot.ok{background:#d6f3d6;border-color:var(--good);color:#0a5c0a}
+
+  /* ---------- browser mockup ---------- */
+  .browser{border:1px solid var(--rule);border-radius:12px;overflow:hidden;
+    background:#fff;box-shadow:0 10px 26px rgba(11,11,11,.09)}
+  .bar{display:flex;align-items:center;gap:8px;padding:9px 12px;background:#f1f0ec;
+    border-bottom:1px solid var(--line)}
+  .bar i{width:9px;height:9px;border-radius:50%;background:#d7d5cd;display:block}
+  .url{flex:1;background:#fff;border:1px solid var(--line);border-radius:999px;
+    padding:4px 12px;font-size:11px;color:var(--muted);margin-left:6px}
+  .app{display:grid;grid-template-columns:128px 1fr;min-height:300px}
+  .side{background:#fafaf8;border-right:1px solid var(--line);padding:14px 10px}
+  .nav{font-size:11.5px;color:var(--ink2);padding:7px 9px;border-radius:7px;margin-bottom:3px;
+    display:flex;align-items:center;gap:7px}
+  .nav.on{background:var(--blue-l);color:#124b86;font-weight:650}
+  .nav em{width:12px;height:12px;border-radius:3px;background:#dcdad2;display:block;flex:0 0 auto}
+  .nav.on em{background:var(--blue)}
+  .main{padding:16px 18px}
+
+  .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+  .kpi{border:1px solid var(--line);border-radius:10px;padding:11px 12px;background:#fff}
+  .kpi .k{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;
+    font-weight:700;margin-bottom:5px;line-height:1.25}
+  .kpi .v{font-size:26px;font-weight:700;letter-spacing:-.03em;line-height:1}
+  .kpi .d{font-size:10.5px;margin-top:4px;color:var(--ink2);display:flex;align-items:center;gap:4px}
+
+  table.t{width:100%;border-collapse:collapse;font-size:11.5px}
+  table.t th{text-align:left;font-size:9.5px;text-transform:uppercase;letter-spacing:.07em;
+    color:var(--muted);font-weight:700;padding:0 8px 6px;border-bottom:1px solid var(--line)}
+  table.t td{padding:8px;border-bottom:1px solid #f0efeb;vertical-align:middle}
+  table.t tr:last-child td{border-bottom:none}
+  .mono{font-variant-numeric:tabular-nums}
+
+  .shot{border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#fff}
+  .shot-hd{background:#f7f6f2;font-size:9.5px;color:var(--muted);padding:5px 8px;
+    border-bottom:1px solid var(--line);display:flex;justify-content:space-between}
+
+  /* fake page inside screenshot */
+  .fake{padding:18px 16px;text-align:center;background:linear-gradient(#fff,#f6f8fb)}
+  .fake .lg{width:62px;height:16px;border-radius:3px;background:var(--blue-d);margin:0 auto 12px}
+  .fake .fl{height:22px;border:1px solid #d9d7cf;border-radius:5px;background:#fff;margin:0 auto 7px;max-width:180px}
+  .fake .fb{height:22px;border-radius:5px;background:var(--blue);max-width:180px;margin:0 auto}
+  .fake .tx{height:6px;border-radius:3px;background:#dcdad2;max-width:120px;margin:10px auto 0}
+
+  /* mail mockup */
+  .mail{border:1px solid var(--rule);border-radius:12px;background:#fff;overflow:hidden;
+    box-shadow:0 8px 20px rgba(11,11,11,.07)}
+  .mail-hd{padding:12px 16px;border-bottom:1px solid var(--line);background:#fafaf8}
+  .mail-bd{padding:16px}
+
+  /* seal */
+  .seal{display:flex;align-items:center;gap:10px;background:#f7f6f2;border:1px dashed var(--rule);
+    border-radius:10px;padding:10px 13px}
+
+  /* callout */
+  .quote{border-left:3px solid var(--blue);padding:6px 0 6px 18px;
+    font-size:clamp(17px,2vw,24px);line-height:1.35;font-weight:600;letter-spacing:-.015em}
+  .warn{background:#fdeecb;border:1px solid #f6ddaa;border-radius:10px;padding:12px 14px;
+    font-size:12.5px;color:#6b4a00;line-height:1.5}
+
+  .legend{display:flex;flex-wrap:wrap;gap:14px;margin-top:12px}
+  .lg-item{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--ink2)}
+
+  .tag{position:absolute;top:18px;right:20px;font-size:10px;font-weight:700;letter-spacing:.08em;
+    text-transform:uppercase;color:var(--muted);background:#f2f1ed;border:1px solid var(--line);
+    padding:4px 9px;border-radius:999px}
+
+  /* RTL sample */
+  .rtl{direction:rtl;text-align:right}
+
+  /* ---------- responsive ---------- */
+  @media (max-width:900px){
+    .slide{padding:34px 24px;min-height:0}
+    .g4,.g5{grid-template-columns:repeat(2,1fr)}
+    .g3{grid-template-columns:1fr}
+    .split,.split-2{grid-template-columns:1fr;gap:22px}
+    .kpis{grid-template-columns:repeat(2,1fr)}
+    .app{grid-template-columns:1fr}
+    .side{display:none}
+    .flow-arrow{flex-basis:100%;height:26px;transform:rotate(90deg)}
+  }
+  @media (max-width:520px){
+    .deck{padding:12px 10px 50px}
+    .slide{padding:26px 18px;border-radius:14px}
+    .g2,.g4,.g5{grid-template-columns:1fr}
+    .kpis{grid-template-columns:1fr 1fr}
+    .tag{display:none}
+  }
+
+  /* ---------- print → PDF ---------- */
+  @page{size:A4 landscape;margin:8mm}
+  @media print{
+    body{background:#fff}
+    .deck{padding:0;max-width:none}
+    .slide{box-shadow:none;border:1px solid var(--line);border-radius:0;margin:0;
+      page-break-after:always;break-after:page;min-height:184mm;padding:16mm 18mm}
+    .slide:last-child{page-break-after:auto}
+  }
+</style>
+</head>
+<body>
+
+<!-- icon sprite -->
+<svg style="display:none" aria-hidden="true">
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14 0 18M12 3c-3 3.5-3 14 0 18"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 018 0v3"/></symbol>
+  <symbol id="i-social" viewBox="0 0 24 24"><circle cx="8" cy="8" r="3.2"/><path d="M2.5 20c0-3.3 2.5-5.6 5.5-5.6s5.5 2.3 5.5 5.6"/><circle cx="17.5" cy="10" r="2.4"/><path d="M15 20c0-2.3 1.2-3.8 3-3.8s3 1.5 3 3.8"/></symbol>
+  <symbol id="i-case" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2.5"/><path d="M9 7V5.5A1.5 1.5 0 0110.5 4h3A1.5 1.5 0 0115 5.5V7"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.8"/></symbol>
+  <symbol id="i-cam" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2.5"/><circle cx="12" cy="13.5" r="3.4"/><path d="M8.5 7l1.3-2.5h4.4L15.5 7"/></symbol>
+  <symbol id="i-seal" viewBox="0 0 24 24"><path d="M12 3l2.4 1.7 2.9-.3 1 2.8 2.4 1.6-.9 2.8.9 2.8-2.4 1.6-1 2.8-2.9-.3L12 21l-2.4-1.7-2.9.3-1-2.8L3.3 15l.9-2.8-.9-2.8 2.4-1.6 1-2.8 2.9.3z"/><path d="M8.8 12.2l2.2 2.2 4.2-4.4"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.6"/><path d="M4.5 20.5c0-4 3.4-6.6 7.5-6.6s7.5 2.6 7.5 6.6"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.2"/><path d="M2.5 20c0-3.4 2.9-5.6 6.5-5.6s6.5 2.2 6.5 5.6"/><path d="M16.5 5.6a3.2 3.2 0 010 6"/><path d="M18 14.7c2.1.6 3.5 2.4 3.5 5.3"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.4 8.3-8 9.6C7.4 20.3 4 17 4 12V6z"/><path d="M8.8 12.2l2.2 2.2 4.2-4.4"/></symbol>
+  <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M3.8 7l8.2 6 8.2-6"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 15.5V11a6 6 0 10-12 0v4.5L4.5 18h15z"/><path d="M10 18a2 2 0 004 0"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8.3 12.4l2.5 2.5 4.9-5.2"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h13M13 7l5 5-5 5"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5V12l3.2 2.1"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s7-6.2 7-11a7 7 0 10-14 0c0 4.8 7 11 7 11z"/><circle cx="12" cy="10" r="2.6"/></symbol>
+  <symbol id="i-cert" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20l4-2 4 2v-4H8z"/><path d="M7 8h10M7 11h6"/></symbol>
+  <symbol id="i-briefcase" viewBox="0 0 24 24"><rect x="2.5" y="7.5" width="19" height="12" rx="2.5"/><path d="M8.5 7.5V6A2 2 0 0110.5 4h3a2 2 0 012 2v1.5M2.5 12.5h19"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.2 5.2l2.1 2.1M16.7 16.7l2.1 2.1M18.8 5.2l-2.1 2.1M7.3 16.7l-2.1 2.1"/></symbol>
+  <symbol id="i-ban" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M6 18L18 6"/></symbol>
+  <symbol id="i-speech" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></symbol>
+</svg>
+
+<div class="deck">
+
+<!-- ================= 1 · COVER ================= -->
+<section class="slide" data-n="01">
+  <p class="eyebrow">Brand Protection Platform</p>
+  <h1>Someone out there is<br>pretending to be you.</h1>
+  <p class="lede">We find them. We prove it. We get them taken down —<br>and you watch the whole thing happen from one screen.</p>
+
+  <div class="flow mt-l">
+    <div class="flow-step"><div class="icbox"><svg class="ic"><use href="#i-eye"/></svg></div><h3>We watch</h3><p class="sm">Day and night, without you lifting a finger.</p></div>
+    <div class="flow-arrow"><svg><use href="#i-arrow"/></svg></div>
+    <div class="flow-step"><div class="icbox"><svg class="ic"><use href="#i-cam"/></svg></div><h3>We prove</h3><p class="sm">Sealed photos and records that hold up anywhere.</p></div>
+    <div class="flow-arrow"><svg><use href="#i-arrow"/></svg></div>
+    <div class="flow-step"><div class="icbox"><svg class="ic"><use href="#i-users"/></svg></div><h3>People decide</h3><p class="sm">Two humans sign off. Never a machine alone.</p></div>
+    <div class="flow-arrow"><svg><use href="#i-arrow"/></svg></div>
+    <div class="flow-step"><div class="icbox grn"><svg class="ic"><use href="#i-check"/></svg></div><h3>It comes down</h3><p class="sm">And we check again to be sure it stayed down.</p></div>
+  </div>
+
+  <p class="xs mt-l">Prepared for the client briefing · 8 November 2026</p>
+</section>
+
+<!-- ================= 2 · THE PROBLEM ================= -->
+<section class="slide" data-n="02">
+  <p class="eyebrow">Why this matters</p>
+  <h2>Four ways your name gets used against you</h2>
+  <p class="lede mt-s">Each of these takes a criminal about ten minutes and costs less than a cup of coffee.</p>
+
+  <div class="grid g4 mt-l">
+    <div class="card">
+      <div class="icbox red"><svg class="ic"><use href="#i-globe"/></svg></div>
+      <h3>A website that looks like yours</h3>
+      <p class="sm">One letter changed in the address. Your logo. Your colours.</p>
+    </div>
+    <div class="card">
+      <div class="icbox red"><svg class="ic"><use href="#i-lock"/></svg></div>
+      <h3>A fake login page</h3>
+      <p class="sm">Your customers type their password — straight to the criminal.</p>
+    </div>
+    <div class="card">
+      <div class="icbox red"><svg class="ic"><use href="#i-social"/></svg></div>
+      <h3>A fake Facebook or Instagram account</h3>
+      <p class="sm">Posts offers, answers messages, collects money in your name.</p>
+    </div>
+    <div class="card">
+      <div class="icbox red"><svg class="ic"><use href="#i-briefcase"/></svg></div>
+      <h3>A fake job advert</h3>
+      <p class="sm">Collects ID copies and bank details from people who trust you.</p>
+    </div>
+  </div>
+
+  <div class="card tint mt-l">
+    <p class="quote" style="border-color:var(--crit)">The damage is never the website.<br>It is the customer who believed it was you.</p>
+  </div>
+</section>
+
+<!-- ================= 3 · ONE PICTURE ================= -->
+<section class="slide" data-n="03">
+  <p class="eyebrow">The whole system</p>
+  <h2>How it works, start to finish</h2>
+
+  <div class="grid g2 mt-l" style="gap:22px">
+    <div class="card">
+      <div style="display:flex;gap:14px;align-items:flex-start">
+        <span class="num">1</span>
+        <div><h3>You tell us what to protect</h3>
+        <p class="sm">Your website addresses, your brand names, your social accounts. One meeting, once.</p></div>
+      </div>
+    </div>
+    <div class="card">
+      <div style="display:flex;gap:14px;align-items:flex-start">
+        <span class="num">2</span>
+        <div><h3>We watch the internet for copies</h3>
+        <p class="sm">New look-alike addresses, new fake pages, new certificates — checked every few hours.</p></div>
+      </div>
+    </div>
+    <div class="card">
+      <div style="display:flex;gap:14px;align-items:flex-start">
+        <span class="num">3</span>
+        <div><h3>We photograph and seal the proof</h3>
+        <p class="sm">A full screenshot, who registered it, where it is hosted — locked so nobody can alter it later.</p></div>
+      </div>
+    </div>
+    <div class="card">
+      <div style="display:flex;gap:14px;align-items:flex-start">
+        <span class="num">4</span>
+        <div><h3>We score it and explain why</h3>
+        <p class="sm">Critical, high, medium or low — with the reasons written in plain words, not a secret number.</p></div>
+      </div>
+    </div>
+    <div class="card">
+      <div style="display:flex;gap:14px;align-items:flex-start">
+        <span class="num">5</span>
+        <div><h3>Two of our people approve the takedown</h3>
+        <p class="sm">One writes the request, a different one approves it. Nothing leaves without a human signature.</p></div>
+      </div>
+    </div>
+    <div class="card navy">
+      <div style="display:flex;gap:14px;align-items:flex-start">
+        <span class="num" style="background:#fff;color:var(--blue-d)">6</span>
+        <div><h3>It gets removed — and you see it happen</h3>
+        <p class="sm">We send it to the right company, chase the reply, and re-check that it stayed down.</p></div>
+      </div>
+    </div>
+  </div>
+
+  <p class="xs mt-l">Everything you see in this document happens inside one website you log into. There is nothing to install.</p>
+</section>
+
+<!-- ================= 4 · DAY ONE ================= -->
+<section class="slide" data-n="04">
+  <span class="tag">Illustrative screen</span>
+  <p class="eyebrow">Step 1 · Day one</p>
+  <h2>You tell us what to protect</h2>
+  <div class="split-2 mt-l">
+    <div>
+      <p class="lede">This is the only setup you ever do. It takes one meeting.</p>
+      <div class="chips mt">
+        <span class="chip blu"><svg class="ic" style="width:14px;height:14px"><use href="#i-globe"/></svg> Your websites</span>
+        <span class="chip blu"><svg class="ic" style="width:14px;height:14px"><use href="#i-speech"/></svg> Your brand names</span>
+        <span class="chip blu"><svg class="ic" style="width:14px;height:14px"><use href="#i-social"/></svg> Your social accounts</span>
+        <span class="chip blu"><svg class="ic" style="width:14px;height:14px"><use href="#i-user"/></svg> Who to call urgently</span>
+      </div>
+      <div class="card tint mt">
+        <h3>And one list you will thank yourself for</h3>
+        <p class="sm">Your own partner and campaign websites — so we never raise a false alarm about something that belongs to you.</p>
+      </div>
+    </div>
+
+    <div class="browser">
+      <div class="bar"><i></i><i></i><i></i><span class="url">brand-protection · setup</span></div>
+      <div class="main">
+        <p class="xs" style="margin-bottom:12px"><strong style="color:var(--ink)">What should we protect?</strong></p>
+        <div class="grid" style="gap:9px">
+          <div class="card" style="padding:11px 13px;display:flex;justify-content:space-between;align-items:center">
+            <div><p class="xs" style="margin:0">Website</p><p class="sm" style="margin:0;font-weight:650">yourbank.com.sa</p></div>
+            <span class="pill done">Protected</span>
+          </div>
+          <div class="card" style="padding:11px 13px;display:flex;justify-content:space-between;align-items:center">
+            <div><p class="xs" style="margin:0">Brand name</p><p class="sm" style="margin:0;font-weight:650">Your Bank</p></div>
+            <span class="pill done">Protected</span>
+          </div>
+          <div class="card" style="padding:11px 13px;display:flex;justify-content:space-between;align-items:center">
+            <div><p class="xs" style="margin:0">Instagram</p><p class="sm" style="margin:0;font-weight:650">@yourbank</p></div>
+            <span class="pill done">Protected</span>
+          </div>
+          <div class="card" style="padding:11px 13px;border-style:dashed;text-align:center;color:var(--muted)">
+            <p class="sm" style="margin:0">+ Add another</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 5 · WE WATCH ================= -->
+<section class="slide" data-n="05">
+  <p class="eyebrow">Step 2 · Every few hours, forever</p>
+  <h2>Four ways we spot a copy — before your customers do</h2>
+
+  <div class="grid g4 mt-l">
+    <div class="card">
+      <div class="icbox"><svg class="ic"><use href="#i-globe"/></svg></div>
+      <h3>Look-alike name check</h3>
+      <p class="sm">We generate every plausible misspelling of your name and check who owns it.</p>
+      <p class="xs mt-s">yourbank.com.sa → your-bank.sa, yuorbank.com, yourbank-login.net …</p>
+    </div>
+    <div class="card">
+      <div class="icbox"><svg class="ic"><use href="#i-cert"/></svg></div>
+      <h3>New-padlock watch</h3>
+      <p class="sm">Every website that gets a padlock is published in a public list. We read that list for your name.</p>
+      <p class="xs mt-s">This often catches a fake site <strong>before it opens</strong>.</p>
+    </div>
+    <div class="card">
+      <div class="icbox"><svg class="ic"><use href="#i-clock"/></svg></div>
+      <h3>Brand-new address list</h3>
+      <p class="sm">Every address registered yesterday, anywhere in the world, filtered for anything close to your name.</p>
+    </div>
+    <div class="card">
+      <div class="icbox"><svg class="ic"><use href="#i-social"/></svg></div>
+      <h3>Facebook &amp; Instagram</h3>
+      <p class="sm">Fake pages and accounts, found through Meta's own official brand-protection channel.</p>
+    </div>
+  </div>
+
+  <div class="warn mt-l">
+    <strong>Said honestly:</strong> social media is the one place where we depend on the platform's own tools, not our own.
+    Meta's search does not reach personal profiles, and small new fake pages can hide from it. That is why we also enrol
+    you in Meta's brand-protection programme, which pushes suspicious accounts to us directly.
+  </div>
+</section>
+
+<!-- ================= 6 · THE EVIDENCE ================= -->
+<section class="slide" data-n="06">
+  <span class="tag">Illustrative screen</span>
+  <p class="eyebrow">Step 3 · The proof</p>
+  <h2>We photograph it, then lock the photograph</h2>
+
+  <div class="split mt-l">
+    <div class="shot">
+      <div class="shot-hd"><span>yourbank-verify.net</span><span>captured 08 Nov · 14:32 UTC</span></div>
+      <div class="fake">
+        <div class="lg"></div>
+        <p class="xs" style="margin:0 0 10px;color:#55544f">Confirm your account to continue</p>
+        <div class="fl"></div><div class="fl"></div>
+        <div class="fb"></div>
+        <div class="tx"></div>
+      </div>
+    </div>
+
+    <div>
+      <div class="seal">
+        <svg class="ic lg" style="stroke:#0a7d0a"><use href="#i-seal"/></svg>
+        <div>
+          <h3 style="margin:0">Sealed at capture</h3>
+          <p class="xs" style="margin:0">Each photo gets a unique fingerprint the moment it is taken. If one pixel ever changes, the fingerprint no longer matches — so nobody can quietly edit the evidence. Not them. Not us.</p>
+        </div>
+      </div>
+
+      <div class="grid g2 mt" style="gap:10px">
+        <div class="card" style="padding:13px"><p class="xs" style="margin:0">Registered</p><p class="sm" style="margin:0;font-weight:650">3 days ago</p></div>
+        <div class="card" style="padding:13px"><p class="xs" style="margin:0">Registered by</p><p class="sm" style="margin:0;font-weight:650">Hidden behind a privacy service</p></div>
+        <div class="card" style="padding:13px"><p class="xs" style="margin:0">Hosted in</p><p class="sm" style="margin:0;font-weight:650">Netherlands</p></div>
+        <div class="card" style="padding:13px"><p class="xs" style="margin:0">Can send email as you?</p><p class="sm" style="margin:0;font-weight:650;color:#8e2020">Yes</p></div>
+      </div>
+
+      <p class="xs mt-s">We open the page in a sealed, disposable machine that is thrown away afterwards — so a hostile page can never touch anything of yours.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 7 · THE SCORE ================= -->
+<section class="slide" data-n="07">
+  <p class="eyebrow">Step 4 · The score</p>
+  <h2>Never a mystery number</h2>
+  <p class="lede mt-s">Every threat carries its reasons on its face. You can always ask "why is this critical?" and read the answer.</p>
+
+  <div class="split mt-l">
+    <div class="card" style="border-color:#f3c9c9;background:#fffafa">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start">
+        <div>
+          <p class="xs" style="margin:0">yourbank-verify.net</p>
+          <p class="big" style="color:#8e2020">Critical</p>
+        </div>
+        <span class="pill crit"><span class="dot" style="background:var(--crit)"></span> Act now</span>
+      </div>
+      <p class="sm mt-s" style="font-weight:650">Because:</p>
+      <div class="chips mt-s">
+        <span class="chip red">Asks for a password</span>
+        <span class="chip red">Uses your logo</span>
+        <span class="chip amb">Registered 3 days ago</span>
+        <span class="chip amb">Can send email as you</span>
+        <span class="chip amb">Padlock issued yesterday</span>
+      </div>
+    </div>
+
+    <div>
+      <div class="rail">
+        <div class="rail-row"><div class="rail-dot hot">1</div><div><h3>Critical</h3><p class="sm">Actively collecting passwords or money from your customers right now.</p></div></div>
+        <div class="rail-row"><div class="rail-dot" style="background:#fbe8de;border-color:var(--high);color:#8a4420">2</div><div><h3>High</h3><p class="sm">Clearly impersonating you, not yet taking data.</p></div></div>
+        <div class="rail-row"><div class="rail-dot" style="background:#fdeecb;border-color:var(--med);color:#7a5400">3</div><div><h3>Medium</h3><p class="sm">A look-alike address someone is sitting on, parked and waiting.</p></div></div>
+        <div class="rail-row"><div class="rail-dot" style="background:#eceae4;border-color:var(--rule);color:#55544f">4</div><div><h3>Low</h3><p class="sm">Worth knowing about. Nothing to do today.</p></div></div>
+      </div>
+      <p class="xs mt-s">If we ever get it wrong, one click marks it legitimate — and we never raise it again.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 8 · DASHBOARD ================= -->
+<section class="slide" data-n="08">
+  <span class="tag">Illustrative screen</span>
+  <p class="eyebrow">What you open every morning</p>
+  <h2>Your dashboard</h2>
+
+  <div class="browser mt-s">
+    <div class="bar"><i></i><i></i><i></i><span class="url">portal · your brand · dashboard</span></div>
+    <div class="app">
+      <div class="side">
+        <div class="nav on"><em></em>Dashboard</div>
+        <div class="nav"><em></em>Threats</div>
+        <div class="nav"><em></em>Takedowns</div>
+        <div class="nav"><em></em>Reports</div>
+        <div class="nav"><em></em>My assets</div>
+      </div>
+      <div class="main">
+        <div class="kpis">
+          <div class="kpi"><div class="k">Active threats</div><div class="v mono">14</div><div class="d"><span class="dot" style="background:var(--crit)"></span>3 critical</div></div>
+          <div class="kpi"><div class="k">Waiting for approval</div><div class="v mono">2</div><div class="d"><svg class="ic" style="width:11px;height:11px;stroke:var(--muted)"><use href="#i-user"/></svg>with our approver</div></div>
+          <div class="kpi"><div class="k">Removed this month</div><div class="v mono" style="color:#0a7d0a">21</div><div class="d" style="color:#006300">+6 vs last month</div></div>
+          <div class="kpi"><div class="k">Typical time to removal</div><div class="v mono">2.4<span style="font-size:14px;font-weight:600"> days</span></div><div class="d">from first alert</div></div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:200px 1fr;gap:18px;margin-top:16px;align-items:center">
+          <!-- donut: severity mix -->
+          <div>
+            <p class="xs" style="margin:0 0 6px;font-weight:700;color:var(--ink)">Open threats by urgency</p>
+            <svg viewBox="0 0 160 160" style="width:100%;max-width:168px;display:block">
+              <g transform="rotate(-90 80 80)" fill="none" stroke-width="18" stroke-linecap="butt">
+                <!-- total 14: crit 3, high 4, med 5, low 2 ; C=2πr=408.4 (r=65) -->
+                <circle cx="80" cy="80" r="65" stroke="#d03b3b" stroke-dasharray="85.52 322.89" stroke-dashoffset="0"/>
+                <circle cx="80" cy="80" r="65" stroke="#ec835a" stroke-dasharray="114.69 293.72" stroke-dashoffset="-89.52"/>
+                <circle cx="80" cy="80" r="65" stroke="#fab219" stroke-dasharray="143.86 264.55" stroke-dashoffset="-206.20"/>
+                <circle cx="80" cy="80" r="65" stroke="#c3c2b7" stroke-dasharray="56.34 352.06" stroke-dashoffset="-352.06"/>
+              </g>
+              <text x="80" y="76" text-anchor="middle" font-size="30" font-weight="700" fill="#0b0b0b" font-family="system-ui,sans-serif">14</text>
+              <text x="80" y="95" text-anchor="middle" font-size="10" fill="#898781" font-family="system-ui,sans-serif">open</text>
+            </svg>
+            <div class="legend" style="gap:8px;margin-top:8px">
+              <span class="lg-item" style="font-size:10.5px"><span class="dot" style="background:#d03b3b"></span>Critical 3</span>
+              <span class="lg-item" style="font-size:10.5px"><span class="dot" style="background:#ec835a"></span>High 4</span>
+              <span class="lg-item" style="font-size:10.5px"><span class="dot" style="background:#fab219"></span>Medium 5</span>
+              <span class="lg-item" style="font-size:10.5px"><span class="dot" style="background:#c3c2b7"></span>Low 2</span>
+            </div>
+          </div>
+
+          <!-- trend -->
+          <div>
+            <p class="xs" style="margin:0 0 6px;font-weight:700;color:var(--ink)">New threats found — last 12 weeks</p>
+            <svg viewBox="0 0 520 150" style="width:100%;display:block" role="img" aria-label="New threats found per week, rising from 4 to a peak of 11 then settling at 7">
+              <g stroke="#e1e0d9" stroke-width="1">
+                <line x1="40" y1="20" x2="505" y2="20"/><line x1="40" y1="52" x2="505" y2="52"/>
+                <line x1="40" y1="84" x2="505" y2="84"/><line x1="40" y1="116" x2="505" y2="116"/>
+              </g>
+              <g font-size="9" fill="#898781" font-family="system-ui,sans-serif" text-anchor="end">
+                <text x="33" y="23">12</text><text x="33" y="55">8</text><text x="33" y="87">4</text><text x="33" y="119">0</text>
+              </g>
+              <path d="M55 100 L96 92 L137 84 L178 68 L219 76 L260 52 L301 44 L342 29 L383 44 L424 60 L465 68 L498 68 L498 116 L55 116 Z" fill="#cde2fb" opacity=".55"/>
+              <polyline points="55,100 96,92 137,84 178,68 219,76 260,52 301,44 342,29 383,44 424,60 465,68 498,68"
+                        fill="none" stroke="#2a78d6" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+              <circle cx="342" cy="29" r="4.5" fill="#2a78d6" stroke="#fff" stroke-width="2"/>
+              <text x="342" y="19" text-anchor="middle" font-size="10" font-weight="700" fill="#0b0b0b" font-family="system-ui,sans-serif">11</text>
+              <circle cx="498" cy="68" r="4.5" fill="#2a78d6" stroke="#fff" stroke-width="2"/>
+              <text x="498" y="58" text-anchor="end" font-size="10" font-weight="700" fill="#0b0b0b" font-family="system-ui,sans-serif">7</text>
+              <g font-size="9" fill="#898781" font-family="system-ui,sans-serif">
+                <text x="55" y="134" text-anchor="middle">wk 1</text>
+                <text x="276" y="134" text-anchor="middle">wk 6</text>
+                <text x="498" y="134" text-anchor="end">now</text>
+              </g>
+            </svg>
+          </div>
+        </div>
+
+        <table class="t" style="margin-top:16px">
+          <thead><tr><th>Threat</th><th>Type</th><th>Urgency</th><th>Status</th><th>Found</th></tr></thead>
+          <tbody>
+            <tr><td style="font-weight:650">yourbank-verify.net</td><td>Fake login page</td><td><span class="pill crit">Critical</span></td><td>Takedown sent</td><td class="mono">today</td></tr>
+            <tr><td style="font-weight:650">@yourbank.offers</td><td>Fake Instagram</td><td><span class="pill high">High</span></td><td>Awaiting approval</td><td class="mono">today</td></tr>
+            <tr><td style="font-weight:650">your-bank.sa</td><td>Look-alike address</td><td><span class="pill med">Medium</span></td><td>Being reviewed</td><td class="mono">2 days</td></tr>
+            <tr><td style="font-weight:650">yuorbank-careers.com</td><td>Fake job advert</td><td><span class="pill high">High</span></td><td><span class="pill done">Removed</span></td><td class="mono">6 days</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 9 · THE CASE PAGE ================= -->
+<section class="slide" data-n="09">
+  <span class="tag">Illustrative screen</span>
+  <p class="eyebrow">You click a threat</p>
+  <h2>Everything about one threat, on one page</h2>
+
+  <div class="browser mt-s">
+    <div class="bar"><i></i><i></i><i></i><span class="url">portal · threat · yourbank-verify.net</span></div>
+    <div class="main">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+        <div>
+          <p class="xs" style="margin:0">Fake login page</p>
+          <p style="margin:0;font-size:19px;font-weight:700;letter-spacing:-.02em">yourbank-verify.net</p>
+        </div>
+        <div class="chips">
+          <span class="pill crit">Critical</span>
+          <span class="chip">Takedown sent · waiting on registrar</span>
+        </div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:16px">
+        <div>
+          <p class="xs" style="font-weight:700;color:var(--ink);margin-bottom:6px">The evidence</p>
+          <div class="shot">
+            <div class="shot-hd"><span>sealed screenshot</span><span>08 Nov 14:32 UTC</span></div>
+            <div class="fake" style="padding:14px">
+              <div class="lg"></div><div class="fl"></div><div class="fl"></div><div class="fb"></div>
+            </div>
+          </div>
+          <div class="chips mt-s">
+            <span class="chip">Full screenshot</span><span class="chip">Page code</span><span class="chip">Ownership record</span><span class="chip">Hosting record</span>
+          </div>
+        </div>
+
+        <div>
+          <p class="xs" style="font-weight:700;color:var(--ink);margin-bottom:6px">What has happened</p>
+          <div class="rail">
+            <div class="rail-row"><div class="rail-dot" style="width:26px;height:26px;font-size:11px">1</div><div><p class="sm" style="margin:0;font-weight:650">Found automatically</p><p class="xs" style="margin:0">08 Nov, 14:32</p></div></div>
+            <div class="rail-row"><div class="rail-dot" style="width:26px;height:26px;font-size:11px">2</div><div><p class="sm" style="margin:0;font-weight:650">Confirmed by our analyst</p><p class="xs" style="margin:0">08 Nov, 14:51</p></div></div>
+            <div class="rail-row"><div class="rail-dot" style="width:26px;height:26px;font-size:11px">3</div><div><p class="sm" style="margin:0;font-weight:650">Approved by a second person</p><p class="xs" style="margin:0">08 Nov, 15:04 · S. Al-Harbi</p></div></div>
+            <div class="rail-row"><div class="rail-dot" style="width:26px;height:26px;font-size:11px">4</div><div><p class="sm" style="margin:0;font-weight:650">Sent to the registrar</p><p class="xs" style="margin:0">08 Nov, 15:06</p></div></div>
+            <div class="rail-row"><div class="rail-dot ok" style="width:26px;height:26px;font-size:11px">5</div><div><p class="sm" style="margin:0;font-weight:650">Waiting for their reply</p><p class="xs" style="margin:0">usually 1–3 working days</p></div></div>
+          </div>
+
+          <p class="xs mt-s" style="font-weight:700;color:var(--ink)">What you can do here</p>
+          <div class="chips mt-s">
+            <span class="chip blu">This is actually ours</span>
+            <span class="chip blu">Add a comment</span>
+            <span class="chip blu">Confirm it is gone</span>
+            <span class="chip blu">Download the evidence</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 10 · THE TAKEDOWN JOURNEY ================= -->
+<section class="slide" data-n="10">
+  <p class="eyebrow">Step 5 and 6 · Getting it removed</p>
+  <h2>The journey of a takedown</h2>
+
+  <div class="split-2 mt-l" style="align-items:start">
+    <div class="rail">
+      <div class="rail-row"><div class="rail-dot">1</div><div><h3>Our analyst confirms it is real</h3><p class="sm">A person looks at the evidence. Not a score, a person.</p></div></div>
+      <div class="rail-row"><div class="rail-dot">2</div><div><h3>The right request is written</h3><p class="sm">A registrar, a hosting company and Meta each want a different form, in a different way. We keep a playbook for each.</p></div></div>
+      <div class="rail-row"><div class="rail-dot">3</div><div><h3>Personal details are stripped out</h3><p class="sm">Anything about a private individual that isn't part of the abuse comes out before the request leaves.</p></div></div>
+      <div class="rail-row hot"><div class="rail-dot hot">4</div><div><h3>A second person approves it</h3><p class="sm">Never the person who wrote it. This is the gate — it waits as long as it needs to. No timer ever approves anything.</p></div></div>
+      <div class="rail-row"><div class="rail-dot">5</div><div><h3>Sent through the official channel</h3><p class="sm">The registrar's abuse desk, the host's abuse desk, or Meta's own brand-protection channel.</p></div></div>
+      <div class="rail-row"><div class="rail-dot">6</div><div><h3>We chase the reply and track the status</h3><p class="sm">Every reply is filed against the case, so the full conversation is in one place.</p></div></div>
+      <div class="rail-row"><div class="rail-dot ok">7</div><div><h3>We re-check that it stayed down</h3><p class="sm">Fakes come back. We keep looking at the same address afterwards.</p></div></div>
+    </div>
+
+    <div>
+      <div class="card navy">
+        <svg class="ic lg wht" style="margin-bottom:12px"><use href="#i-ban"/></svg>
+        <h3 style="font-size:19px">What we will never do</h3>
+        <p class="sm mt-s">Attack or break into a fake site. Scrape Facebook or Instagram against their rules. Send anything in your name without a human approving it. Promise a removal we cannot control.</p>
+      </div>
+      <div class="card mt-s">
+        <h3>Who actually removes it</h3>
+        <p class="sm">We prepare the case and press it. The final decision always belongs to the registrar, the hosting company or Meta — so we measure ourselves on speed and evidence quality, and we report every outcome honestly, including the refusals.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 11 · HUMANS DECIDE ================= -->
+<section class="slide" data-n="11">
+  <p class="eyebrow">The rule behind everything</p>
+  <h2>A machine never acts in your name</h2>
+
+  <div class="grid g3 mt-l">
+    <div class="card">
+      <div class="icbox"><svg class="ic"><use href="#i-gear"/></svg></div>
+      <h3>What the computer does</h3>
+      <p class="sm">Searches. Photographs. Sorts. Writes a first draft. Sums up a long case in a paragraph.</p>
+      <p class="xs mt-s">Tireless, consistent, and completely unable to send anything.</p>
+    </div>
+    <div class="card">
+      <div class="icbox amb"><svg class="ic"><use href="#i-user"/></svg></div>
+      <h3>What our analyst does</h3>
+      <p class="sm">Looks at the evidence and decides: real, or a false alarm. Writes up the case.</p>
+      <p class="xs mt-s">Cannot approve their own work.</p>
+    </div>
+    <div class="card" style="border-color:#b6e5b6;background:#fbfffb">
+      <div class="icbox grn"><svg class="ic"><use href="#i-users"/></svg></div>
+      <h3>What the approver does</h3>
+      <p class="sm">Reads it fresh, then approves, edits or rejects. Only then does anything leave the building.</p>
+      <p class="xs mt-s">A different person. Always.</p>
+    </div>
+  </div>
+
+  <div class="card tint mt-l">
+    <p class="quote">Every single action — by a person or by the computer — is written into a permanent log that can be read but never edited or deleted.</p>
+    <p class="sm mt-s">So a year from now, you can ask "who approved this, when, and on what evidence?" and get a complete answer.</p>
+  </div>
+</section>
+
+<!-- ================= 12 · THE URGENT CASE ================= -->
+<section class="slide" data-n="12">
+  <p class="eyebrow">The 2 a.m. scenario</p>
+  <h2>When a fake page is harvesting your customers right now</h2>
+
+  <div class="split mt-l">
+    <div>
+      <div class="rail">
+        <div class="rail-row"><div class="rail-dot hot"><svg class="ic" style="width:14px;height:14px;stroke:#8e2020"><use href="#i-bell"/></svg></div><div><h3>Within minutes</h3><p class="sm">Your named emergency contact gets an alert with the evidence and a proposed action.</p></div></div>
+        <div class="rail-row"><div class="rail-dot">?</div><div><h3>You decide</h3><p class="sm">Approve it, change it, or cancel it — from the email, on your phone.</p></div></div>
+        <div class="rail-row"><div class="rail-dot ok"><svg class="ic" style="width:14px;height:14px;stroke:#0a5c0a"><use href="#i-check"/></svg></div><div><h3>We act and tell you what happened</h3><p class="sm">Logged, timestamped, with your decision attached to it forever.</p></div></div>
+      </div>
+      <div class="card tint mt-s">
+        <p class="sm" style="margin:0"><strong>And if nobody answers?</strong> Nothing happens by itself. The request simply keeps waiting for a human. That is deliberate — we would rather be late than act in your name without you.</p>
+      </div>
+    </div>
+
+    <div class="mail">
+      <div class="mail-hd">
+        <p class="xs" style="margin:0">From: alerts@brand-protection</p>
+        <p class="sm" style="margin:2px 0 0;font-weight:700">🔴 Urgent — fake login page collecting your customers' passwords</p>
+      </div>
+      <div class="mail-bd">
+        <div class="shot"><div class="shot-hd"><span>yourbank-verify.net</span><span>sealed 02:14 UTC</span></div>
+          <div class="fake" style="padding:12px"><div class="lg"></div><div class="fl"></div><div class="fb"></div></div>
+        </div>
+        <p class="sm mt-s" style="margin:12px 0 4px"><strong>We recommend:</strong> immediate takedown request to the registrar and the hosting provider.</p>
+        <div class="chips mt-s">
+          <span class="chip grn">Approve</span><span class="chip amb">Change it</span><span class="chip">Cancel</span>
+        </div>
+        <p class="xs mt-s">This link works once, only for you.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 13 · REPORTS ================= -->
+<section class="slide" data-n="13">
+  <span class="tag">Illustrative</span>
+  <p class="eyebrow">What lands in your inbox</p>
+  <h2>A report you can hand to your board</h2>
+
+  <div class="split-2 mt-l">
+    <div>
+      <div class="grid" style="gap:12px">
+        <div class="card" style="display:flex;gap:13px;align-items:flex-start">
+          <svg class="ic lg"><use href="#i-doc"/></svg>
+          <div><h3>Monthly report, two versions</h3><p class="sm">A one-page summary for leadership, and the full detail with every piece of evidence for your security team.</p></div>
+        </div>
+        <div class="card" style="display:flex;gap:13px;align-items:flex-start">
+          <svg class="ic lg"><use href="#i-speech"/></svg>
+          <div><h3>Arabic or English</h3><p class="sm">Fully laid out right-to-left in Arabic, not translated word by word.</p></div>
+        </div>
+        <div class="card" style="display:flex;gap:13px;align-items:flex-start">
+          <svg class="ic lg"><use href="#i-seal"/></svg>
+          <div><h3>Impossible to quietly change</h3><p class="sm">Once a report is issued it is frozen. A correction becomes version 2 — and version 1 stays available, so the history is honest.</p></div>
+        </div>
+        <div class="card" style="display:flex;gap:13px;align-items:flex-start">
+          <svg class="ic lg"><use href="#i-gear"/></svg>
+          <div><h3>Or pull it yourself, any time</h3><p class="sm">Any period, any filter, downloaded as PDF or a spreadsheet, straight from your dashboard.</p></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="browser">
+      <div class="bar"><i></i><i></i><i></i><span class="url">YourBank_Oct-2026_v1.pdf</span></div>
+      <div class="main" style="padding:22px 24px">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1px solid var(--line);padding-bottom:12px">
+          <div><p class="xs" style="margin:0">Monthly brand protection report</p><p style="margin:2px 0 0;font-size:17px;font-weight:700">October 2026</p></div>
+          <div style="width:52px;height:20px;background:#eceae4;border-radius:3px"></div>
+        </div>
+        <div class="kpis" style="grid-template-columns:repeat(3,1fr);margin-top:14px">
+          <div class="kpi"><div class="k">Threats found</div><div class="v mono">37</div></div>
+          <div class="kpi"><div class="k">Removed</div><div class="v mono" style="color:#0a7d0a">21</div></div>
+          <div class="kpi"><div class="k">Still open</div><div class="v mono">14</div></div>
+        </div>
+        <p class="xs mt-s" style="font-weight:700;color:var(--ink);margin-top:14px">By type</p>
+        <svg viewBox="0 0 420 108" style="width:100%;display:block">
+          <g font-size="10" fill="#52514e" font-family="system-ui,sans-serif">
+            <text x="0" y="16">Look-alike sites</text><text x="0" y="42">Fake login pages</text>
+            <text x="0" y="68">Fake social accounts</text><text x="0" y="94">Fake job adverts</text>
+          </g>
+          <g>
+            <rect x="130" y="5" width="230" height="14" rx="4" fill="#2a78d6"/><text x="368" y="16" font-size="10" font-weight="700" fill="#0b0b0b" font-family="system-ui,sans-serif">16</text>
+            <rect x="130" y="31" width="130" height="14" rx="4" fill="#2a78d6"/><text x="268" y="42" font-size="10" font-weight="700" fill="#0b0b0b" font-family="system-ui,sans-serif">9</text>
+            <rect x="130" y="57" width="115" height="14" rx="4" fill="#2a78d6"/><text x="253" y="68" font-size="10" font-weight="700" fill="#0b0b0b" font-family="system-ui,sans-serif">8</text>
+            <rect x="130" y="83" width="58" height="14" rx="4" fill="#2a78d6"/><text x="196" y="94" font-size="10" font-weight="700" fill="#0b0b0b" font-family="system-ui,sans-serif">4</text>
+          </g>
+        </svg>
+        <p class="xs" style="margin-top:14px;padding-top:10px;border-top:1px solid var(--line)">YourBank_Oct-2026_v1 · issued 01 Nov 2026 · verification code 7f3a…c91b</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 14 · TRUST & DATA ================= -->
+<section class="slide" data-n="14">
+  <p class="eyebrow">Where your information lives</p>
+  <h2>Three promises about your data</h2>
+
+  <div class="grid g3 mt-l">
+    <div class="card">
+      <div class="icbox"><svg class="ic"><use href="#i-pin"/></svg></div>
+      <h3>It stays in Saudi Arabia</h3>
+      <p class="sm">Your findings, your evidence and your reports are stored in a Saudi data centre. Nothing is moved abroad to be processed.</p>
+    </div>
+    <div class="card">
+      <div class="icbox"><svg class="ic"><use href="#i-shield"/></svg></div>
+      <h3>Nobody else can see it</h3>
+      <p class="sm">Other clients on the platform are walled off from you at the storage level itself — not by a setting someone could forget to tick. We test that wall every two weeks.</p>
+    </div>
+    <div class="card">
+      <div class="icbox"><svg class="ic"><use href="#i-doc"/></svg></div>
+      <h3>Every action is on the record</h3>
+      <p class="sm">A permanent log of who did what and when — readable, and impossible to edit or erase. Built for the day an auditor or a court asks.</p>
+    </div>
+  </div>
+
+  <div class="card tint mt-l">
+    <div class="grid g2" style="gap:24px">
+      <div>
+        <h3>Private people stay private</h3>
+        <p class="sm">Personal details that have nothing to do with the abuse are removed before a case is analysed or a request is sent.</p>
+      </div>
+      <div>
+        <h3>Your choice of where it runs</h3>
+        <p class="sm">Built so the whole platform can later be installed inside your own data centre, if your policy ever requires it.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 15 · ARABIC ================= -->
+<section class="slide" data-n="15">
+  <span class="tag">Illustrative screen</span>
+  <p class="eyebrow">Language</p>
+  <h2>Arabic and English, properly</h2>
+  <p class="lede mt-s">Not a translated label on an English screen. The whole layout flips.</p>
+
+  <div class="grid g2 mt-l">
+    <div class="browser">
+      <div class="bar"><i></i><i></i><i></i><span class="url">English</span></div>
+      <div class="main">
+        <p style="margin:0 0 10px;font-size:15px;font-weight:700">Open threats</p>
+        <div class="card" style="padding:12px;display:flex;justify-content:space-between;align-items:center">
+          <div><p class="sm" style="margin:0;font-weight:650">yourbank-verify.net</p><p class="xs" style="margin:0">Fake login page</p></div>
+          <span class="pill crit">Critical</span>
+        </div>
+        <div class="card mt-s" style="padding:12px;display:flex;justify-content:space-between;align-items:center">
+          <div><p class="sm" style="margin:0;font-weight:650">@yourbank.offers</p><p class="xs" style="margin:0">Fake Instagram account</p></div>
+          <span class="pill high">High</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="browser">
+      <div class="bar"><i></i><i></i><i></i><span class="url">العربية</span></div>
+      <div class="main rtl">
+        <p style="margin:0 0 10px;font-size:15px;font-weight:700">التهديدات المفتوحة</p>
+        <div class="card" style="padding:12px;display:flex;justify-content:space-between;align-items:center">
+          <div><p class="sm" style="margin:0;font-weight:650">yourbank-verify.net</p><p class="xs" style="margin:0">صفحة دخول مزيّفة</p></div>
+          <span class="pill crit">حرج</span>
+        </div>
+        <div class="card mt-s" style="padding:12px;display:flex;justify-content:space-between;align-items:center">
+          <div><p class="sm" style="margin:0;font-weight:650">@yourbank.offers</p><p class="xs" style="margin:0">حساب إنستغرام مزيّف</p></div>
+          <span class="pill high">مرتفع</span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <p class="xs mt-l">Reports and the emails we send on your behalf follow the same choice.</p>
+</section>
+
+<!-- ================= 16 · ROADMAP ================= -->
+<section class="slide" data-n="16">
+  <p class="eyebrow">Delivery</p>
+  <h2>What you get, and when</h2>
+
+  <div class="grid g4 mt-l">
+    <div class="card">
+      <span class="pill blu" style="background:var(--blue-l);color:#124b86">24 December</span>
+      <h3 class="mt-s">You can see the fake websites</h3>
+      <p class="sm">Look-alike addresses, fake login pages and fake job adverts. Sealed evidence. Your dashboard. Your first PDF report.</p>
+    </div>
+    <div class="card">
+      <span class="pill blu" style="background:var(--blue-l);color:#124b86">21 January</span>
+      <h3 class="mt-s">Social media, and your own portal</h3>
+      <p class="sm">Facebook and Instagram. Email alerts. Your own login. Plus an assistant you can ask questions in plain language.</p>
+    </div>
+    <div class="card">
+      <span class="pill blu" style="background:var(--blue-l);color:#124b86">18 February</span>
+      <h3 class="mt-s">Takedowns, end to end</h3>
+      <p class="sm">The approval queue, the requests, the tracking, the urgent-case alerts — and a feed into your own security tools.</p>
+    </div>
+    <div class="card navy">
+      <span class="pill" style="background:#fff;color:var(--blue-d)">25 February</span>
+      <h3 class="mt-s">It's yours</h3>
+      <p class="sm">You test it, we train your team, we hand over the documentation.</p>
+    </div>
+  </div>
+
+  <div class="warn mt-l">
+    <strong>One date we don't control:</strong> Facebook and Instagram monitoring needs Meta's own approval of our application, which they grant on their own timetable. We apply in week one and we start with Meta's brand-protection programme meanwhile — but if they are slow, that part can move. We would rather say that now than in January.
+  </div>
+</section>
+
+<!-- ================= 17 · PACKAGES ================= -->
+<section class="slide" data-n="17">
+  <p class="eyebrow">Choosing a level</p>
+  <h2>Three levels of cover</h2>
+
+  <div class="grid g3 mt-l">
+    <div class="card">
+      <h3 style="font-size:19px">Basic</h3>
+      <p class="xs">For a single brand</p>
+      <div class="mt-s" style="border-top:1px solid var(--line);padding-top:12px">
+        <p class="sm">5 websites &amp; brand names</p>
+        <p class="sm">5 social accounts</p>
+        <p class="sm">10 takedowns a month</p>
+        <p class="sm">Checked daily</p>
+      </div>
+    </div>
+    <div class="card" style="border-color:var(--blue);box-shadow:0 0 0 3px var(--blue-l)">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <h3 style="font-size:19px">Pro</h3><span class="pill blu" style="background:var(--blue);color:#fff">Typical</span>
+      </div>
+      <p class="xs">For a bank or a group of brands</p>
+      <div class="mt-s" style="border-top:1px solid var(--line);padding-top:12px">
+        <p class="sm">25 websites &amp; brand names</p>
+        <p class="sm">20 social accounts</p>
+        <p class="sm">50 takedowns a month</p>
+        <p class="sm">Checked every 6 hours</p>
+      </div>
+    </div>
+    <div class="card">
+      <h3 style="font-size:19px">Enterprise</h3>
+      <p class="xs">For a large group</p>
+      <div class="mt-s" style="border-top:1px solid var(--line);padding-top:12px">
+        <p class="sm">100+ websites &amp; brand names</p>
+        <p class="sm">100+ social accounts</p>
+        <p class="sm">Unlimited takedowns</p>
+        <p class="sm">Checked hourly</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="warn mt-l">
+    <strong>Honest about the roadmap:</strong> dark-web monitoring, app-store monitoring and installing the platform inside your own data centre are
+    on the plan for the next phase — they are <strong>not</strong> part of what we deliver by February. Any limit here can also be raised
+    for you individually without changing your level.
+  </div>
+</section>
+
+<!-- ================= 18 · WHAT WE NEED ================= -->
+<section class="slide" data-n="18">
+  <p class="eyebrow">To start</p>
+  <h2>Five things we need from you</h2>
+
+  <div class="grid g2 mt-l" style="gap:14px">
+    <div class="card" style="display:flex;gap:14px;align-items:flex-start">
+      <span class="num">1</span>
+      <div><h3>Your list</h3><p class="sm">Every website, brand name and social account you want watched — plus the ones that are legitimately yours, so we don't cry wolf.</p></div>
+    </div>
+    <div class="card" style="display:flex;gap:14px;align-items:flex-start">
+      <span class="num">2</span>
+      <div><h3>A letter authorising us to act</h3><p class="sm">Registrars and Meta will not accept a takedown request from someone who cannot show they speak for the brand.</p></div>
+    </div>
+    <div class="card" style="display:flex;gap:14px;align-items:flex-start">
+      <span class="num">3</span>
+      <div><h3>Enrolment in Meta's brand programme</h3><p class="sm">Only the brand owner can enrol. It is free, and it is the single biggest improvement to what we can see on Facebook and Instagram.</p></div>
+    </div>
+    <div class="card" style="display:flex;gap:14px;align-items:flex-start">
+      <span class="num">4</span>
+      <div><h3>One name and number for emergencies</h3><p class="sm">Someone reachable at 2 a.m. when a fake page is taking your customers' passwords.</p></div>
+    </div>
+    <div class="card" style="display:flex;gap:14px;align-items:flex-start;grid-column:span 2">
+      <span class="num">5</span>
+      <div><h3>Who receives what</h3><p class="sm">Which of your people get the monthly report, which get the urgent alerts, and in which language.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 19 · CLOSE ================= -->
+<section class="slide" data-n="19">
+  <p class="eyebrow">In one sentence</p>
+  <h1 style="max-width:22ch">You will know in hours, not in headlines.</h1>
+  <p class="lede">And every removal done in your name will have a person's signature behind it,<br>a sealed photograph under it, and a permanent record of both.</p>
+
+  <div class="grid g4 mt-l">
+    <div class="card tint center"><svg class="ic lg" style="margin:0 auto 10px"><use href="#i-eye"/></svg><p class="sm" style="margin:0">Watched<br>around the clock</p></div>
+    <div class="card tint center"><svg class="ic lg" style="margin:0 auto 10px"><use href="#i-seal"/></svg><p class="sm" style="margin:0">Evidence<br>sealed at capture</p></div>
+    <div class="card tint center"><svg class="ic lg" style="margin:0 auto 10px"><use href="#i-users"/></svg><p class="sm" style="margin:0">Two humans<br>on every takedown</p></div>
+    <div class="card tint center"><svg class="ic lg" style="margin:0 auto 10px"><use href="#i-pin"/></svg><p class="sm" style="margin:0">Your data<br>stays in Saudi</p></div>
+  </div>
+
+  <p class="xs mt-l">Screens in this document are illustrations of the finished product, with sample data.</p>
+</section>
+
+</div>
+
+<script>
+  // simple keyboard navigation for presenting
+  (function(){
+    var slides = Array.prototype.slice.call(document.querySelectorAll('.slide'));
+    var i = 0;
+    function go(n){
+      i = Math.max(0, Math.min(slides.length - 1, n));
+      slides[i].scrollIntoView({behavior:'smooth', block:'start'});
+    }
+    document.addEventListener('keydown', function(e){
+      if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') { e.preventDefault(); go(i+1); }
+      if (e.key === 'ArrowLeft'  || e.key === 'PageUp')  { e.preventDefault(); go(i-1); }
+      if (e.key === 'Home') { e.preventDefault(); go(0); }
+      if (e.key === 'End')  { e.preventDefault(); go(slides.length-1); }
+    });
+    // keep the counter honest when scrolling by hand
+    if ('IntersectionObserver' in window) {
+      var io = new IntersectionObserver(function(entries){
+        entries.forEach(function(en){
+          if (en.isIntersecting) { var n = slides.indexOf(en.target); if (n > -1) i = n; }
+        });
+      }, {threshold:0.55});
+      slides.forEach(function(s){ io.observe(s); });
+    }
+  })();
+</script>
+</body>
+</html>

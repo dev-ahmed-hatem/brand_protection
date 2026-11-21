@@ -1,0 +1,558 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { isLocale, makeT, type Locale } from "@/i18n";
+import { getCase, listCases, listTenants } from "@/lib/data";
+import { ALL_CASES } from "@/lib/mock/cases";
+import { CURRENT_USER } from "@/lib/mock/tenants";
+import { age, fmtDate, fmtDateTime, fmtNum, fmtPct } from "@/lib/format";
+import {
+  Button,
+  Card,
+  CardBody,
+  CardHead,
+  DataRow,
+  Hash,
+  Identifier,
+  MilestoneTag,
+  Note,
+  SeverityBanner,
+  SeverityChip,
+  StateChip,
+  TD,
+  TH,
+  TableWrap,
+  TenantMark,
+  cn,
+} from "@/components/ui/primitives";
+import { Tabs } from "@/components/chrome/interactive";
+import {
+  AgentPanel,
+  EvidencePanel,
+  HistoryPanel,
+  ScorePanel,
+} from "@/components/domain/evidence";
+import type { Case } from "@/lib/types";
+
+export async function generateStaticParams() {
+  return ALL_CASES.map((c) => ({ id: c.id }));
+}
+
+export default async function CaseDetailPage({
+  params,
+}: {
+  params: Promise<{ locale: string; id: string }>;
+}) {
+  const { locale, id } = await params;
+  if (!isLocale(locale)) notFound();
+  const kase = getCase(id);
+  if (!kase) notFound();
+
+  const t = makeT(locale);
+  const tenant = listTenants().find((x) => x.id === kase.tenantId)!;
+
+  /* Panels are rendered here, on the server, and handed to the client tab
+     strip as nodes. Every panel therefore ships in the static HTML, so
+     switching tabs during the demo is instant and needs no request. */
+  const panels = [
+    {
+      id: "overview",
+      label: t("caseDetail.overview"),
+      content: <Overview kase={kase} t={t} locale={locale} />,
+    },
+    {
+      id: "evidence",
+      label: t("caseDetail.evidence"),
+      count: kase.evidence.length,
+      content: <EvidencePanel kase={kase} t={t} locale={locale} />,
+    },
+    {
+      id: "scoring",
+      label: t("caseDetail.scoring"),
+      count: kase.factors.length,
+      content: <ScorePanel kase={kase} t={t} locale={locale} />,
+    },
+    {
+      id: "agents",
+      label: t("caseDetail.agents"),
+      count: kase.agentRuns.length || undefined,
+      content: <AgentPanel kase={kase} t={t} locale={locale} />,
+    },
+    ...(kase.takedown
+      ? [
+          {
+            id: "takedown",
+            label: t("caseDetail.takedown"),
+            content: <TakedownPanel kase={kase} t={t} locale={locale} />,
+          },
+        ]
+      : []),
+    {
+      id: "history",
+      label: t("caseDetail.history"),
+      count: kase.events.length,
+      content: <HistoryPanel kase={kase} t={t} locale={locale} />,
+    },
+  ];
+
+  return (
+    <div className="flex flex-col gap-5">
+      {/* Breadcrumb */}
+      <nav className="flex items-center gap-1.5 text-[12.5px] text-ink-3">
+        <Link href={`/${locale}/console/cases`} className="hover:text-ink hover:underline">
+          {t("cases.title")}
+        </Link>
+        <svg viewBox="0 0 16 16" aria-hidden className="size-2.5 rtl:-scale-x-100">
+          <path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+        <span className="ident text-ink-2">{kase.ref}</span>
+      </nav>
+
+      {/* Case header. Identity, severity and state are the three things an
+          analyst needs before anything else, so they sit above the tabs and
+          stay visible regardless of which panel is open. */}
+      <Card>
+        <CardBody className="flex flex-col gap-4 px-5 py-4">
+          <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+            <div className="flex min-w-0 flex-col gap-2">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <SeverityBanner severity={kase.severity} label={t(`severity.${kase.severity}`)} />
+                <StateChip state={kase.state} label={t(`state.${kase.state}`)} />
+                <MilestoneTag milestone={kase.milestone} />
+              </div>
+              <h1 className="display min-w-0 text-[22px] leading-tight">
+                <Identifier value={kase.identifier} punycode={kase.punycode} confusable={kase.confusable} />
+              </h1>
+              <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12.5px] text-ink-3">
+                <span>{t(`abuse.${kase.abuseType}`)}</span>
+                <span aria-hidden>·</span>
+                <span>{t(`hosting.${kase.hostingState}`)}</span>
+                <span aria-hidden>·</span>
+                <span>
+                  {t("findings.source")}: {t(`findings.sources.${kase.source}`)}
+                </span>
+              </p>
+            </div>
+
+            <div className="flex shrink-0 flex-col items-end gap-2.5">
+              <Link
+                href={`/${locale}/console/admin/${tenant.id}`}
+                className="flex items-center gap-2 hover:underline"
+              >
+                <TenantMark mark={tenant.mark} accent={tenant.accent} size="md" />
+                <span className="flex flex-col items-end leading-tight">
+                  <span className="text-[13px] font-medium text-ink">
+                    {locale === "ar" ? tenant.nameAr : tenant.name}
+                  </span>
+                  <span className="text-[11px] text-ink-3">{t(`admin.${tenant.tier}`)}</span>
+                </span>
+              </Link>
+              <div className="flex gap-1.5">
+                <Button size="sm">{t("cases.assignToMe")}</Button>
+                <Button size="sm">{t("caseDetail.overrideSeverity")}</Button>
+              </div>
+            </div>
+          </div>
+
+          {/* Key facts strip. */}
+          <dl className="grid grid-cols-2 gap-x-6 gap-y-3 border-t border-line pt-3.5 sm:grid-cols-4 lg:grid-cols-6">
+            {[
+              [t("cases.detected"), fmtDate(kase.firstDetected, locale)],
+              [t("cases.lastSeen"), `${age(kase.lastSeen)} ${locale === "ar" ? "" : "ago"}`],
+              [t("cases.detections"), fmtNum(kase.detections, locale)],
+              [t("caseDetail.scoreTotal"), `${fmtNum(kase.score, locale)} / ${fmtNum(kase.scoreMax, locale)}`],
+              [t("cases.assignee"), kase.assignee ?? t("cases.unassigned")],
+              [t("caseDetail.campaign"), kase.campaignId ?? t("common.none")],
+            ].map(([label, value]) => (
+              <div key={label} className="flex min-w-0 flex-col gap-0.5">
+                <dt className="label">{label}</dt>
+                <dd className="num truncate text-[13px] text-ink">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </CardBody>
+      </Card>
+
+      {/* Four-eyes notice: shown wherever an approval is pending and the
+          signed-in user is not eligible to grant it. */}
+      {kase.state === "pending_approval" && kase.takedown ? (
+        <ApprovalBar kase={kase} t={t} locale={locale} />
+      ) : null}
+
+      <Tabs panels={panels} />
+    </div>
+  );
+}
+
+/** The approval decision. The drafting analyst cannot approve their own
+ *  draft (FR-RBAC-01); when that is the case the button is disabled and the
+ *  reason is stated in words rather than merely hidden. */
+function ApprovalBar({
+  kase,
+  t,
+  locale,
+}: {
+  kase: Case;
+  t: ReturnType<typeof makeT>;
+  locale: Locale;
+}) {
+  const td = kase.takedown!;
+  const isOwnDraft = td.draftedBy === CURRENT_USER.name;
+
+  return (
+    <Card className="border-accent-line bg-accent-soft/45">
+      <CardBody className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-5 py-3.5">
+        <div className="flex min-w-0 flex-col gap-1">
+          <p className="label">{t("review.groups.approvals")}</p>
+          <p className="text-[13px] text-ink">
+            {t("caseDetail.provider")}: <span className="font-medium">{td.provider}</span>
+            <span className="mx-1.5 text-ink-3" aria-hidden>
+              ·
+            </span>
+            <span className="ident text-[12px] text-ink-2">{td.playbook}</span>
+          </p>
+          <p className="text-[12px] text-ink-3">
+            {t("caseDetail.actor")}: {td.draftedBy} · {fmtDateTime(td.draftedAt, locale)}
+          </p>
+        </div>
+
+        <div className="flex shrink-0 flex-col items-end gap-1.5">
+          <div className="flex gap-1.5">
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={isOwnDraft}
+              title={isOwnDraft ? t("review.cannotApproveOwn") : undefined}
+            >
+              {t("review.approve")}
+            </Button>
+            <Button size="sm">{t("review.modify")}</Button>
+            <Button variant="danger" size="sm">
+              {t("review.reject")}
+            </Button>
+          </div>
+          {isOwnDraft ? (
+            <p className="text-[11.5px] font-medium text-crit-ink">{t("review.cannotApproveOwn")}</p>
+          ) : (
+            <p className="text-[11.5px] text-ink-3">{t("review.groups.approvalsHint")}</p>
+          )}
+        </div>
+      </CardBody>
+    </Card>
+  );
+}
+
+function Overview({
+  kase,
+  t,
+  locale,
+}: {
+  kase: Case;
+  t: ReturnType<typeof makeT>;
+  locale: Locale;
+}) {
+  const related = (kase.relatedCaseIds ?? [])
+    .map((r) => ({ link: r, kase: getCase(r.id) }))
+    .filter((r) => r.kase);
+
+  const siblings = kase.campaignId
+    ? listCases().filter((c) => c.campaignId === kase.campaignId && c.id !== kase.id)
+    : [];
+
+  return (
+    <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1fr_minmax(0,340px)]">
+      <div className="flex flex-col gap-5">
+        <Card>
+          <CardHead title={t("caseDetail.summary")} dense />
+          <CardBody className="px-5 py-1">
+            <dl className="flex flex-col">
+              <DataRow label={t("caseDetail.finalUrl")} mono>
+                {/* Never a live link to the abusive host. */}
+                {kase.whois.finalUrl}
+              </DataRow>
+              <DataRow label={t("caseDetail.registrar")}>{kase.whois.registrar}</DataRow>
+              <DataRow label={t("caseDetail.registrant")}>
+                {kase.whois.registrant ?? (
+                  <span className="text-ink-3">{t("caseDetail.withheld")}</span>
+                )}
+              </DataRow>
+              <DataRow label={t("caseDetail.registered")}>
+                {fmtDate(kase.whois.registeredAt, locale)}
+              </DataRow>
+              <DataRow label={t("caseDetail.ipAddress")} mono>{kase.whois.ip}</DataRow>
+              <DataRow label={t("caseDetail.asn")}>{kase.whois.asn}</DataRow>
+              <DataRow label={t("caseDetail.country")}>{kase.whois.country}</DataRow>
+              <DataRow label={t("caseDetail.nameservers")} mono>
+                {kase.whois.nameservers.length ? (
+                  <span className="flex flex-col gap-0.5">
+                    {kase.whois.nameservers.map((ns) => (
+                      <span key={ns}>{ns}</span>
+                    ))}
+                  </span>
+                ) : (
+                  "—"
+                )}
+              </DataRow>
+              <DataRow label={t("caseDetail.mxPresent")}>
+                <span className="flex flex-wrap items-center gap-2">
+                  <span className={kase.whois.mx ? "font-medium text-high-ink" : ""}>
+                    {kase.whois.mx ? t("common.yes") : t("common.no")}
+                  </span>
+                  {kase.whois.mx ? (
+                    <span className="text-[11.5px] text-ink-3">{t("caseDetail.mxHint")}</span>
+                  ) : null}
+                </span>
+              </DataRow>
+              {kase.whois.certIssuer ? (
+                <>
+                  <DataRow label={t("caseDetail.certIssuer")}>{kase.whois.certIssuer}</DataRow>
+                  <DataRow label={t("caseDetail.certSeen")}>
+                    {fmtDateTime(kase.whois.certFirstSeen!, locale)}
+                  </DataRow>
+                </>
+              ) : null}
+            </dl>
+          </CardBody>
+        </Card>
+
+        {kase.whois.redirectChain.length ? (
+          <Card>
+            <CardHead title={t("caseDetail.redirectChain")} dense />
+            <CardBody className="px-5 py-4">
+              <ol className="flex flex-col gap-1.5" dir="ltr">
+                {kase.whois.redirectChain.map((url, i) => (
+                  <li key={i} className="flex items-start gap-2">
+                    <span className="num mt-px shrink-0 text-[11px] text-ink-3">{i + 1}</span>
+                    <span className="ident min-w-0 text-[12px] text-ink-2">{url}</span>
+                  </li>
+                ))}
+              </ol>
+            </CardBody>
+          </Card>
+        ) : null}
+
+        {kase.comments.length ? (
+          <Card>
+            <CardHead title={t("caseDetail.comments")} dense />
+            <CardBody className="flex flex-col gap-3.5 px-5 py-4">
+              {kase.comments.map((c) => (
+                <div key={c.id} className="flex flex-col gap-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[12.5px] font-medium text-ink">{c.author}</span>
+                    <span className="text-[11.5px] text-ink-3">{t(`roles.${c.role}`)}</span>
+                    <span
+                      className={cn(
+                        "rounded-[2px] border px-1 py-px text-[9.5px] font-bold uppercase tracking-wider",
+                        c.visibility === "client_visible"
+                          ? "border-accent-line bg-accent-soft text-accent-ink"
+                          : "border-line bg-surface-2 text-ink-3",
+                      )}
+                    >
+                      {c.visibility === "client_visible"
+                        ? t("caseDetail.clientVisible")
+                        : t("caseDetail.internalNote")}
+                    </span>
+                    <span className="num ms-auto text-[11.5px] text-ink-3">
+                      {fmtDateTime(c.at, locale)}
+                    </span>
+                  </div>
+                  <p className="border-s-2 border-s-line ps-3 text-[13px] leading-relaxed text-ink-2">
+                    {locale === "ar" ? c.bodyAr : c.body}
+                  </p>
+                </div>
+              ))}
+            </CardBody>
+          </Card>
+        ) : null}
+      </div>
+
+      <div className="flex flex-col gap-5">
+        {related.length ? (
+          <Card>
+            <CardHead title={t("caseDetail.relatedCases")} dense />
+            <CardBody className="flex flex-col gap-3 px-4 py-4">
+              {related.map(({ link, kase: rc }) => (
+                <Link
+                  key={link.id}
+                  href={`/${locale}/console/cases/${link.id}`}
+                  className="group flex flex-col gap-1.5 rounded-[var(--radius-ctl)] border border-line bg-surface-2 px-3 py-2.5 hover:border-rule"
+                >
+                  <span className="flex items-center justify-between gap-2">
+                    <SeverityChip severity={rc!.severity} label={t(`severity.${rc!.severity}`)} size="sm" />
+                    <span className="num text-[11px] text-ink-3">
+                      {fmtPct(link.confidence, locale)}
+                    </span>
+                  </span>
+                  <span className="ident text-[12px] font-medium text-ink group-hover:underline">
+                    {rc!.identifier}
+                  </span>
+                  <span className="text-[11.5px] leading-snug text-ink-3">
+                    <span className="label">{t("caseDetail.sharedAttribute")}</span>{" "}
+                    {locale === "ar" ? link.attributeAr : link.attribute}
+                  </span>
+                </Link>
+              ))}
+            </CardBody>
+          </Card>
+        ) : null}
+
+        {siblings.length ? (
+          <Card>
+            <CardHead
+              title={t("caseDetail.campaign")}
+              caption={kase.campaignId}
+              dense
+            />
+            <CardBody pad={false} className="px-2 py-2">
+              <TableWrap>
+                <thead>
+                  <tr>
+                    <TH>{t("cases.identifier")}</TH>
+                    <TH width="88px">{t("state.label")}</TH>
+                  </tr>
+                </thead>
+                <tbody>
+                  {siblings.map((s) => (
+                    <tr key={s.id}>
+                      <TD>
+                        <Link
+                          href={`/${locale}/console/cases/${s.id}`}
+                          className="ident text-[12px] text-ink hover:underline"
+                        >
+                          {s.identifier}
+                        </Link>
+                      </TD>
+                      <TD>
+                        <StateChip state={s.state} label={t(`state.${s.state}`)} />
+                      </TD>
+                    </tr>
+                  ))}
+                </tbody>
+              </TableWrap>
+            </CardBody>
+          </Card>
+        ) : null}
+
+        {kase.remediationConfirmedBy ? (
+          <Card className="border-ok/30 bg-ok-soft/40">
+            <CardBody className="px-4 py-3.5">
+              <p className="label">{t("portal.confirmed")}</p>
+              <p className="mt-1 text-[13px] text-ink">{kase.remediationConfirmedBy}</p>
+              <p className="num mt-0.5 text-[11.5px] text-ink-3">
+                {fmtDateTime(kase.remediationConfirmedAt!, locale)}
+              </p>
+            </CardBody>
+          </Card>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function TakedownPanel({
+  kase,
+  t,
+  locale,
+}: {
+  kase: Case;
+  t: ReturnType<typeof makeT>;
+  locale: Locale;
+}) {
+  const td = kase.takedown!;
+  return (
+    <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1fr_minmax(0,320px)]">
+      <Card>
+        <CardHead
+          title={locale === "ar" ? td.subjectAr : td.subject}
+          caption={`${t("caseDetail.provider")}: ${td.provider}`}
+          dense
+        />
+        <CardBody className="flex flex-col gap-4 px-5 py-4">
+          <Note tone="accent">{t("caseDetail.redacted")}</Note>
+          {/* Provider-appropriate prose, not a bulk template (FR-TKD-05). */}
+          <div className="whitespace-pre-wrap rounded-[var(--radius-ctl)] border border-line bg-surface-2 p-4 text-[13px] leading-relaxed text-ink-2">
+            {locale === "ar" ? td.bodyAr : td.body}
+          </div>
+          {td.manifest.length ? (
+            <div>
+              <p className="label mb-2">{t("caseDetail.evidenceManifest")}</p>
+              <ul className="flex flex-col gap-1.5">
+                {td.manifest.map((m) => (
+                  <li
+                    key={m.evidenceId}
+                    className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-line py-1.5 last:border-0"
+                  >
+                    <span className="text-[12.5px] text-ink">
+                      {locale === "ar" ? m.labelAr : m.label}
+                    </span>
+                    <Hash sha={m.sha256} verified />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+        </CardBody>
+      </Card>
+
+      <div className="flex flex-col gap-5">
+        <Card>
+          <CardHead title={t("caseDetail.takedown")} dense />
+          <CardBody className="px-4 py-1">
+            <dl className="flex flex-col">
+              <DataRow label={t("state.label")}>
+                <span className="font-medium">{t(`state.${stateForTakedown(td.state)}`)}</span>
+              </DataRow>
+              <DataRow label={t("caseDetail.playbook")} mono>{td.playbook}</DataRow>
+              <DataRow label={t("caseDetail.channel")}>
+                {td.channel === "email"
+                  ? "Email (abuse address)"
+                  : td.channel === "api"
+                    ? "Provider API"
+                    : "Web form — manual lodgement"}
+              </DataRow>
+              <DataRow label={t("caseDetail.actor")}>{td.draftedBy}</DataRow>
+              {td.approvedBy ? (
+                <DataRow label={t("review.approve")}>{td.approvedBy}</DataRow>
+              ) : null}
+              {td.submittedAt ? (
+                <DataRow label={t("takedowns.submitted")}>
+                  {fmtDateTime(td.submittedAt, locale)}
+                </DataRow>
+              ) : null}
+              <DataRow label={t("takedowns.escalateAfter")}>
+                {fmtNum(td.escalateAfterDays, locale)} {t("takedowns.daysOpen")}
+              </DataRow>
+              <DataRow label={t("takedowns.sandbox")}>
+                {td.sandbox ? t("common.yes") : t("common.no")}
+              </DataRow>
+            </dl>
+          </CardBody>
+        </Card>
+
+        <Note tone="warn">{t("takedowns.reVerifyNote")}</Note>
+      </div>
+    </div>
+  );
+}
+
+/** Takedown states and case states overlap but are not identical; map the
+ *  takedown's own state onto a case-state label for display. */
+function stateForTakedown(s: NonNullable<Case["takedown"]>["state"]): Case["state"] {
+  switch (s) {
+    case "drafted":
+      return "takedown_drafted";
+    case "pending_approval":
+      return "pending_approval";
+    case "approved":
+    case "submitted":
+      return "submitted";
+    case "acknowledged":
+    case "under_review":
+      return "under_review";
+    case "removed":
+      return "resolved_removed";
+    case "rejected":
+      return "resolved_rejected";
+    default:
+      return "submitted";
+  }
+}
