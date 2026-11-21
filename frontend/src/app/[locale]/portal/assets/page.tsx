@@ -1,22 +1,31 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { isLocale, makeT } from "@/i18n";
 import { listDiscoveredAssets, portalTenantId } from "@/lib/data";
 import { ageDays, fmtDate, fmtNum } from "@/lib/format";
 import {
+  makeHref,
+  paginate,
+  readTableState,
+  sortRows,
+  toggleInList,
+  type RawParams,
+} from "@/lib/tableState";
+import { DataTable, tableLabels, type Column } from "@/components/ui/DataTable";
+import {
   Button,
   Card,
   CardBody,
   CardHead,
+  FilterChip,
   Note,
   Num,
   SectionHead,
   Select,
   StatTile,
-  TD,
-  TH,
-  TableWrap,
   cn,
 } from "@/components/ui/primitives";
+import type { DiscoveredAsset } from "@/lib/types";
 
 /* EASM asset inventory, shown to the tenant.
  *
@@ -26,31 +35,156 @@ import {
  * source of false positives. Saying so on the screen is what makes the
  * classification work feel worth doing. */
 
-const CLASS_TONE = {
-  owned_confirmed: "border-ok/35 bg-ok-soft text-ok",
-  owned_unconfirmed: "border-med/40 bg-med-soft text-med-ink",
-  third_party: "border-accent-line bg-accent-soft text-accent-ink",
-  not_ours: "border-line bg-surface-2 text-ink-3",
-} as const;
+export const instant = false;
+
+const CLASSES = ["owned_confirmed", "owned_unconfirmed", "third_party", "not_ours"] as const;
+
+const CLASS_TONE: Record<string, string> = {
+  owned_confirmed: "border-ok/25 bg-ok-subtle text-ok-ink",
+  owned_unconfirmed: "border-med-ring/30 bg-med-subtle text-med-ink",
+  third_party: "border-accent-border bg-accent-subtle text-accent-text",
+  not_ours: "border-border bg-sunken text-ink-3",
+};
 
 export default async function PortalAssetsPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ locale: string }>;
+  searchParams: Promise<RawParams>;
 }) {
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
+  const sp = await searchParams;
   const t = makeT(locale);
+  const base = `/${locale}/portal/assets`;
 
-  const assets = listDiscoveredAssets(portalTenantId);
-  const unconfirmed = assets.filter((a) => a.classification === "owned_unconfirmed");
-  const confirmed = assets.filter((a) => a.classification === "owned_confirmed");
-  const expiring = assets.filter(
+  const state = readTableState(sp, { defaultSort: "host", defaultDir: "asc", listKeys: ["cls"] });
+  const href = (patch: Record<string, string | number | null | undefined>) =>
+    makeHref(base, sp, patch);
+
+  const all = listDiscoveredAssets(portalTenantId);
+  const unconfirmed = all.filter((a) => a.classification === "owned_unconfirmed");
+  const confirmed = all.filter((a) => a.classification === "owned_confirmed");
+  const expiring = all.filter(
     (a) => a.certExpiry && ageDays(a.certExpiry) > -45 && ageDays(a.certExpiry) < 0,
   );
 
+  const filtered = all.filter(
+    (a) => !state.lists.cls.length || state.lists.cls.includes(a.classification),
+  );
+
+  const sorted = sortRows(filtered, state, {
+    host: (a) => a.host,
+    ip: (a) => a.ip,
+    source: (a) => a.source,
+    expiry: (a) => (a.certExpiry ? new Date(a.certExpiry).getTime() : 0),
+    cls: (a) => a.classification,
+  });
+
+  const { rows, page, total } = paginate(sorted, state);
+
+  const columns: Array<Column<DiscoveredAsset>> = [
+    {
+      key: "host",
+      label: t("cases.identifier"),
+      sortable: true,
+      cell: (a) => (
+        <>
+          <span className="ident block text-[12.5px] font-medium text-ink">{a.host}</span>
+          <span className="block text-[11px] text-ink-3">
+            {t("cases.detected")}: <Num>{fmtDate(a.firstSeen, locale)}</Num>
+          </span>
+        </>
+      ),
+    },
+    {
+      key: "ip",
+      label: t("caseDetail.ipAddress"),
+      sortable: true,
+      width: "132px",
+      hideBelow: "md",
+      cell: (a) => <span className="ident text-[11.5px] text-ink-2">{a.ip}</span>,
+    },
+    {
+      key: "source",
+      label: t("findings.source"),
+      sortable: true,
+      width: "142px",
+      hideBelow: "lg",
+      cell: (a) => (
+        <span className="text-[12px] text-ink-3">
+          {a.source === "ct"
+            ? t("findings.sources.ct")
+            : locale === "ar"
+              ? "DNS السلبي"
+              : "Passive DNS"}
+        </span>
+      ),
+    },
+    {
+      key: "expiry",
+      label: t("portal.certExpiry"),
+      sortable: true,
+      width: "158px",
+      cell: (a) => {
+        const days = a.certExpiry ? -ageDays(a.certExpiry) : null;
+        const soon = days != null && days < 45;
+        if (!a.certExpiry) return <span className="text-[12px] text-muted">—</span>;
+        return (
+          <span className="flex flex-col gap-0.5">
+            <Num className={cn("text-[11.5px]", soon ? "font-medium text-crit-ink" : "text-ink-2")}>
+              {fmtDate(a.certExpiry, locale)}
+            </Num>
+            {soon ? (
+              <span className="text-[10.5px] font-medium text-crit-ink">
+                {t("portal.expiringSoon")} <Num>({fmtNum(days!, locale)}d)</Num>
+              </span>
+            ) : (
+              <span className="truncate text-[10.5px] text-ink-3">{a.certIssuer}</span>
+            )}
+          </span>
+        );
+      },
+    },
+    {
+      key: "cls",
+      label: t("portal.classify"),
+      sortable: true,
+      width: "196px",
+      cell: (a) =>
+        a.classification === "owned_unconfirmed" ? (
+          <Select
+            value={a.classification}
+            options={CLASSES.map((c) => ({ value: c, label: t(`portal.classifications.${c}`) }))}
+          />
+        ) : (
+          <span
+            className={cn(
+              "inline-flex items-center rounded-[var(--radius-pill)] border px-2 py-0.5 text-[11.5px] font-medium",
+              CLASS_TONE[a.classification],
+            )}
+          >
+            {t(`portal.classifications.${a.classification}`)}
+          </span>
+        ),
+    },
+    {
+      key: "action",
+      label: "",
+      align: "end",
+      width: "132px",
+      cell: (a) =>
+        a.classification === "owned_unconfirmed" ? (
+          <Button variant="primary" size="sm">
+            {t("portal.confirmOwnership")}
+          </Button>
+        ) : null,
+    },
+  ];
+
   return (
-    <div className="flex flex-col gap-5">
+    <>
       <SectionHead
         title={t("portal.assetInventory")}
         caption={t("portal.assetInventorySubtitle")}
@@ -58,7 +192,7 @@ export default async function PortalAssetsPage({
 
       <Card>
         <CardBody className="grid grid-cols-2 gap-x-8 gap-y-6 px-5 py-5 sm:grid-cols-4">
-          <StatTile caption={t("common.total")} value={fmtNum(assets.length, locale)} />
+          <StatTile caption={t("common.total")} value={fmtNum(all.length, locale)} />
           <StatTile
             caption={t("portal.classifications.owned_confirmed")}
             value={fmtNum(confirmed.length, locale)}
@@ -82,113 +216,41 @@ export default async function PortalAssetsPage({
       <Card>
         <CardHead
           title={t("portal.assetInventory")}
-          caption={`${assets.length} ${t("common.results")}`}
           dense
+          trailing={
+            <div className="flex flex-wrap items-center gap-1.5">
+              {CLASSES.map((c) => (
+                <FilterChip
+                  key={c}
+                  href={href({ cls: toggleInList(state.lists.cls, c), page: null })}
+                  active={state.lists.cls.includes(c)}
+                  count={all.filter((a) => a.classification === c).length}
+                >
+                  {t(`portal.classifications.${c}`)}
+                </FilterChip>
+              ))}
+              {state.lists.cls.length ? (
+                <Link
+                  href={base}
+                  className="t-fast ms-1 text-[12.5px] font-medium text-accent-text hover:underline"
+                >
+                  {t("common.clearAll")}
+                </Link>
+              ) : null}
+            </div>
+          }
         />
-        <CardBody pad={false} className="px-2 py-2">
-          <TableWrap>
-            <thead>
-              <tr>
-                <TH>{t("cases.identifier")}</TH>
-                <TH width="124px">{t("caseDetail.ipAddress")}</TH>
-                <TH width="134px">{t("findings.source")}</TH>
-                <TH width="148px">{t("portal.certExpiry")}</TH>
-                <TH width="188px">{t("portal.classify")}</TH>
-                <TH width="128px" align="end" />
-              </tr>
-            </thead>
-            <tbody>
-              {assets.map((a) => {
-                const daysToExpiry = a.certExpiry ? -ageDays(a.certExpiry) : null;
-                const soon = daysToExpiry != null && daysToExpiry < 45;
-                return (
-                  <tr key={a.id} className="row-hover">
-                    <TD>
-                      <span className="ident block text-[12.5px] font-medium text-ink">
-                        {a.host}
-                      </span>
-                      <span className="block text-[11px] text-ink-3">
-                        {t("cases.detected")}: {fmtDate(a.firstSeen, locale)}
-                      </span>
-                    </TD>
-                    <TD>
-                      <span className="ident text-[11.5px] text-ink-2">{a.ip}</span>
-                    </TD>
-                    <TD>
-                      <span className="text-[12px] text-ink-3">
-                        {a.source === "ct"
-                          ? t("findings.sources.ct")
-                          : locale === "ar"
-                            ? "DNS السلبي"
-                            : "Passive DNS"}
-                      </span>
-                    </TD>
-                    <TD>
-                      {a.certExpiry ? (
-                        <span className="flex flex-col gap-0.5">
-                          <span
-                            className={cn(
-                              "num text-[11.5px]",
-                              soon ? "font-medium text-crit-ink" : "text-ink-2",
-                            )}
-                          >
-                            {fmtDate(a.certExpiry, locale)}
-                          </span>
-                          {soon ? (
-                            <span className="text-[10.5px] font-medium text-crit-ink">
-                              {t("portal.expiringSoon")}{" "}
-                              <Num>({fmtNum(daysToExpiry!, locale)}d)</Num>
-                            </span>
-                          ) : (
-                            <span className="truncate text-[10.5px] text-ink-3">
-                              {a.certIssuer}
-                            </span>
-                          )}
-                        </span>
-                      ) : (
-                        <span className="text-[12px] text-muted">—</span>
-                      )}
-                    </TD>
-                    <TD>
-                      {a.classification === "owned_unconfirmed" ? (
-                        <Select
-                          value={a.classification}
-                          options={(
-                            [
-                              "owned_confirmed",
-                              "owned_unconfirmed",
-                              "third_party",
-                              "not_ours",
-                            ] as const
-                          ).map((c) => ({
-                            value: c,
-                            label: t(`portal.classifications.${c}`),
-                          }))}
-                        />
-                      ) : (
-                        <span
-                          className={cn(
-                            "inline-flex items-center rounded-[var(--radius-ctl)] border px-1.5 py-0.5 text-[11.5px] font-medium",
-                            CLASS_TONE[a.classification],
-                          )}
-                        >
-                          {t(`portal.classifications.${a.classification}`)}
-                        </span>
-                      )}
-                    </TD>
-                    <TD align="end">
-                      {a.classification === "owned_unconfirmed" ? (
-                        <Button variant="primary" size="sm">
-                          {t("portal.confirmOwnership")}
-                        </Button>
-                      ) : null}
-                    </TD>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </TableWrap>
-        </CardBody>
+        <DataTable
+          rows={rows}
+          columns={columns}
+          state={state}
+          page={page}
+          total={total}
+          href={href}
+          labels={tableLabels(t)}
+          rowKey={(a) => a.id}
+          minWidth="1000px"
+        />
       </Card>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -199,6 +261,6 @@ export default async function PortalAssetsPage({
             : "Discovery is entirely passive — certificate transparency and DNS only. No port scanning and no vulnerability assessment is performed."}
         </Note>
       </div>
-    </div>
+    </>
   );
 }

@@ -48,13 +48,13 @@ export function CapturedPageMock({
 }) {
   return (
     <figure className="flex flex-col gap-2">
-      <div className="relative overflow-hidden rounded-[var(--radius-ctl)] border border-rule bg-surface-2">
+      <div className="relative overflow-hidden rounded-[var(--radius-sm)] border border-border-strong bg-sunken">
         {/* Browser chrome strip — establishes that this is a page capture. */}
-        <div className="flex items-center gap-1.5 border-b border-line bg-surface-3 px-2.5 py-1.5" dir="ltr">
+        <div className="flex items-center gap-1.5 border-b border-border bg-inset px-2.5 py-1.5" dir="ltr">
           <span className="flex gap-1" aria-hidden>
-            <span className="inline-block size-1.5 rounded-full bg-rule" />
-            <span className="inline-block size-1.5 rounded-full bg-rule" />
-            <span className="inline-block size-1.5 rounded-full bg-rule" />
+            <span className="inline-block size-1.5 rounded-full bg-border-strong" />
+            <span className="inline-block size-1.5 rounded-full bg-border-strong" />
+            <span className="inline-block size-1.5 rounded-full bg-border-strong" />
           </span>
           <span className="ident ms-1 truncate rounded-[2px] bg-surface px-1.5 py-px text-[9.5px] text-ink-3">
             {label}
@@ -67,57 +67,57 @@ export function CapturedPageMock({
           {kind === "login" ? (
             <>
               {/* Brand bar + copied logo block */}
-              <rect x="0" y="0" width="320" height="26" fill="#f3f1ea" />
+              <rect x="0" y="0" width="320" height="26" fill="#f1f3f7" />
               <rect x="12" y="8" width="11" height="11" rx="2" fill="#1c5fa8" />
-              <rect x="28" y="10" width="46" height="7" rx="2" fill="#bdb7a9" />
+              <rect x="28" y="10" width="46" height="7" rx="2" fill="#cfd5e0" />
               {/* Form card */}
-              <rect x="86" y="46" width="148" height="128" rx="4" fill="#fcfbf8" stroke="#d6d1c6" />
-              <rect x="100" y="60" width="54" height="6" rx="2" fill="#726e64" />
+              <rect x="86" y="46" width="148" height="128" rx="4" fill="#ffffff" stroke="#e2e6ed" />
+              <rect x="100" y="60" width="54" height="6" rx="2" fill="#5f6a7d" />
               {/* Two credential fields — the mandatory score factor */}
-              <rect x="100" y="76" width="120" height="17" rx="2" fill="#ffffff" stroke="#bdb7a9" />
-              <rect x="106" y="82" width="34" height="5" rx="2" fill="#d6d1c6" />
-              <rect x="100" y="102" width="120" height="17" rx="2" fill="#ffffff" stroke="#bdb7a9" />
-              <rect x="106" y="108" width="52" height="5" rx="2" fill="#d6d1c6" />
+              <rect x="100" y="76" width="120" height="17" rx="2" fill="#ffffff" stroke="#cfd5e0" />
+              <rect x="106" y="82" width="34" height="5" rx="2" fill="#e2e6ed" />
+              <rect x="100" y="102" width="120" height="17" rx="2" fill="#ffffff" stroke="#cfd5e0" />
+              <rect x="106" y="108" width="52" height="5" rx="2" fill="#e2e6ed" />
               {/* Submit */}
               <rect x="100" y="130" width="120" height="18" rx="3" fill="#1c5fa8" />
               <rect x="138" y="136" width="44" height="6" rx="2" fill="#ffffff" opacity="0.85" />
-              <rect x="100" y="158" width="72" height="5" rx="2" fill="#e6e2d9" />
+              <rect x="100" y="158" width="72" height="5" rx="2" fill="#e7eaf0" />
             </>
           ) : kind === "social" ? (
             <>
-              <circle cx="52" cy="52" r="24" fill="#e3ecf7" stroke="#bdb7a9" />
+              <circle cx="52" cy="52" r="24" fill="#eff4ff" stroke="#cfd5e0" />
               <rect x="40" y="42" width="24" height="20" rx="3" fill="#1c5fa8" />
-              <rect x="88" y="38" width="112" height="9" rx="2" fill="#45433e" />
-              <rect x="88" y="54" width="74" height="7" rx="2" fill="#726e64" />
-              <rect x="88" y="68" width="92" height="6" rx="2" fill="#d9a520" />
-              <rect x="24" y="94" width="272" height="1" fill="#d6d1c6" />
-              <rect x="24" y="106" width="128" height="6" rx="2" fill="#bdb7a9" />
-              <rect x="24" y="120" width="200" height="6" rx="2" fill="#d6d1c6" />
-              <rect x="24" y="134" width="172" height="6" rx="2" fill="#d6d1c6" />
-              <rect x="24" y="154" width="86" height="18" rx="3" fill="#f9f0d6" stroke="#d9a520" />
-              <rect x="32" y="161" width="58" height="5" rx="2" fill="#8a6508" />
+              <rect x="88" y="38" width="112" height="9" rx="2" fill="#475569" />
+              <rect x="88" y="54" width="74" height="7" rx="2" fill="#5f6a7d" />
+              <rect x="88" y="68" width="92" height="6" rx="2" fill="#eab106" />
+              <rect x="24" y="94" width="272" height="1" fill="#e2e6ed" />
+              <rect x="24" y="106" width="128" height="6" rx="2" fill="#cfd5e0" />
+              <rect x="24" y="120" width="200" height="6" rx="2" fill="#e2e6ed" />
+              <rect x="24" y="134" width="172" height="6" rx="2" fill="#e2e6ed" />
+              <rect x="24" y="154" width="86" height="18" rx="3" fill="#fdf6e0" stroke="#eab106" />
+              <rect x="32" y="161" width="58" height="5" rx="2" fill="#7a5c04" />
             </>
           ) : kind === "careers" ? (
             <>
-              <rect x="0" y="0" width="320" height="26" fill="#f3f1ea" />
+              <rect x="0" y="0" width="320" height="26" fill="#f1f3f7" />
               <rect x="12" y="8" width="11" height="11" rx="2" fill="#1c5fa8" />
-              <rect x="28" y="10" width="54" height="7" rx="2" fill="#bdb7a9" />
-              <rect x="24" y="44" width="150" height="10" rx="2" fill="#45433e" />
-              <rect x="24" y="62" width="220" height="6" rx="2" fill="#d6d1c6" />
+              <rect x="28" y="10" width="54" height="7" rx="2" fill="#cfd5e0" />
+              <rect x="24" y="44" width="150" height="10" rx="2" fill="#475569" />
+              <rect x="24" y="62" width="220" height="6" rx="2" fill="#e2e6ed" />
               {[0, 1, 2].map((i) => (
                 <g key={i}>
-                  <rect x="24" y={86 + i * 34} width="272" height="26" rx="3" fill="#fcfbf8" stroke="#d6d1c6" />
-                  <rect x="34" y={94 + i * 34} width="92" height="6" rx="2" fill="#45433e" />
-                  <rect x="34" y={104 + i * 34} width="62" height="5" rx="2" fill="#726e64" />
-                  <rect x="246" y={93 + i * 34} width="42" height="14" rx="3" fill="#e3ecf7" />
+                  <rect x="24" y={86 + i * 34} width="272" height="26" rx="3" fill="#ffffff" stroke="#e2e6ed" />
+                  <rect x="34" y={94 + i * 34} width="92" height="6" rx="2" fill="#475569" />
+                  <rect x="34" y={104 + i * 34} width="62" height="5" rx="2" fill="#5f6a7d" />
+                  <rect x="246" y={93 + i * 34} width="42" height="14" rx="3" fill="#eff4ff" />
                 </g>
               ))}
             </>
           ) : (
             <>
-              <rect x="80" y="76" width="160" height="10" rx="2" fill="#bdb7a9" />
-              <rect x="104" y="96" width="112" height="7" rx="2" fill="#d6d1c6" />
-              <rect x="120" y="118" width="80" height="16" rx="3" fill="#f3f1ea" stroke="#d6d1c6" />
+              <rect x="80" y="76" width="160" height="10" rx="2" fill="#cfd5e0" />
+              <rect x="104" y="96" width="112" height="7" rx="2" fill="#e2e6ed" />
+              <rect x="120" y="118" width="80" height="16" rx="3" fill="#f1f3f7" stroke="#e2e6ed" />
             </>
           )}
         </svg>
@@ -251,7 +251,7 @@ export function EvidencePanel({
               >
                 <pre
                   dir="ltr"
-                  className="max-h-[320px] overflow-auto rounded-[var(--radius-ctl)] border border-line bg-surface-2 p-3 font-mono text-[11.5px] leading-relaxed text-ink-2"
+                  className="max-h-[320px] overflow-auto rounded-[var(--radius-sm)] border border-border bg-sunken p-3 font-mono text-[11.5px] leading-relaxed text-ink-2"
                 >
                   {e.payload}
                 </pre>
@@ -292,7 +292,7 @@ export function ScorePanel({ kase, t, locale }: { kase: Case; t: T; locale: Loca
                         {locale === "ar" ? f.labelAr : f.label}
                       </span>
                       {f.mandatory ? (
-                        <span className="rounded-[2px] border border-crit/35 bg-crit-soft px-1 py-px text-[9.5px] font-bold uppercase tracking-wider text-crit-ink">
+                        <span className="rounded-[2px] border border-crit/35 bg-crit-subtle px-1 py-px text-[9.5px] font-bold uppercase tracking-wider text-crit-ink">
                           {t("scoring.mandatory")}
                         </span>
                       ) : null}
@@ -409,12 +409,12 @@ export function AgentPanel({ kase, t, locale }: { kase: Case; t: T; locale: Loca
             trailing={
               <span
                 className={cn(
-                  "inline-flex items-center rounded-[var(--radius-ctl)] border px-1.5 py-0.5 text-[11.5px] font-medium",
+                  "inline-flex items-center rounded-[var(--radius-sm)] border px-1.5 py-0.5 text-[11.5px] font-medium",
                   run.reviewed === "accepted"
-                    ? "border-ok/30 bg-ok-soft text-ok"
+                    ? "border-ok/30 bg-ok-subtle text-ok-ink"
                     : run.reviewed === "rejected"
-                      ? "border-crit/30 bg-crit-soft text-crit-ink"
-                      : "border-accent-line bg-accent-soft text-accent-ink",
+                      ? "border-crit/30 bg-crit-subtle text-crit-ink"
+                      : "border-accent-border bg-accent-subtle text-accent-text",
                 )}
               >
                 {run.reviewed === "accepted"
@@ -427,7 +427,7 @@ export function AgentPanel({ kase, t, locale }: { kase: Case; t: T; locale: Loca
           />
           <CardBody className="flex flex-col gap-4 px-5 py-4">
             {run.proposal ? (
-              <dl className="flex flex-col rounded-[var(--radius-ctl)] border border-line bg-surface-2 px-3 py-1">
+              <dl className="flex flex-col rounded-[var(--radius-sm)] border border-border bg-sunken px-3 py-1">
                 <DataRow label={t("abuse.label")}>{t(`abuse.${run.proposal.abuseType}`)}</DataRow>
                 <DataRow label={t("severity.label")}>{t(`severity.${run.proposal.severity}`)}</DataRow>
               </dl>
@@ -441,8 +441,8 @@ export function AgentPanel({ kase, t, locale }: { kase: Case; t: T; locale: Loca
                       className={cn(
                         "mt-[3px] inline-flex h-[17px] shrink-0 items-center rounded-[2px] border px-1 text-[9.5px] font-bold uppercase tracking-wider",
                         claim.kind === "fact"
-                          ? "border-ok/35 bg-ok-soft text-ok"
-                          : "border-med/40 bg-med-soft text-med-ink",
+                          ? "border-ok/35 bg-ok-subtle text-ok-ink"
+                          : "border-med/40 bg-med-subtle text-med-ink",
                       )}
                     >
                       {claim.kind === "fact" ? t("caseDetail.fact") : t("caseDetail.inference")}
@@ -455,7 +455,7 @@ export function AgentPanel({ kase, t, locale }: { kase: Case; t: T; locale: Loca
                       {claim.cites.map((id) => (
                         <span
                           key={id}
-                          className="ident rounded-[2px] border border-line bg-surface-2 px-1 py-px text-[10.5px] text-ink-2"
+                          className="ident rounded-[2px] border border-border bg-sunken px-1 py-px text-[10.5px] text-ink-2"
                         >
                           {id}
                         </span>
@@ -467,7 +467,7 @@ export function AgentPanel({ kase, t, locale }: { kase: Case; t: T; locale: Loca
             </ul>
 
             {run.nextSteps?.length ? (
-              <div className="border-t border-line pt-3">
+              <div className="border-t border-border pt-3">
                 <p className="label mb-2">{t("caseDetail.summary")}</p>
                 <ol className="flex flex-col gap-1.5">
                   {run.nextSteps.map((s, i) => (
@@ -483,7 +483,7 @@ export function AgentPanel({ kase, t, locale }: { kase: Case; t: T; locale: Loca
             {/* Per-invocation audit record. Shown inline because the cost
                 and provenance of agent output is part of the product. */}
             <Disclosure summary={t("caseDetail.agents")}>
-              <dl className="flex flex-col rounded-[var(--radius-ctl)] border border-line bg-surface-2 px-3 py-1">
+              <dl className="flex flex-col rounded-[var(--radius-sm)] border border-border bg-sunken px-3 py-1">
                 <DataRow label={t("caseDetail.model")} mono>{run.model}</DataRow>
                 <DataRow label={t("caseDetail.promptVersion")} mono>{run.promptTemplate}</DataRow>
                 <DataRow label={t("caseDetail.tokens")}>
@@ -528,7 +528,7 @@ export function HistoryPanel({ kase, t, locale }: { kase: Case; t: T; locale: Lo
                       ? "border-accent"
                       : e.actorKind === "agent"
                         ? "border-med"
-                        : "border-rule",
+                        : "border-border-strong",
                   )}
                 />
                 {i < arr.length - 1 ? (
@@ -548,7 +548,7 @@ export function HistoryPanel({ kase, t, locale }: { kase: Case; t: T; locale: Lo
                     className={cn(
                       "font-medium",
                       e.actorKind === "user"
-                        ? "text-accent-ink"
+                        ? "text-accent-text"
                         : e.actorKind === "agent"
                           ? "text-med-ink"
                           : "text-ink-3",
@@ -559,13 +559,13 @@ export function HistoryPanel({ kase, t, locale }: { kase: Case; t: T; locale: Lo
                   <span aria-hidden>·</span>
                   <span className="num">{fmtDateTime(e.at, locale)}</span>
                   {e.actorKind !== "user" ? (
-                    <span className="rounded-[2px] border border-line px-1 py-px text-[9.5px] font-semibold uppercase tracking-wider">
+                    <span className="rounded-[2px] border border-border px-1 py-px text-[9.5px] font-semibold uppercase tracking-wider">
                       {e.actorKind === "agent" ? t("caseDetail.agentActor") : t("caseDetail.systemActor")}
                     </span>
                   ) : null}
                 </span>
                 {(locale === "ar" ? e.reasonAr : e.reason) ? (
-                  <span className="mt-1 border-s-2 border-s-line ps-2 text-[12px] leading-snug text-ink-2">
+                  <span className="mt-1 border-s-2 border-s-border ps-2 text-[12px] leading-snug text-ink-2">
                     {locale === "ar" ? e.reasonAr : e.reason}
                   </span>
                 ) : null}
@@ -591,13 +591,13 @@ function StateTransition({
     <span className="inline-flex items-center gap-1 text-[11px] text-ink-3">
       {from ? (
         <>
-          <span className="rounded-[2px] bg-surface-2 px-1 py-px">{t(`state.${from}`)}</span>
+          <span className="rounded-[2px] bg-sunken px-1 py-px">{t(`state.${from}`)}</span>
           <svg viewBox="0 0 16 16" aria-hidden className="size-2.5 rtl:-scale-x-100">
             <path d="M3 8h9M9 5l3 3-3 3" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         </>
       ) : null}
-      <span className="rounded-[2px] bg-accent-soft px-1 py-px font-medium text-accent-ink">
+      <span className="rounded-[2px] bg-accent-subtle px-1 py-px font-medium text-accent-text">
         {t(`state.${to}`)}
       </span>
     </span>

@@ -222,7 +222,7 @@ export default async function DashboardPage({
                 {SOURCE_HEALTH.map((s) => (
                   <li
                     key={s.id}
-                    className="flex items-center gap-2.5 border-b border-line py-2 last:border-0"
+                    className="flex items-center gap-2.5 border-b border-border py-2 last:border-0"
                   >
                     <span
                       aria-hidden
@@ -247,7 +247,7 @@ export default async function DashboardPage({
                       className={cn(
                         "shrink-0 text-[11px] font-semibold uppercase tracking-wide",
                         s.status === "available"
-                          ? "text-ok"
+                          ? "text-ok-ink"
                           : s.status === "degraded"
                             ? "text-med-ink"
                             : "text-crit-ink",

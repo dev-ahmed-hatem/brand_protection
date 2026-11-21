@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { ReactNode } from "react";
 import type { CaseState, Milestone, Severity } from "@/lib/types";
 import { sevBg, sevFill, sevRing, sevText, shortHash, stateTone } from "@/lib/format";
@@ -8,20 +9,20 @@ export function cn(...parts: Array<string | false | null | undefined>): string {
 }
 
 /* ── Bidirectional text helpers ─────────────────────────────────────────
- * These two exist because RTL correctness cannot be left to per-screen
- * vigilance. Use them and the Arabic locale is right by construction. */
+ * RTL correctness cannot be left to per-screen vigilance. Use these two and
+ * the Arabic locale is right by construction. */
 
 /**
  * Wraps any run containing digits. ALWAYS use this for a composite numeric
- * expression — `115 / 130`, `38 / 50`, `6/6`, `RPO 6h · RTO 4h`, a date
- * range, an IP, a version.
+ * expression — `115 / 130`, `38 / 50`, `RPO 6h · RTO 4h`, a date range, an
+ * IP, a version.
  *
- * Why it matters: in an Arabic paragraph the bidi algorithm treats `/`,
- * `-`, `·` and `—` as neutral and resolves them to the paragraph's RTL
- * direction, so `115 / 130` renders as `130 / 115`. Isolating the run
- * fixes it. Two numbers written as separate JSX children with a literal
- * separator between them are two runs and WILL reorder — so put the whole
- * expression inside one `<Num>`, not one per number.
+ * In an Arabic paragraph the bidi algorithm treats `/`, `-`, `·` and `—` as
+ * neutral and resolves them to the paragraph's RTL direction, so
+ * `115 / 130` renders as `130 / 115`. Isolating the run fixes it. Two
+ * numbers written as separate JSX children with a literal separator between
+ * them are two runs and WILL reorder — put the whole expression in one
+ * `<Num>`, not one per number.
  */
 export function Num({
   children,
@@ -30,19 +31,16 @@ export function Num({
 }: {
   children: ReactNode;
   className?: string;
-  /** Set when the value sits in a stretched flex/grid cell. Keeps the box
-   *  shrink-to-fit so the parent's direction places it, instead of the
-   *  span's own LTR direction pinning it to the left in Arabic. */
+  /** Set when the value sits in a stretched flex/grid cell, so the box stays
+   *  shrink-to-fit and the parent's direction places it. */
   block?: boolean;
-  }) {
+}) {
   return <span className={cn("num", block && "self-start", className)}>{children}</span>;
 }
 
 /**
- * Direction-aware chevron. Points inline-end (right in English, left in
- * Arabic) and, when `open`, rotates to point down in BOTH directions.
- *
- * Hand-rolling the rotation is deliberate: the obvious Tailwind spelling,
+ * Direction-aware chevron: points inline-end, and when `open` points down in
+ * both directions. Hand-rolled because the obvious Tailwind spelling,
  * `rtl:-scale-x-100 rtl:group-open:rotate-90`, composes to
  * `scaleX(-1) rotate(90deg)` and makes the open arrow point UP in Arabic.
  */
@@ -62,7 +60,6 @@ export function Chevron({
       style={{ width: size, height: size }}
       className={cn(
         "shrink-0 transition-transform duration-150",
-        // Mirror the glyph for RTL, then rotate toward the reader's "down".
         open ? "rotate-90 rtl:rotate-90" : "rtl:-scale-x-100",
         className,
       )}
@@ -71,7 +68,7 @@ export function Chevron({
       <path
         d="M6 3l5 5-5 5"
         stroke="currentColor"
-        strokeWidth="1.8"
+        strokeWidth="1.75"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
@@ -80,28 +77,32 @@ export function Chevron({
 }
 
 /* ── Surfaces ────────────────────────────────────────────────────────────
- * Depth comes from the surface stack (page → card → inset), not shadow.
- * Shadows are reserved for things that genuinely float. */
+ * Depth is elevation: a white card on a cool page, lifted by a two-layer
+ * low-alpha shadow. No bevels, no inset highlights, no texture. */
 
 export function Card({
   children,
   className,
   as: Tag = "section",
   tone = "raised",
+  interactive,
 }: {
   children: ReactNode;
   className?: string;
   as?: "section" | "div" | "article" | "aside";
   /** `raised` lifts off the page; `flush` sits level with it. */
   tone?: "raised" | "flush";
+  /** Adds the hover lift. Only for cards that are themselves a link. */
+  interactive?: boolean;
 }) {
   return (
     <Tag
       className={cn(
-        "rounded-[var(--radius-card)] border print-break",
+        "rounded-[var(--radius-md)] border print-break",
         tone === "raised"
-          ? "border-line bg-surface shadow-[0_1px_0_0_rgba(21,20,15,0.03)]"
-          : "border-hairline bg-surface-2",
+          ? "border-border bg-surface shadow-xs"
+          : "border-border-subtle bg-sunken",
+        interactive && "lift t-base",
         className,
       )}
     >
@@ -110,7 +111,6 @@ export function Card({
   );
 }
 
-/** Card header: serif title, optional caption and trailing slot. */
 export function CardHead({
   title,
   caption,
@@ -125,15 +125,13 @@ export function CardHead({
   return (
     <div
       className={cn(
-        "flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-line",
-        dense ? "px-4 py-2.5" : "px-5 py-3.5",
+        "flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border-subtle",
+        dense ? "px-4 py-3" : "px-5 py-4",
       )}
     >
       <div className="min-w-0">
-        <h2 className="display text-[15px] leading-snug">{title}</h2>
-        {caption ? (
-          <p className="mt-0.5 text-[12.5px] leading-snug text-ink-3">{caption}</p>
-        ) : null}
+        <h2 className="display text-[14.5px] leading-snug">{title}</h2>
+        {caption ? <p className="mt-1 text-[12.5px] leading-snug text-ink-3">{caption}</p> : null}
       </div>
       {trailing ? <div className="shrink-0">{trailing}</div> : null}
     </div>
@@ -152,8 +150,8 @@ export function CardBody({
   return <div className={cn(pad && "px-5 py-4", className)}>{children}</div>;
 }
 
-/** Page-level section heading, used between cards.
- *  The hairline beneath it is what gives a long page its editorial rhythm. */
+/** Page-level heading. No rule beneath it — spacing and weight carry the
+ *  hierarchy now, which is part of what separates this from a document. */
 export function SectionHead({
   title,
   caption,
@@ -164,29 +162,28 @@ export function SectionHead({
   trailing?: ReactNode;
 }) {
   return (
-    <div className="mb-1 flex flex-wrap items-end justify-between gap-x-6 gap-y-2 border-b border-rule pb-3">
+    <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
       <div className="min-w-0">
-        <h2 className="display text-[19px] leading-tight">{title}</h2>
+        <h1 className="display text-[21px] leading-tight">{title}</h1>
         {caption ? (
-          <p className="mt-1.5 max-w-[66ch] text-[13px] leading-relaxed text-ink-3">{caption}</p>
+          <p className="mt-1.5 max-w-[68ch] text-[13px] leading-relaxed text-ink-3">{caption}</p>
         ) : null}
       </div>
-      {trailing ? <div className="shrink-0 pb-0.5">{trailing}</div> : null}
+      {trailing ? <div className="shrink-0">{trailing}</div> : null}
     </div>
   );
 }
 
 /* ── Severity and state ──────────────────────────────────────────────────
- * Severity always carries its text label — colour is never the sole
- * channel (WCAG 1.4.1) — and every swatch carries a ring in a darker shade
- * of its own hue, so the medium step's light amber fill is still a defined
- * mark on any surface. */
+ * Severity always carries its text label — colour is never the sole channel
+ * (WCAG 1.4.1) — and every dot carries a ring in a darker shade of its own
+ * hue, so the bright-yellow medium step is still a defined mark. */
 
-function swatch(severity: Severity, size: string) {
+function dot(severity: Severity, size: string) {
   return (
     <span
       aria-hidden
-      className={cn("marked inline-block shrink-0 rounded-[1px]", sevFill[severity], size)}
+      className={cn("marked inline-block shrink-0 rounded-full", sevFill[severity], size)}
       style={{ ["--ring" as string]: `var(--color-${sevRing[severity]})` }}
     />
   );
@@ -203,12 +200,12 @@ export function SeverityChip({
 }) {
   return (
     <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-      {swatch(severity, size === "sm" ? "size-2" : "size-2.5")}
+      {dot(severity, size === "sm" ? "size-2" : "size-2.5")}
       <span
         className={cn(
-          "font-semibold",
+          "font-medium",
           sevText[severity],
-          size === "sm" ? "text-[11.5px]" : "text-[12.5px]",
+          size === "sm" ? "text-[12px]" : "text-[12.5px]",
         )}
       >
         {label}
@@ -222,12 +219,14 @@ export function SeverityBanner({ severity, label }: { severity: Severity; label:
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-2 rounded-[var(--radius-ctl)] px-2.5 py-1",
+        "inline-flex items-center gap-2 rounded-[var(--radius-pill)] px-2.5 py-1",
         sevBg[severity],
       )}
     >
-      {swatch(severity, "size-2.5")}
-      <span className={cn("label !tracking-[0.1em]", sevText[severity])}>{label}</span>
+      {dot(severity, "size-2")}
+      <span className={cn("text-[12px] font-semibold tracking-wide", sevText[severity])}>
+        {label}
+      </span>
     </span>
   );
 }
@@ -235,16 +234,16 @@ export function SeverityBanner({ severity, label }: { severity: Severity; label:
 export function StateChip({ state, label }: { state: CaseState; label: string }) {
   const tone = stateTone(state);
   const toneClass = {
-    open: "border-line bg-surface-2 text-ink-2",
-    waiting: "border-accent-line bg-accent-soft text-accent-ink",
-    good: "border-ok/30 bg-ok-soft text-ok-ink",
-    bad: "border-crit/30 bg-crit-soft text-crit-ink",
-    muted: "border-hairline bg-surface-2 text-muted",
+    open: "border-border bg-sunken text-ink-2",
+    waiting: "border-accent-border bg-accent-subtle text-accent-text",
+    good: "border-ok/25 bg-ok-subtle text-ok-ink",
+    bad: "border-crit/25 bg-crit-subtle text-crit-ink",
+    muted: "border-border-subtle bg-sunken text-muted",
   }[tone];
   return (
     <span
       className={cn(
-        "inline-flex items-center whitespace-nowrap rounded-[var(--radius-ctl)] border px-1.5 py-0.5 text-[11.5px] font-medium",
+        "inline-flex items-center whitespace-nowrap rounded-[var(--radius-pill)] border px-2 py-0.5 text-[11.5px] font-medium",
         toneClass,
       )}
     >
@@ -258,14 +257,14 @@ export function StateChip({ state, label }: { state: CaseState; label: string })
 export function MilestoneTag({ milestone }: { milestone: Milestone }) {
   const tone =
     milestone === "M1"
-      ? "border-ok/35 text-ok-ink"
+      ? "border-ok/30 bg-ok-subtle text-ok-ink"
       : milestone === "M2"
-        ? "border-accent-line text-accent"
-        : "border-rule text-ink-3";
+        ? "border-accent-border bg-accent-subtle text-accent-text"
+        : "border-border bg-sunken text-ink-3";
   return (
     <span
       className={cn(
-        "num inline-flex items-center rounded-[2px] border px-1 py-px text-[10px] font-semibold tracking-wide",
+        "num inline-flex items-center rounded-[var(--radius-xs)] border px-1 py-px text-[10px] font-semibold",
         tone,
       )}
       title={`Delivered at milestone ${milestone}`}
@@ -275,15 +274,52 @@ export function MilestoneTag({ milestone }: { milestone: Milestone }) {
   );
 }
 
-/* ── Tables ──────────────────────────────────────────────────────────────
- * Hairline rows, no zebra striping, no outer box. Header is small-caps
- * over the strongest rule. Every table sits in its own horizontal scroll
- * container so the page itself never scrolls sideways at phone width. */
-
-export function TableWrap({ children, className }: { children: ReactNode; className?: string }) {
+/** Generic count pill, used in nav and tab strips. */
+export function CountPill({
+  value,
+  tone = "neutral",
+}: {
+  value: number | string;
+  tone?: "neutral" | "accent" | "crit" | "nav";
+}) {
+  const toneClass = {
+    neutral: "bg-sunken text-ink-2",
+    accent: "bg-accent-subtle text-accent-text",
+    crit: "bg-crit text-white",
+    nav: "bg-nav-hover text-nav-text",
+  }[tone];
   return (
-    <div className={cn("-mx-px overflow-x-auto", className)}>
-      <table className="w-full min-w-[640px] border-collapse text-[13px]">{children}</table>
+    <span
+      className={cn(
+        "num inline-flex min-w-[20px] items-center justify-center rounded-[var(--radius-pill)] px-1.5 text-[10.5px] font-semibold leading-[18px]",
+        toneClass,
+      )}
+    >
+      {value}
+    </span>
+  );
+}
+
+/* ── Tables ──────────────────────────────────────────────────────────────
+ * Hairline rows, no zebra striping. The header sits on a tinted strip so it
+ * reads as chrome rather than data. Every table lives in its own horizontal
+ * scroll container, so the page itself never scrolls sideways. */
+
+export function TableWrap({
+  children,
+  className,
+  minWidth = "640px",
+}: {
+  children: ReactNode;
+  className?: string;
+  /** Below this the wrapper scrolls rather than squeezing columns. */
+  minWidth?: string;
+}) {
+  return (
+    <div className={cn("overflow-x-auto", className)}>
+      <table className="w-full border-collapse text-[13px]" style={{ minWidth }}>
+        {children}
+      </table>
     </div>
   );
 }
@@ -304,13 +340,77 @@ export function TH({
       scope="col"
       style={width ? { width } : undefined}
       className={cn(
-        "label border-b border-rule px-3 pb-2 pt-0 align-bottom",
+        "label border-b border-border bg-sunken/70 px-3 py-2.5 align-middle",
         align === "end" ? "text-end" : align === "center" ? "text-center" : "text-start",
         className,
       )}
     >
       {children}
     </th>
+  );
+}
+
+/**
+ * Sortable column head. Sorting is a link, not client state, so a sorted
+ * view is shareable and the table needs no JavaScript — the same reasoning
+ * as the URL-driven filters.
+ */
+export function SortableTH({
+  children,
+  sortKey,
+  activeKey,
+  activeDir,
+  hrefFor,
+  align = "start",
+  width,
+}: {
+  children: ReactNode;
+  sortKey: string;
+  activeKey?: string;
+  activeDir?: "asc" | "desc";
+  /** Builds the href for a click on this column. */
+  hrefFor: (key: string, dir: "asc" | "desc") => string;
+  align?: "start" | "end" | "center";
+  width?: string;
+}) {
+  const active = activeKey === sortKey;
+  // Clicking the active column flips direction; a new column starts desc.
+  const nextDir: "asc" | "desc" = active && activeDir === "desc" ? "asc" : "desc";
+
+  return (
+    <TH align={align} width={width} className="p-0">
+      <Link
+        href={hrefFor(sortKey, nextDir)}
+        aria-sort={active ? (activeDir === "asc" ? "ascending" : "descending") : "none"}
+        className={cn(
+          "t-fast group/sort flex w-full items-center gap-1 px-3 py-2.5 hover:text-ink",
+          active ? "text-ink" : "text-ink-3",
+          align === "end" && "justify-end",
+          align === "center" && "justify-center",
+        )}
+      >
+        <span>{children}</span>
+        <svg
+          viewBox="0 0 12 12"
+          aria-hidden
+          className={cn(
+            "t-fast size-2.5 shrink-0",
+            active ? "opacity-100" : "opacity-0 group-hover/sort:opacity-45",
+          )}
+        >
+          <path
+            d="M6 1.5l3 3.5H3z"
+            fill="currentColor"
+            opacity={active && activeDir === "asc" ? 1 : 0.3}
+          />
+          <path
+            d="M6 10.5l-3-3.5h6z"
+            fill="currentColor"
+            opacity={active && activeDir === "desc" ? 1 : 0.3}
+          />
+        </svg>
+      </Link>
+    </TH>
   );
 }
 
@@ -329,7 +429,7 @@ export function TD({
     <td
       colSpan={colSpan}
       className={cn(
-        "border-b border-hairline px-3 py-2.5 align-top",
+        "border-b border-border-subtle px-3 py-2.5 align-middle",
         align === "end" ? "text-end" : align === "center" ? "text-center" : "text-start",
         className,
       )}
@@ -339,16 +439,145 @@ export function TD({
   );
 }
 
-/** Table row with the warmed hover tint. */
 export function TR({ children, className }: { children: ReactNode; className?: string }) {
-  return <tr className={cn("row-hover", className)}>{children}</tr>;
+  return <tr className={cn("row-hover group", className)}>{children}</tr>;
 }
 
-/* ── Metrics ─────────────────────────────────────────────────────────────
- * One number, large and quiet, with a small-caps caption above it. The
- * value is `self-start` so it shrinks to content: in a stretched flex
- * column an LTR-isolated number would otherwise pin to the left edge while
- * its Arabic caption sat right. */
+/**
+ * Pagination: a windowed page list with ellipses, a range readout and a
+ * page-size control. Entirely link-based, for the same reason as sorting —
+ * shareable, and no JavaScript needed to page through a table.
+ */
+export function Pagination({
+  page,
+  pageSize,
+  total,
+  hrefFor,
+  labels,
+}: {
+  page: number;
+  pageSize: number;
+  total: number;
+  hrefFor: (patch: { page?: number; size?: number }) => string;
+  labels: {
+    showing: string;
+    of: string;
+    results: string;
+    perPage: string;
+    prev: string;
+    next: string;
+    page: string;
+  };
+}) {
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
+  const from = total === 0 ? 0 : (page - 1) * pageSize + 1;
+  const to = Math.min(page * pageSize, total);
+
+  /** At most 7 slots: first, last, current ±1, and ellipses between. */
+  const pages: Array<number | "gap"> = [];
+  const push = (n: number) => {
+    if (!pages.includes(n)) pages.push(n);
+  };
+  if (pageCount <= 7) {
+    for (let i = 1; i <= pageCount; i++) push(i);
+  } else {
+    push(1);
+    if (page > 3) pages.push("gap");
+    for (let i = Math.max(2, page - 1); i <= Math.min(pageCount - 1, page + 1); i++) push(i);
+    if (page < pageCount - 2) pages.push("gap");
+    push(pageCount);
+  }
+
+  const navBtn =
+    "t-fast inline-flex size-7 items-center justify-center rounded-[var(--radius-sm)] border border-border bg-surface text-ink-2 hover:border-border-strong hover:text-ink";
+
+  return (
+    <nav
+      className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3 border-t border-border-subtle px-4 py-3"
+      aria-label={labels.page}
+    >
+      <p className="text-[12px] text-ink-3">
+        {labels.showing}{" "}
+        <Num className="font-medium text-ink-2">
+          {from}–{to}
+        </Num>{" "}
+        {labels.of} <Num className="font-medium text-ink-2">{total}</Num> {labels.results}
+      </p>
+
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <span className="flex items-center gap-1.5 text-[12px] text-ink-3">
+          <span>{labels.perPage}</span>
+          {/* A link group rather than a <select>, so it works without JS. */}
+          <span className="inline-flex overflow-hidden rounded-[var(--radius-sm)] border border-border">
+            {[10, 25, 50].map((n) => (
+              <Link
+                key={n}
+                href={hrefFor({ size: n, page: 1 })}
+                aria-current={n === pageSize}
+                className={cn(
+                  "num t-fast px-2 py-0.5 text-[11.5px]",
+                  n === pageSize
+                    ? "bg-ink font-semibold text-white"
+                    : "bg-surface text-ink-2 hover:bg-sunken hover:text-ink",
+                )}
+              >
+                {n}
+              </Link>
+            ))}
+          </span>
+        </span>
+
+        {pageCount > 1 ? (
+          <div className="flex items-center gap-1">
+            {page > 1 ? (
+              <Link href={hrefFor({ page: page - 1 })} className={navBtn} aria-label={labels.prev}>
+                <Chevron size={11} className="-scale-x-100 rtl:scale-x-100" />
+              </Link>
+            ) : (
+              <span className={cn(navBtn, "cursor-not-allowed opacity-40")} aria-hidden>
+                <Chevron size={11} className="-scale-x-100 rtl:scale-x-100" />
+              </span>
+            )}
+
+            {pages.map((p, i) =>
+              p === "gap" ? (
+                <span key={`g${i}`} className="px-1 text-[12px] text-muted" aria-hidden>
+                  …
+                </span>
+              ) : (
+                <Link
+                  key={p}
+                  href={hrefFor({ page: p })}
+                  aria-current={p === page ? "page" : undefined}
+                  className={cn(
+                    "num t-fast inline-flex h-7 min-w-7 items-center justify-center rounded-[var(--radius-sm)] border px-1.5 text-[12px]",
+                    p === page
+                      ? "border-ink bg-ink font-semibold text-white"
+                      : "border-border bg-surface text-ink-2 hover:border-border-strong hover:text-ink",
+                  )}
+                >
+                  {p}
+                </Link>
+              ),
+            )}
+
+            {page < pageCount ? (
+              <Link href={hrefFor({ page: page + 1 })} className={navBtn} aria-label={labels.next}>
+                <Chevron size={11} />
+              </Link>
+            ) : (
+              <span className={cn(navBtn, "cursor-not-allowed opacity-40")} aria-hidden>
+                <Chevron size={11} />
+              </span>
+            )}
+          </div>
+        ) : null}
+      </div>
+    </nav>
+  );
+}
+
+/* ── Metrics ─────────────────────────────────────────────────────────────── */
 
 export function StatTile({
   caption,
@@ -366,13 +595,13 @@ export function StatTile({
   const toneClass = {
     ink: "text-ink",
     crit: "text-crit-ink",
-    accent: "text-accent",
+    accent: "text-accent-text",
     ok: "text-ok-ink",
   }[tone];
   return (
-    <div className="flex min-w-0 flex-col gap-1.5">
+    <div className="flex min-w-0 flex-col gap-2">
       <span className="label">{caption}</span>
-      <Num block className={cn("text-[30px] font-medium leading-none tracking-tight", toneClass)}>
+      <Num block className={cn("text-[28px] font-semibold leading-none tracking-tight", toneClass)}>
         {value}
       </Num>
       {hint ? <span className="text-[12px] leading-snug text-ink-3">{hint}</span> : null}
@@ -381,7 +610,6 @@ export function StatTile({
   );
 }
 
-/** Horizontal proportion bar — quota usage, score, confidence. */
 export function Meter({
   value,
   max = 1,
@@ -405,19 +633,16 @@ export function Meter({
     ink: "bg-ink-2",
   }[tone];
   const ring = {
-    accent: "var(--color-accent-ink)",
+    accent: "var(--color-accent-hover)",
     crit: "var(--color-crit-ring)",
     high: "var(--color-high-ring)",
     med: "var(--color-med-ring)",
-    ok: "var(--color-ok-ink)",
+    ok: "var(--color-ok-ring)",
     ink: "var(--color-ink)",
   }[tone];
   return (
     <div
-      className={cn(
-        "h-1.5 w-full overflow-hidden rounded-full bg-surface-3 shadow-[inset_0_0_0_1px_rgba(21,20,15,0.05)]",
-        className,
-      )}
+      className={cn("h-1.5 w-full overflow-hidden rounded-[var(--radius-pill)] bg-inset", className)}
       role="meter"
       aria-valuenow={value}
       aria-valuemin={0}
@@ -425,7 +650,7 @@ export function Meter({
       aria-label={label}
     >
       <div
-        className={cn("marked h-full rounded-full", fill)}
+        className={cn("marked h-full rounded-[var(--radius-pill)]", fill)}
         style={{ inlineSize: `${pct}%`, ["--ring" as string]: ring }}
       />
     </div>
@@ -433,9 +658,26 @@ export function Meter({
 }
 
 /* ── Controls ────────────────────────────────────────────────────────────
- * This is a non-functional demonstration build: controls are styled and
- * focusable but inert. Keeping them in one place means wiring them up later
- * touches these components, not forty call sites. */
+ * A non-functional demonstration build: controls are styled and focusable
+ * but inert. Wiring them up later touches these components, not forty
+ * call sites. */
+
+const BTN_BASE =
+  "press t-fast inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-[var(--radius-sm)] border font-medium disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none";
+
+const BTN_VARIANT = {
+  default: "border-border bg-surface text-ink shadow-xs hover:border-border-strong hover:bg-sunken",
+  primary: "border-transparent bg-accent text-white shadow-sm hover:bg-accent-hover",
+  quiet: "border-transparent bg-transparent text-ink-2 hover:bg-sunken hover:text-ink",
+  subtle: "border-accent-border bg-accent-subtle text-accent-text hover:border-accent",
+  danger: "border-crit/30 bg-crit-subtle text-crit-ink hover:border-crit/60",
+} as const;
+
+const BTN_SIZE = {
+  sm: "h-7 px-2.5 text-[12px]",
+  md: "h-8 px-3 text-[13px]",
+  lg: "h-10 px-4 text-[14px]",
+} as const;
 
 export function Button({
   children,
@@ -446,29 +688,50 @@ export function Button({
   className,
 }: {
   children: ReactNode;
-  variant?: "default" | "primary" | "quiet" | "danger";
-  size?: "sm" | "md";
+  variant?: keyof typeof BTN_VARIANT;
+  size?: keyof typeof BTN_SIZE;
   disabled?: boolean;
   title?: string;
   className?: string;
 }) {
-  const base =
-    "inline-flex items-center justify-center gap-1.5 rounded-[var(--radius-ctl)] border font-medium transition-colors duration-100 disabled:cursor-not-allowed disabled:opacity-45";
-  const variantClass = {
-    default:
-      "border-line bg-surface text-ink shadow-[0_1px_0_0_rgba(21,20,15,0.04)] hover:border-rule hover:bg-surface-2",
-    primary:
-      "border-accent-ink bg-accent text-white shadow-[0_1px_0_0_rgba(16,58,105,0.25)] hover:bg-accent-ink",
-    quiet: "border-transparent bg-transparent text-ink-2 hover:bg-surface-2 hover:text-ink",
-    danger: "border-crit/35 bg-crit-soft text-crit-ink hover:border-crit/55",
-  }[variant];
-  const sizeClass = size === "sm" ? "px-2 py-1 text-[12px]" : "px-3 py-1.5 text-[13px]";
   return (
     <button
       type="button"
       disabled={disabled}
       title={title}
-      className={cn(base, variantClass, sizeClass, className)}
+      className={cn(BTN_BASE, BTN_VARIANT[variant], BTN_SIZE[size], className)}
+    >
+      {children}
+    </button>
+  );
+}
+
+/** Square icon-only button. Always needs a label for screen readers. */
+export function IconButton({
+  children,
+  label,
+  variant = "default",
+  size = "md",
+  className,
+}: {
+  children: ReactNode;
+  label: string;
+  variant?: keyof typeof BTN_VARIANT;
+  size?: "sm" | "md";
+  className?: string;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      className={cn(
+        BTN_BASE,
+        BTN_VARIANT[variant],
+        size === "sm" ? "size-7" : "size-8",
+        "px-0",
+        className,
+      )}
     >
       {children}
     </button>
@@ -477,7 +740,7 @@ export function Button({
 
 export function FieldLabel({ children, hint }: { children: ReactNode; hint?: string }) {
   return (
-    <span className="flex flex-col gap-0.5">
+    <span className="flex flex-col gap-1">
       <span className="label">{children}</span>
       {hint ? (
         <span className="text-[12px] font-normal normal-case tracking-normal text-ink-3">
@@ -505,7 +768,7 @@ export function Input({
       defaultValue={value}
       placeholder={placeholder}
       className={cn(
-        "focus-inset w-full rounded-[var(--radius-ctl)] border border-line bg-surface px-2.5 py-1.5 text-[13px] text-ink shadow-[inset_0_1px_2px_rgba(21,20,15,0.04)] placeholder:text-muted",
+        "t-fast h-8 w-full rounded-[var(--radius-sm)] border border-border bg-surface px-2.5 text-[13px] text-ink placeholder:text-muted hover:border-border-strong focus:border-accent",
         mono && "num",
         className,
       )}
@@ -526,12 +789,12 @@ export function Select({
     <select
       defaultValue={value}
       className={cn(
-        "focus-inset w-full appearance-none rounded-[var(--radius-ctl)] border border-line bg-surface bg-[length:14px] bg-[right_0.5rem_center] bg-no-repeat px-2.5 py-1.5 pe-7 text-[13px] text-ink shadow-[inset_0_1px_2px_rgba(21,20,15,0.04)] rtl:bg-[left_0.5rem_center] rtl:pe-2.5 rtl:ps-7",
+        "t-fast h-8 w-full appearance-none rounded-[var(--radius-sm)] border border-border bg-surface bg-[length:14px] bg-[right_0.5rem_center] bg-no-repeat px-2.5 pe-7 text-[13px] text-ink hover:border-border-strong focus:border-accent rtl:bg-[left_0.5rem_center] rtl:pe-2.5 rtl:ps-7",
         className,
       )}
       style={{
         backgroundImage:
-          "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='%23656158'%3E%3Cpath d='M4 6l4 4 4-4z'/%3E%3C/svg%3E\")",
+          "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%235b6678' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6.5l4 4 4-4'/%3E%3C/svg%3E\")",
       }}
     >
       {options.map((o) => (
@@ -545,60 +808,89 @@ export function Select({
 
 export function Toggle({ on, label }: { on: boolean; label: string }) {
   return (
-    <span className="inline-flex items-center gap-2">
+    <span
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
+      tabIndex={0}
+      className={cn(
+        "t-fast relative inline-block h-5 w-9 shrink-0 cursor-pointer rounded-[var(--radius-pill)] border",
+        on ? "border-transparent bg-accent" : "border-border bg-inset",
+      )}
+    >
       <span
-        role="switch"
-        aria-checked={on}
-        aria-label={label}
-        tabIndex={0}
         className={cn(
-          "relative inline-block h-[18px] w-8 shrink-0 rounded-full border transition-colors",
-          on
-            ? "border-accent-ink bg-accent"
-            : "border-line bg-surface-3 shadow-[inset_0_1px_2px_rgba(21,20,15,0.07)]",
+          "absolute top-[2px] start-[2px] size-[14px] rounded-full bg-white shadow-xs transition-transform duration-150",
+          on && "translate-x-[16px] rtl:-translate-x-[16px]",
         )}
-      >
-        <span
-          className={cn(
-            "absolute top-[2px] size-[12px] rounded-full bg-white shadow-[0_1px_1px_rgba(21,20,15,0.2)] transition-all",
-            on ? "start-[16px]" : "start-[2px]",
-          )}
-        />
-      </span>
+      />
     </span>
   );
 }
 
+/** Link-based filter chip, for the URL-driven filter toolbars. */
+export function FilterChip({
+  children,
+  href,
+  active,
+  count,
+}: {
+  children: ReactNode;
+  href: string;
+  active?: boolean;
+  count?: number;
+}) {
+  return (
+    <Link
+      href={href}
+      aria-pressed={active}
+      className={cn(
+        "press t-fast inline-flex items-center gap-1.5 rounded-[var(--radius-pill)] border px-2.5 py-1 text-[12px] font-medium",
+        active
+          ? "border-ink bg-ink text-white"
+          : "border-border bg-surface text-ink-2 hover:border-border-strong hover:text-ink",
+      )}
+    >
+      {children}
+      {count != null ? (
+        <span className={cn("num text-[10.5px]", active ? "text-white/70" : "text-muted")}>
+          {count}
+        </span>
+      ) : null}
+    </Link>
+  );
+}
+
 /* ── Notes and empty states ─────────────────────────────────────────────
- * The "note" is load-bearing in this product: it is where the platform
- * states its own guarantees (no auto-approval, hash verification, tenant
- * isolation). Styled as a marginal annotation, not a coloured alert box. */
+ * The note is load-bearing in this product: it is where the platform states
+ * its own guarantees (no auto-approval, hash verification, tenant
+ * isolation). A tinted panel with a leading rule, not a shouty alert. */
 
 export function Note({
   children,
   tone = "neutral",
-  icon,
 }: {
   children: ReactNode;
   tone?: "neutral" | "accent" | "warn" | "good";
-  icon?: ReactNode;
 }) {
   const toneClass = {
-    neutral: "border-s-rule text-ink-2",
-    accent: "border-s-accent text-accent-ink",
-    warn: "border-s-med-ring text-ink-2",
-    good: "border-s-ok text-ink-2",
+    neutral: "border-s-border-strong bg-sunken/60 text-ink-2",
+    accent: "border-s-accent bg-accent-subtle/60 text-accent-text",
+    warn: "border-s-med bg-med-subtle/60 text-ink-2",
+    good: "border-s-ok bg-ok-subtle/60 text-ink-2",
   }[tone];
   return (
-    <p className={cn("flex gap-2 border-s-2 ps-3 text-[12.5px] leading-relaxed", toneClass)}>
-      {icon ? <span className="mt-px shrink-0">{icon}</span> : null}
-      <span>{children}</span>
+    <p
+      className={cn(
+        "rounded-e-[var(--radius-sm)] border-s-2 px-3 py-2 text-[12.5px] leading-relaxed",
+        toneClass,
+      )}
+    >
+      {children}
     </p>
   );
 }
 
-/** Empty state. The rule above the text is what stops it reading as a
- *  broken region — it looks like the end of a section, not a failure. */
 export function EmptyState({
   title,
   hint,
@@ -609,24 +901,34 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center px-5 py-14 text-center">
-      <span aria-hidden className="mb-4 h-px w-10 bg-rule" />
-      <p className="display text-[15px] text-ink-2">{title}</p>
+    <div className="flex flex-col items-center px-5 py-16 text-center">
+      <span
+        aria-hidden
+        className="mb-4 inline-flex size-10 items-center justify-center rounded-[var(--radius-md)] border border-border bg-sunken"
+      >
+        <svg viewBox="0 0 20 20" className="size-4 text-muted" fill="none">
+          <circle cx="9" cy="9" r="6" stroke="currentColor" strokeWidth="1.6" />
+          <path d="M13.5 13.5L17 17" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+        </svg>
+      </span>
+      <p className="display text-[14.5px] text-ink-2">{title}</p>
       {hint ? <p className="mx-auto mt-1.5 max-w-[48ch] text-[13px] text-ink-3">{hint}</p> : null}
       {action ? <div className="mt-4">{action}</div> : null}
     </div>
   );
 }
 
-/** Loading placeholder. Sized in text lines so it occupies the same space
- *  the real content will, which prevents layout shift on the real API. */
+/** Loading placeholder, sized in text lines so it holds the same space the
+ *  real content will and nothing shifts when data arrives. The shimmer
+ *  animates `transform` on a pseudo-element, never `background-position`,
+ *  which would repaint every frame. */
 export function Skeleton({ lines = 3, className }: { lines?: number; className?: string }) {
   return (
     <div className={cn("flex flex-col gap-2", className)} aria-hidden>
       {Array.from({ length: lines }).map((_, i) => (
         <span
           key={i}
-          className="block h-3 rounded-[2px] bg-surface-3"
+          className="skeleton block h-3 rounded-[var(--radius-xs)]"
           style={{ inlineSize: `${100 - (i % 3) * 14}%` }}
         />
       ))}
@@ -634,10 +936,7 @@ export function Skeleton({ lines = 3, className }: { lines?: number; className?:
   );
 }
 
-/* ── Identifiers ─────────────────────────────────────────────────────────
- * Domains are rendered in mono because that is what makes an inserted
- * hyphen or a swapped character visible. A confusable identifier carries
- * an explicit warning plus its punycode form (FR-DOM-02). */
+/* ── Identifiers ─────────────────────────────────────────────────────────── */
 
 export function Identifier({
   value,
@@ -656,7 +955,7 @@ export function Identifier({
         <span className="ident font-medium text-ink">{value}</span>
         {confusable ? (
           <span
-            className="shrink-0 rounded-[2px] border border-med-ring/45 bg-med-soft px-1 py-px font-sans text-[9.5px] font-bold uppercase tracking-wider text-med-ink"
+            className="shrink-0 rounded-[var(--radius-xs)] border border-med-ring/40 bg-med-subtle px-1 py-px font-sans text-[9.5px] font-bold uppercase tracking-wider text-med-ink"
             title="Contains confusable characters"
           >
             confusable
@@ -668,7 +967,6 @@ export function Identifier({
   );
 }
 
-/** A hash, shortened, with its verification state. */
 export function Hash({ sha, verified, label }: { sha: string; verified?: boolean; label?: string }) {
   return (
     <span className="inline-flex items-center gap-1.5" title={sha}>
@@ -689,7 +987,6 @@ export function Hash({ sha, verified, label }: { sha: string; verified?: boolean
   );
 }
 
-/** Tenant mark used in place of a logo file. */
 export function TenantMark({
   mark,
   accent,
@@ -699,14 +996,14 @@ export function TenantMark({
   accent: string;
   size?: "sm" | "md" | "lg";
 }) {
-  const dim = { sm: "size-5 text-[9.5px]", md: "size-7 text-[11px]", lg: "size-10 text-[14px]" }[
+  const dim = { sm: "size-5 text-[9.5px]", md: "size-7 text-[11px]", lg: "size-9 text-[13px]" }[
     size
   ];
   return (
     <span
       aria-hidden
       className={cn(
-        "inline-flex shrink-0 items-center justify-center rounded-[3px] font-mono font-semibold tracking-tight text-white shadow-[inset_0_0_0_1px_rgba(21,20,15,0.12)]",
+        "inline-flex shrink-0 items-center justify-center rounded-[var(--radius-sm)] font-mono font-semibold tracking-tight text-white",
         dim,
       )}
       style={{ backgroundColor: accent, direction: "ltr" }}
@@ -716,7 +1013,6 @@ export function TenantMark({
   );
 }
 
-/** Key/value row used throughout case detail and admin panels. */
 export function DataRow({
   label,
   children,
@@ -727,7 +1023,7 @@ export function DataRow({
   mono?: boolean;
 }) {
   return (
-    <div className="grid grid-cols-1 gap-x-4 gap-y-0.5 border-b border-hairline py-2 last:border-0 sm:grid-cols-[minmax(130px,34%)_1fr]">
+    <div className="grid grid-cols-1 gap-x-4 gap-y-0.5 border-b border-border-subtle py-2.5 last:border-0 sm:grid-cols-[minmax(130px,34%)_1fr]">
       <dt className="label pt-0.5">{label}</dt>
       <dd className={cn("min-w-0 text-[13px] text-ink", mono && "ident")}>{children}</dd>
     </div>

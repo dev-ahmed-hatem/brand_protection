@@ -62,7 +62,19 @@
     "switchToPortal": "Open client portal",
     "switchToConsole": "Back to operator console",
     "milestone": "Milestone",
-    "demoData": "Demonstration data"
+    "demoData": "Demonstration data",
+    "skipToContent": "Skip to content",
+    "toggleMenu": "Open navigation",
+    "collapseMenu": "Collapse menu",
+    "expandMenu": "Expand menu",
+    "prev": "Previous page",
+    "next": "Next page",
+    "page": "Pagination",
+    "perPage": "Per page",
+    "rowsSelected": "selected",
+    "sortBy": "Sort by",
+    "reset": "Reset",
+    "quickAccess": "Quick access"
   },
   "severity": {
     "label": "Severity",

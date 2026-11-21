@@ -16,7 +16,6 @@ import {
   Meter,
   Note,
   Num,
-  SectionHead,
   Select,
   TD,
   TH,
@@ -106,7 +105,7 @@ export default async function TenantAdminPage({
                     <span className="flex flex-wrap items-center gap-2">
                       <span className="text-[12.5px] text-ink">{t(`admin.limits.${q.key}`)}</span>
                       {q.overridden ? (
-                        <span className="rounded-[2px] border border-accent-line bg-accent-soft px-1 py-px text-[9.5px] font-bold uppercase tracking-wider text-accent-ink">
+                        <span className="rounded-[2px] border border-accent-border bg-accent-subtle px-1 py-px text-[9.5px] font-bold uppercase tracking-wider text-accent-text">
                           {t("admin.overridden")}
                         </span>
                       ) : null}
@@ -120,7 +119,7 @@ export default async function TenantAdminPage({
                             </span>
                           }
                         >
-                          <ul className="flex flex-col gap-2 border-s-2 border-s-line ps-3">
+                          <ul className="flex flex-col gap-2 border-s-2 border-s-border ps-3">
                             {q.history.map((h, i) => (
                               <li key={i} className="flex flex-col gap-0.5">
                                 <span className="text-[11.5px] text-ink-2">
@@ -224,7 +223,7 @@ export default async function TenantAdminPage({
 
             <Note tone="warn">{t("admin.timeoutWarning")}</Note>
 
-            <div className="flex items-center justify-between gap-4 border-t border-line pt-3.5">
+            <div className="flex items-center justify-between gap-4 border-t border-border pt-3.5">
               <span className="flex min-w-0 flex-col gap-0.5">
                 <span className="text-[12.5px] font-medium text-ink">{t("admin.fourEyes")}</span>
                 <span className="text-[11.5px] text-ink-3">
@@ -243,7 +242,7 @@ export default async function TenantAdminPage({
             {tenant.brandSeedExpires ? (
               <dl className="flex flex-col">
                 <DataRow label={t("common.verified")}>
-                  <span className="font-medium text-ok">{t("common.yes")}</span>
+                  <span className="font-medium text-ok-ink">{t("common.yes")}</span>
                 </DataRow>
                 <DataRow label={t("admin.expires")}>
                   <Num>{fmtDate(tenant.brandSeedExpires, locale)}</Num>
@@ -307,7 +306,7 @@ export default async function TenantAdminPage({
                       <span className="flex items-center gap-2">
                         <span className="text-[12px] text-ink">{t(`admin.${a.cadence}`)}</span>
                         {a.override ? (
-                          <span className="rounded-[2px] border border-accent-line bg-accent-soft px-1 py-px text-[9.5px] font-bold uppercase tracking-wider text-accent-ink">
+                          <span className="rounded-[2px] border border-accent-border bg-accent-subtle px-1 py-px text-[9.5px] font-bold uppercase tracking-wider text-accent-text">
                             {t("admin.override")}
                           </span>
                         ) : null}

@@ -3,18 +3,25 @@ import { isLocale, makeT } from "@/i18n";
 import { SCORING_RULES, SEVERITY_BANDS } from "@/lib/mock/ops";
 import { fmtNum, sevHex } from "@/lib/format";
 import {
+  makeHref,
+  paginate,
+  readTableState,
+  sortRows,
+  type RawParams,
+} from "@/lib/tableState";
+import { DataTable, tableLabels, type Column } from "@/components/ui/DataTable";
+import type { ScoringRule } from "@/lib/types";
+import {
   Button,
   Card,
   CardBody,
   CardHead,
+  FilterChip,
   Input,
   Meter,
   Note,
   SectionHead,
   SeverityChip,
-  TD,
-  TH,
-  TableWrap,
   Toggle,
   cn,
 } from "@/components/ui/primitives";
@@ -27,16 +34,113 @@ import {
  * severity floor and cannot be disabled, which is why their toggle is
  * fixed on and their floor is shown explicitly. */
 
+export const instant = false;
+
 export default async function ScoringPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ locale: string }>;
+  searchParams: Promise<RawParams>;
 }) {
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
+  const sp = await searchParams;
   const t = makeT(locale);
+  const base = `/${locale}/console/admin/scoring`;
 
   const maxWeight = Math.max(...SCORING_RULES.map((r) => r.weight));
+
+  const state = readTableState(sp, { defaultSort: "weight" });
+  const href = (patch: Record<string, string | number | null | undefined>) =>
+    makeHref(base, sp, patch);
+
+  const filteredRules = SCORING_RULES.filter((r) => (sp.on === "1" ? r.enabled : true)).filter(
+    (r) => (sp.req === "1" ? r.mandatory : true),
+  );
+  const sortedRules = sortRows(filteredRules, state, {
+    rule: (r) => r.label,
+    weight: (r) => r.weight,
+    floor: (r) => r.floor ?? "",
+    enabled: (r) => (r.enabled ? 1 : 0),
+  });
+  const {
+    rows: ruleRows,
+    page: rulePage,
+    total: ruleTotal,
+  } = paginate(sortedRules, state);
+
+  const ruleColumns: Array<Column<ScoringRule>> = [
+    {
+      key: "rule",
+      label: t("scoring.rule"),
+      sortable: true,
+      cell: (r) => (
+        <div className={cn(!r.enabled && "opacity-55")}>
+          <span className="flex flex-wrap items-center gap-2">
+            <span className="text-[12.5px] font-medium text-ink">
+              {locale === "ar" ? r.labelAr : r.label}
+            </span>
+            {r.mandatory ? (
+              <span
+                className="rounded-[var(--radius-xs)] border border-crit/30 bg-crit-subtle px-1 py-px text-[9.5px] font-bold uppercase tracking-wider text-crit-ink"
+                title={t("scoring.mandatoryHint")}
+              >
+                {t("scoring.mandatory")}
+              </span>
+            ) : null}
+          </span>
+          <span className="mt-1 flex flex-wrap gap-1">
+            {r.appliesTo.map((a) => (
+              <span
+                key={a}
+                className="rounded-[var(--radius-xs)] bg-sunken px-1.5 py-px text-[10px] text-ink-3"
+              >
+                {t(`abuse.${a}`)}
+              </span>
+            ))}
+          </span>
+        </div>
+      ),
+    },
+    {
+      key: "weight",
+      label: t("caseDetail.weight"),
+      sortable: true,
+      width: "206px",
+      cell: (r) => (
+        <span className="flex items-center gap-2">
+          <Input value={String(r.weight)} mono className="w-14 shrink-0 text-center" />
+          <Meter
+            value={r.weight}
+            max={maxWeight}
+            tone={r.mandatory ? "crit" : "ink"}
+            className="min-w-0 grow"
+          />
+        </span>
+      ),
+    },
+    {
+      key: "floor",
+      label: t("scoring.floor"),
+      sortable: true,
+      width: "136px",
+      cell: (r) =>
+        r.floor ? (
+          <SeverityChip severity={r.floor} label={t(`severity.${r.floor}`)} size="sm" />
+        ) : (
+          <span className="text-[12px] text-muted">—</span>
+        ),
+    },
+    {
+      key: "enabled",
+      label: t("scoring.enabled"),
+      sortable: true,
+      align: "center",
+      width: "104px",
+      cell: (r) => <Toggle on={r.enabled} label={t("scoring.enabled")} />,
+    },
+  ];
 
   return (
     <div className="flex flex-col gap-5">
@@ -68,7 +172,7 @@ export default async function ScoringPage({
                 </span>
                 {/* Band extent drawn against the full 0–130 scale so the
                     relative width of each band is legible at a glance. */}
-                <span className="relative block h-3 min-w-0 grow overflow-hidden rounded-[2px] bg-surface-2">
+                <span className="relative block h-3 min-w-0 grow overflow-hidden rounded-[2px] bg-sunken">
                   <span
                     className="absolute inset-y-0 rounded-[2px]"
                     style={{
@@ -87,78 +191,35 @@ export default async function ScoringPage({
       <Card>
         <CardHead
           title={t("scoring.rule")}
-          caption={`${SCORING_RULES.length} ${t("common.results")}`}
           dense
+          trailing={
+            <div className="flex flex-wrap items-center gap-1.5">
+              <FilterChip
+                href={href({ on: sp.on === "1" ? null : "1", page: null })}
+                active={sp.on === "1"}
+              >
+                {t("scoring.enabled")}
+              </FilterChip>
+              <FilterChip
+                href={href({ req: sp.req === "1" ? null : "1", page: null })}
+                active={sp.req === "1"}
+              >
+                {t("scoring.mandatory")}
+              </FilterChip>
+            </div>
+          }
         />
-        <CardBody pad={false} className="px-2 py-2">
-          <TableWrap>
-            <thead>
-              <tr>
-                <TH>{t("scoring.rule")}</TH>
-                <TH width="196px">{t("caseDetail.weight")}</TH>
-                <TH width="128px">{t("scoring.floor")}</TH>
-                <TH width="96px" align="center">
-                  {t("scoring.enabled")}
-                </TH>
-              </tr>
-            </thead>
-            <tbody>
-              {SCORING_RULES.map((r) => (
-                <tr
-                  key={r.id}
-                  className={cn("transition-colors hover:bg-surface-2", !r.enabled && "opacity-55")}
-                >
-                  <TD>
-                    <span className="flex flex-wrap items-center gap-2">
-                      <span className="text-[12.5px] font-medium text-ink">
-                        {locale === "ar" ? r.labelAr : r.label}
-                      </span>
-                      {r.mandatory ? (
-                        <span
-                          className="rounded-[2px] border border-crit/35 bg-crit-soft px-1 py-px text-[9.5px] font-bold uppercase tracking-wider text-crit-ink"
-                          title={t("scoring.mandatoryHint")}
-                        >
-                          {t("scoring.mandatory")}
-                        </span>
-                      ) : null}
-                    </span>
-                    <span className="mt-0.5 flex flex-wrap gap-1">
-                      {r.appliesTo.map((a) => (
-                        <span
-                          key={a}
-                          className="rounded-[2px] bg-surface-2 px-1 py-px text-[10px] text-ink-3"
-                        >
-                          {t(`abuse.${a}`)}
-                        </span>
-                      ))}
-                    </span>
-                  </TD>
-                  <TD>
-                    <span className="flex items-center gap-2">
-                      <Input value={String(r.weight)} mono className="w-14 shrink-0 text-center" />
-                      <Meter
-                        value={r.weight}
-                        max={maxWeight}
-                        tone={r.mandatory ? "crit" : "ink"}
-                        className="min-w-0 grow"
-                      />
-                    </span>
-                  </TD>
-                  <TD>
-                    {r.floor ? (
-                      <SeverityChip severity={r.floor} label={t(`severity.${r.floor}`)} size="sm" />
-                    ) : (
-                      <span className="text-[12px] text-muted">—</span>
-                    )}
-                  </TD>
-                  <TD align="center">
-                    <Toggle on={r.enabled} label={t("scoring.enabled")} />
-                  </TD>
-                </tr>
-              ))}
-            </tbody>
-          </TableWrap>
-        </CardBody>
+        <DataTable
+          rows={ruleRows}
+          columns={ruleColumns}
+          state={state}
+          page={rulePage}
+          total={ruleTotal}
+          href={href}
+          labels={tableLabels(t)}
+          rowKey={(r) => r.id}
+          minWidth="880px"
+        />
       </Card>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">

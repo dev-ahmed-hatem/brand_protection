@@ -62,7 +62,19 @@
     "switchToPortal": "فتح بوابة العميل",
     "switchToConsole": "العودة إلى وحدة تحكّم المشغّل",
     "milestone": "المرحلة",
-    "demoData": "بيانات عرض توضيحي"
+    "demoData": "بيانات عرض توضيحي",
+    "skipToContent": "تخطَّ إلى المحتوى",
+    "toggleMenu": "فتح القائمة",
+    "collapseMenu": "تصغير القائمة",
+    "expandMenu": "توسيع القائمة",
+    "prev": "الصفحة السابقة",
+    "next": "الصفحة التالية",
+    "page": "ترقيم الصفحات",
+    "perPage": "لكل صفحة",
+    "rowsSelected": "محدَّد",
+    "sortBy": "ترتيب بحسب",
+    "reset": "إعادة تعيين",
+    "quickAccess": "وصول سريع"
   },
   "severity": {
     "label": "درجة الخطورة",

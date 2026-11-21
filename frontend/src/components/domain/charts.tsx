@@ -65,7 +65,7 @@ export function SeverityDistribution({
 
               {/* Track + bar. 4px rounded data-end, anchored at the inline
                   start, so bars share a baseline and read as lengths. */}
-              <span className="relative block h-3.5 min-w-0 grow rounded-[2px] bg-surface-3 shadow-[inset_0_0_0_1px_rgba(21,20,15,0.05)]">
+              <span className="relative block h-3.5 min-w-0 grow rounded-[2px] bg-inset shadow-[inset_0_0_0_1px_rgba(21,20,15,0.05)]">
                 <span
                   className="marked absolute inset-y-0 start-0 rounded-e-[4px]"
                   style={{
@@ -84,7 +84,7 @@ export function SeverityDistribution({
         })}
       </ul>
 
-      <div className="flex items-baseline justify-between border-t border-line pt-2">
+      <div className="flex items-baseline justify-between border-t border-border pt-2">
         <span className="label">{totalLabel}</span>
         <span className="num text-[13px] font-medium text-ink">{fmtNum(total, locale)}</span>
       </div>
@@ -178,7 +178,7 @@ export function DetectionTrend({
                 x2={W - PAD.right}
                 y1={geom.y(tv)}
                 y2={geom.y(tv)}
-                stroke={tv === 0 ? INK_HEX.rule : INK_HEX.line}
+                stroke={tv === 0 ? INK_HEX.borderStrong : INK_HEX.border}
                 strokeWidth={1}
               />
               <text
@@ -201,7 +201,7 @@ export function DetectionTrend({
               x2={geom.x(hover)}
               y1={PAD.top - 4}
               y2={H - PAD.bottom}
-              stroke={INK_HEX.rule}
+              stroke={INK_HEX.borderStrong}
               strokeWidth={1}
               strokeDasharray="3 3"
             />
@@ -275,7 +275,7 @@ export function DetectionTrend({
         {/* Tooltip. Positioned in percentages so it tracks the responsive SVG. */}
         {hover != null && active ? (
           <div
-            className="pointer-events-none absolute top-0 z-10 w-max rounded-[var(--radius-ctl)] border border-rule bg-surface px-2.5 py-1.5 shadow-[0_2px_8px_rgba(21,20,15,0.1)]"
+            className="pointer-events-none absolute top-0 z-10 w-max rounded-[var(--radius-sm)] border border-border-strong bg-surface px-2.5 py-1.5 shadow-[0_2px_8px_rgba(21,20,15,0.1)]"
             style={{
               left: `${(geom.x(hover) / W) * 100}%`,
               transform: hover > data.length / 2 ? "translateX(-108%)" : "translateX(8%)",
@@ -381,7 +381,7 @@ export function PipelineBar({
           </li>
         ))}
       </ul>
-      <p className="label border-t border-line pt-2">
+      <p className="label border-t border-border pt-2">
         {fmtNum(total, locale)}
       </p>
     </div>

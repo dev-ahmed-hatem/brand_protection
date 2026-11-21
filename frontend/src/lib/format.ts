@@ -126,11 +126,11 @@ export function fmtDuration(sec: number, locale: Locale): string {
 }
 
 /* ── Token maps ──────────────────────────────────────────────────────────
- * Severity and state each map to a Tailwind class triple. Keeping these in
- * one place is what stops colour drifting across twenty screens. */
+ * Severity resolves to a Tailwind class or a hex in exactly one place.
+ * Keeping it here is what stops colour drifting across twenty screens. */
 
-/** Text colours. These are the darker `-ink` steps: the chart-fill values
- *  do not hold 4.5:1 at label sizes. See the severity block in globals.css. */
+/** Text colours — the darker `-ink` steps. The fill values do not hold
+ *  4.5:1 at label sizes; `med` is a 1.95:1 yellow. Never swap these. */
 export const sevText: Record<Severity, string> = {
   critical: "text-crit-ink",
   high: "text-high-ink",
@@ -139,14 +139,16 @@ export const sevText: Record<Severity, string> = {
   informational: "text-info-ink",
 };
 
+/** Tinted backgrounds for chips and banners. */
 export const sevBg: Record<Severity, string> = {
-  critical: "bg-crit-soft",
-  high: "bg-high-soft",
-  medium: "bg-med-soft",
-  low: "bg-low-soft",
-  informational: "bg-info-soft",
+  critical: "bg-crit-subtle",
+  high: "bg-high-subtle",
+  medium: "bg-med-subtle",
+  low: "bg-low-subtle",
+  informational: "bg-info-subtle",
 };
 
+/** Mark fills — dots, spines, chart bars. Always paired with a ring. */
 export const sevFill: Record<Severity, string> = {
   critical: "bg-crit",
   high: "bg-high",
@@ -155,10 +157,7 @@ export const sevFill: Record<Severity, string> = {
   informational: "bg-info",
 };
 
-/** Ring token name per severity, consumed as `var(--color-<name>)`.
- *  Every swatch and chart bar draws this 1px boundary: the medium step is a
- *  light amber (2.17:1) because separating it from `high` demands that
- *  lightness, so the mark's legibility rests on its ring, not its fill. */
+/** Ring token name per severity, consumed as `var(--color-<name>)`. */
 export const sevRing: Record<Severity, string> = {
   critical: "crit-ring",
   high: "high-ring",
@@ -167,43 +166,46 @@ export const sevRing: Record<Severity, string> = {
   informational: "info-ring",
 };
 
-/** Fill hex values for inline SVG, where Tailwind classes do not reach.
- *  Validated ramp — ordered by lightness, adjacent pairs clear both the CVD
- *  floor and the normal-vision floor (worst 15.3 normal / 13.3 protan). */
+/** Fill hex for inline SVG, where Tailwind classes do not reach.
+ *  Validated ramp — adjacent pairs clear the CVD floor (15.4 deutan) and the
+ *  normal-vision floor (17.2), ordered by lightness so the sequence survives
+ *  protanopia, deuteranopia and tritanopia. */
 export const sevHex: Record<Severity, string> = {
-  critical: "#93211a",
-  high: "#c45a18",
-  medium: "#d9a520",
-  low: "#2d6db0",
-  informational: "#7e786a",
+  critical: "#a81c22",
+  high: "#e05c0e",
+  medium: "#eab106",
+  low: "#2563eb",
+  informational: "#64748b",
 };
 
 /** Matching ring hex for SVG marks. */
 export const sevRingHex: Record<Severity, string> = {
-  critical: "#731a14",
-  high: "#9c4512",
-  medium: "#8a6508",
-  low: "#235789",
-  informational: "#5f5a50",
+  critical: "#7f1419",
+  high: "#9a3d08",
+  medium: "#7a5c04",
+  low: "#1d4ed8",
+  informational: "#4b5563",
 };
 
 /** Two-series chart palette for the detection/removal trend.
- *  Validated: ΔE 19.7 normal, 18.4 deutan. Both series are direct-labelled. */
-export const TREND_HEX = { detected: "#2d6db0", removed: "#1f6b33" } as const;
+ *  Validated: both series are also direct-labelled at the line end. */
+export const TREND_HEX = { detected: "#2563eb", removed: "#16a34a" } as const;
 
+/** Structural hexes for inline SVG. Mirrors the CSS tokens. */
 export const INK_HEX = {
-  ink: "#15140f",
-  ink2: "#45433e",
-  ink3: "#656158",
-  muted: "#726e64",
-  hairline: "#e0dcd3",
-  line: "#d6d1c6",
-  rule: "#bdb7a9",
-  page: "#e8e5de",
-  surface: "#fcfbf8",
-  surface2: "#f3f1ea",
-  surface3: "#e6e2d9",
-  accent: "#1c5fa8",
+  ink: "#0f172a",
+  ink2: "#475569",
+  ink3: "#5b6678",
+  muted: "#5f6a7d",
+  borderSubtle: "#eef0f4",
+  border: "#e2e6ed",
+  borderStrong: "#cfd5e0",
+  page: "#f7f8fa",
+  surface: "#ffffff",
+  sunken: "#f1f3f7",
+  inset: "#e7eaf0",
+  accent: "#2563eb",
+  ok: "#16a34a",
 } as const;
 
 /** Resolved states read as settled, not as another severity. */

@@ -2,6 +2,16 @@ import { notFound } from "next/navigation";
 import { isLocale, makeT } from "@/i18n";
 import { listScanRuns, listTenants } from "@/lib/data";
 import {
+  makeHref,
+  paginate,
+  readTableState,
+  sortRows,
+  toggleInList,
+  type RawParams,
+} from "@/lib/tableState";
+import { DataTable, tableLabels, type Column } from "@/components/ui/DataTable";
+import type { ScanRun } from "@/lib/types";
+import {
   BACKUP_STATUS,
   LLM_STATUS,
   MAILBOXES,
@@ -16,13 +26,11 @@ import {
   CardHead,
   DataRow,
   Meter,
+  FilterChip,
   Note,
   Num,
   SectionHead,
   StatTile,
-  TD,
-  TH,
-  TableWrap,
   TenantMark,
   cn,
 } from "@/components/ui/primitives";
@@ -36,7 +44,7 @@ import { Sparkline } from "@/components/domain/charts";
  * number that proves it, not just a green tick. */
 
 const STATUS_TONE = {
-  available: { dot: "bg-ok", text: "text-ok", key: "available" },
+  available: { dot: "bg-ok", text: "text-ok-ink", key: "available" },
   degraded: { dot: "bg-med", text: "text-med-ink", key: "degraded" },
   unavailable: { dot: "bg-crit", text: "text-crit-ink", key: "unavailable" },
 } as const;
@@ -57,18 +65,164 @@ function StatusPill({
   );
 }
 
+export const instant = false;
+
 export default async function HealthPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ locale: string }>;
+  searchParams: Promise<RawParams>;
 }) {
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
+  const sp = await searchParams;
   const t = makeT(locale);
+  const base = `/${locale}/console/admin/health`;
 
   const runs = listScanRuns();
   const tenants = listTenants();
   const captureQueue = WORKERS.find((w) => w.id === "capture")!;
+
+  const state = readTableState(sp, { defaultSort: "started", listKeys: ["st"] });
+  const href = (patch: Record<string, string | number | null | undefined>) =>
+    makeHref(base, sp, patch);
+
+  const filteredRuns = runs.filter(
+    (r) => !state.lists.st.length || state.lists.st.includes(r.status),
+  );
+  const sortedRuns = sortRows(filteredRuns, state, {
+    id: (r) => r.id,
+    tenant: (r) => r.tenantId,
+    source: (r) => r.source,
+    trigger: (r) => r.trigger,
+    started: (r) => new Date(r.startedAt).getTime(),
+    duration: (r) => r.durationSec,
+    assets: (r) => r.assetsChecked,
+    candidates: (r) => r.candidates,
+    status: (r) => r.status,
+  });
+  const {
+    rows: runRows,
+    page: runPage,
+    total: runTotal,
+  } = paginate(sortedRuns, state);
+
+  const runColumns: Array<Column<ScanRun>> = [
+    {
+      key: "id",
+      label: t("cases.reference"),
+      sortable: true,
+      width: "104px",
+      cell: (r) => <span className="ident text-[11.5px] text-ink-2">{r.id}</span>,
+    },
+    {
+      key: "tenant",
+      label: t("cases.tenant"),
+      sortable: true,
+      width: "134px",
+      cell: (r) => {
+        const tenant = tenants.find((x) => x.id === r.tenantId)!;
+        return (
+          <span className="flex items-center gap-1.5">
+            <TenantMark mark={tenant.mark} accent={tenant.accent} size="sm" />
+            <span className="truncate text-[12px] text-ink-2">{tenant.shortName}</span>
+          </span>
+        );
+      },
+    },
+    {
+      key: "source",
+      label: t("findings.source"),
+      sortable: true,
+      width: "158px",
+      hideBelow: "lg",
+      cell: (r) => (
+        <span className="truncate text-[12px] text-ink-2">
+          {t(`findings.sources.${r.source}`)}
+        </span>
+      ),
+    },
+    {
+      key: "trigger",
+      label: t("health.trigger"),
+      sortable: true,
+      width: "110px",
+      hideBelow: "md",
+      cell: (r) => <span className="text-[12px] text-ink-3">{t(`health.${r.trigger}`)}</span>,
+    },
+    {
+      key: "started",
+      label: t("common.today"),
+      sortable: true,
+      width: "148px",
+      cell: (r) => <Num className="text-[11.5px] text-ink-2">{fmtDateTime(r.startedAt, locale)}</Num>,
+    },
+    {
+      key: "duration",
+      label: t("health.duration"),
+      sortable: true,
+      align: "end",
+      width: "94px",
+      hideBelow: "md",
+      cell: (r) => <Num className="text-[12px] text-ink-2">{fmtDuration(r.durationSec, locale)}</Num>,
+    },
+    {
+      key: "assets",
+      label: t("health.assetsChecked"),
+      sortable: true,
+      align: "end",
+      width: "84px",
+      hideBelow: "lg",
+      cell: (r) => <Num className="text-[12px] text-ink-2">{fmtNum(r.assetsChecked, locale)}</Num>,
+    },
+    {
+      key: "candidates",
+      label: t("health.candidates"),
+      sortable: true,
+      align: "end",
+      width: "94px",
+      cell: (r) => (
+        <Num className="text-[12px] font-medium text-ink">{fmtNum(r.candidates, locale)}</Num>
+      ),
+    },
+    {
+      key: "status",
+      label: t("state.label"),
+      sortable: true,
+      width: "132px",
+      cell: (r) => (
+        <span
+          className={cn(
+            "flex items-center gap-1.5 text-[12px] font-medium",
+            r.status === "succeeded"
+              ? "text-ok-ink"
+              : r.status === "running"
+                ? "text-accent-text"
+                : r.status === "partial"
+                  ? "text-med-ink"
+                  : "text-crit-ink",
+          )}
+        >
+          <span
+            aria-hidden
+            className={cn(
+              "inline-block size-1.5 rounded-full",
+              r.status === "succeeded"
+                ? "bg-ok"
+                : r.status === "running"
+                  ? "bg-accent"
+                  : r.status === "partial"
+                    ? "bg-med"
+                    : "bg-crit",
+            )}
+          />
+          {t(`health.${r.status}`)}
+          {r.errors ? <Num className="text-[11px] text-crit-ink">({fmtNum(r.errors, locale)})</Num> : null}
+        </span>
+      ),
+    },
+  ];
 
   return (
     <div className="flex flex-col gap-5">
@@ -110,7 +264,7 @@ export default async function HealthPage({
               {SOURCE_HEALTH.map((s) => (
                 <li
                   key={s.id}
-                  className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line py-2.5 last:border-0"
+                  className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border py-2.5 last:border-0"
                 >
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[12.5px] font-medium text-ink">
@@ -135,7 +289,7 @@ export default async function HealthPage({
               {WORKERS.map((w) => (
                 <li
                   key={w.id}
-                  className="flex items-center gap-3 border-b border-line py-2.5 last:border-0"
+                  className="flex items-center gap-3 border-b border-border py-2.5 last:border-0"
                 >
                   <span className="min-w-0 flex-1 truncate text-[12.5px] text-ink">
                     {locale === "ar" ? w.labelAr : w.label}
@@ -162,7 +316,7 @@ export default async function HealthPage({
                 </li>
               ))}
             </ul>
-            <p className="label border-t border-line pt-2">{t("health.queueDepth")}</p>
+            <p className="label border-t border-border pt-2">{t("health.queueDepth")}</p>
           </CardBody>
         </Card>
       </div>
@@ -242,7 +396,7 @@ export default async function HealthPage({
                 {MAILBOXES.map((m) => (
                   <li
                     key={m.id}
-                    className="flex items-center gap-2.5 border-b border-line py-2 last:border-0"
+                    className="flex items-center gap-2.5 border-b border-border py-2 last:border-0"
                   >
                     <span className="min-w-0 flex-1">
                       <span className="ident block truncate text-[11.5px] font-medium text-ink">
@@ -264,110 +418,34 @@ export default async function HealthPage({
       {/* Scan runs. The record an operator checks when a tenant asks why a
           domain was not caught sooner. */}
       <Card>
-        <CardHead title={t("health.scanRuns")} dense />
-        <CardBody pad={false} className="px-2 py-2">
-          <TableWrap>
-            <thead>
-              <tr>
-                <TH width="92px">{t("cases.reference")}</TH>
-                <TH width="128px">{t("cases.tenant")}</TH>
-                <TH width="150px">{t("findings.source")}</TH>
-                <TH width="104px">{t("health.trigger")}</TH>
-                <TH width="138px">{t("common.today")}</TH>
-                <TH width="88px" align="end">
-                  {t("health.duration")}
-                </TH>
-                <TH width="78px" align="end">
-                  {t("health.assetsChecked")}
-                </TH>
-                <TH width="88px" align="end">
-                  {t("health.candidates")}
-                </TH>
-                <TH width="118px">{t("state.label")}</TH>
-              </tr>
-            </thead>
-            <tbody>
-              {runs.map((r) => {
-                const tenant = tenants.find((x) => x.id === r.tenantId)!;
-                return (
-                  <tr key={r.id} className="row-hover">
-                    <TD>
-                      <span className="ident text-[11.5px] text-ink-2">{r.id}</span>
-                    </TD>
-                    <TD>
-                      <span className="flex items-center gap-1.5">
-                        <TenantMark mark={tenant.mark} accent={tenant.accent} size="sm" />
-                        <span className="truncate text-[12px] text-ink-2">{tenant.shortName}</span>
-                      </span>
-                    </TD>
-                    <TD>
-                      <span className="truncate text-[12px] text-ink-2">
-                        {t(`findings.sources.${r.source}`)}
-                      </span>
-                    </TD>
-                    <TD>
-                      <span className="text-[12px] text-ink-3">{t(`health.${r.trigger}`)}</span>
-                    </TD>
-                    <TD>
-                      <span className="num text-[11.5px] text-ink-2">
-                        {fmtDateTime(r.startedAt, locale)}
-                      </span>
-                    </TD>
-                    <TD align="end">
-                      <span className="num text-[12px] text-ink-2">
-                        {fmtDuration(r.durationSec, locale)}
-                      </span>
-                    </TD>
-                    <TD align="end">
-                      <span className="num text-[12px] text-ink-2">
-                        {fmtNum(r.assetsChecked, locale)}
-                      </span>
-                    </TD>
-                    <TD align="end">
-                      <span className="num text-[12px] font-medium text-ink">
-                        {fmtNum(r.candidates, locale)}
-                      </span>
-                    </TD>
-                    <TD>
-                      <span
-                        className={cn(
-                          "flex items-center gap-1.5 text-[12px] font-medium",
-                          r.status === "succeeded"
-                            ? "text-ok"
-                            : r.status === "running"
-                              ? "text-accent"
-                              : r.status === "partial"
-                                ? "text-med-ink"
-                                : "text-crit-ink",
-                        )}
-                      >
-                        <span
-                          aria-hidden
-                          className={cn(
-                            "inline-block size-1.5 rounded-full",
-                            r.status === "succeeded"
-                              ? "bg-ok"
-                              : r.status === "running"
-                                ? "bg-accent"
-                                : r.status === "partial"
-                                  ? "bg-med"
-                                  : "bg-crit",
-                          )}
-                        />
-                        {t(`health.${r.status}`)}
-                        {r.errors ? (
-                          <span className="num text-[11px] text-crit-ink">
-                            ({fmtNum(r.errors, locale)})
-                          </span>
-                        ) : null}
-                      </span>
-                    </TD>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </TableWrap>
-        </CardBody>
+        <CardHead
+          title={t("health.scanRuns")}
+          dense
+          trailing={
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(["succeeded", "partial", "failed", "running"] as const).map((st) => (
+                <FilterChip
+                  key={st}
+                  href={href({ st: toggleInList(state.lists.st, st), page: null })}
+                  active={state.lists.st.includes(st)}
+                >
+                  {t(`health.${st}`)}
+                </FilterChip>
+              ))}
+            </div>
+          }
+        />
+        <DataTable
+          rows={runRows}
+          columns={runColumns}
+          state={state}
+          page={runPage}
+          total={runTotal}
+          href={href}
+          labels={tableLabels(t)}
+          rowKey={(r) => r.id}
+          minWidth="1080px"
+        />
       </Card>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">

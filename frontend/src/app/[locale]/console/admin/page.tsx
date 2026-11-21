@@ -75,13 +75,13 @@ export default async function AdminPage({
                   </Link>
 
                   <span className="flex shrink-0 flex-col items-end gap-1">
-                    <span className="rounded-[var(--radius-ctl)] border border-rule bg-surface-2 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-ink-2">
+                    <span className="rounded-[var(--radius-sm)] border border-border-strong bg-sunken px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-ink-2">
                       {t(`admin.${x.tier}`)}
                     </span>
                     <span
                       className={cn(
                         "flex items-center gap-1.5 text-[11.5px] font-medium",
-                        x.lifecycle === "active" ? "text-ok" : "text-med-ink",
+                        x.lifecycle === "active" ? "text-ok-ink" : "text-med-ink",
                       )}
                     >
                       <span
@@ -96,7 +96,7 @@ export default async function AdminPage({
                   </span>
                 </div>
 
-                <dl className="grid grid-cols-4 gap-x-4 gap-y-2 border-y border-line py-3">
+                <dl className="grid grid-cols-4 gap-x-4 gap-y-2 border-y border-border py-3">
                   {[
                     [t("dashboard.openCases"), fmtNum(counts.open, locale), counts.critical > 0],
                     [t("severity.critical"), fmtNum(counts.critical, locale), counts.critical > 0],
@@ -126,7 +126,7 @@ export default async function AdminPage({
                           {fmtNum(domainQuota.usage ?? 0, locale)} /{" "}
                           {fmtNum(domainQuota.usageOf, locale)}
                           {domainQuota.overridden ? (
-                            <span className="ms-1.5 rounded-[2px] border border-accent-line bg-accent-soft px-1 py-px font-sans text-[9.5px] font-bold uppercase tracking-wider text-accent-ink">
+                            <span className="ms-1.5 rounded-[2px] border border-accent-border bg-accent-subtle px-1 py-px font-sans text-[9.5px] font-bold uppercase tracking-wider text-accent-text">
                               {t("admin.overridden")}
                             </span>
                           ) : null}

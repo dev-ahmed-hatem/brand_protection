@@ -73,7 +73,7 @@ export default async function LoginPage({
               <Link href={`/${locale}/console`} className="text-accent hover:underline">
                 {t("app.operator")}
               </Link>
-              <span aria-hidden className="text-rule">
+              <span aria-hidden className="text-border-strong">
                 ·
               </span>
               <Link href={`/${locale}/portal`} className="text-accent hover:underline">

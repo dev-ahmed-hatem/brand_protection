@@ -1,31 +1,26 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import {
-  Amiri,
-  IBM_Plex_Mono,
-  IBM_Plex_Sans,
-  IBM_Plex_Sans_Arabic,
-  Source_Serif_4,
-} from "next/font/google";
+import { IBM_Plex_Mono, IBM_Plex_Sans, IBM_Plex_Sans_Arabic } from "next/font/google";
 import { LOCALES, dirOf, isLocale, makeT } from "@/i18n";
+import { RAIL_INIT_SCRIPT } from "@/components/chrome/nav";
 import "../globals.css";
 
 /* Type system.
  *
- * IBM Plex Sans / Plex Sans Arabic / Plex Mono are one designed family, so
- * the Arabic body is drawn against the Latin rather than merely substituted
- * — which matters when the same table is read in both directions.
+ * Three faces, one designed family: IBM Plex Sans, its Arabic companion and
+ * Plex Mono. Hierarchy comes from weight and tracking, not from a second
+ * typeface — a serif display over a product UI read as a printed document
+ * rather than a tool.
  *
- * Display is a serif in both scripts, and that pairing is the point:
- * Source Serif 4 for Latin, Amiri for Arabic. Amiri is a Naskh book face,
- * so the Arabic gets the same serif-display-over-sans-body tension the
- * Latin has instead of setting headings and body in one sans. Its metrics
- * differ enough from Source Serif that the Arabic display size and leading
- * are tuned separately — see the Arabic block in globals.css. */
+ * Mono is reserved for identifiers and figures, where it is functional: it
+ * is what makes a homoglyph or an inserted hyphen visible.
+ *
+ * Keeping the set this small is also the cheapest performance win
+ * available: three families, no serif, no separate display face. */
 
 const plexSans = IBM_Plex_Sans({
   subsets: ["latin"],
-  weight: ["400", "500", "600"],
+  weight: ["400", "500", "600", "700"],
   variable: "--font-plex-sans",
   display: "swap",
 });
@@ -41,22 +36,6 @@ const plexMono = IBM_Plex_Mono({
   subsets: ["latin"],
   weight: ["400", "500"],
   variable: "--font-plex-mono",
-  display: "swap",
-});
-
-const sourceSerif = Source_Serif_4({
-  subsets: ["latin"],
-  weight: ["400", "600", "700"],
-  style: ["normal", "italic"],
-  variable: "--font-source-serif",
-  display: "swap",
-});
-
-/** Arabic display face. Only 400 and 700 exist; display uses 700. */
-const amiri = Amiri({
-  subsets: ["arabic", "latin"],
-  weight: ["400", "700"],
-  variable: "--font-amiri",
   display: "swap",
 });
 
@@ -92,8 +71,14 @@ export default async function LocaleLayout({
     <html
       lang={locale}
       dir={dirOf(locale)}
-      className={`${plexSans.variable} ${plexArabic.variable} ${plexMono.variable} ${sourceSerif.variable} ${amiri.variable}`}
+      className={`${plexSans.variable} ${plexArabic.variable} ${plexMono.variable}`}
     >
+      <head>
+        {/* Applies the stored nav-rail width before first paint, so the
+            rail never flashes open then snap shut. ~90 bytes inline, no
+            network request, and it runs before the body exists. */}
+        <script dangerouslySetInnerHTML={{ __html: RAIL_INIT_SCRIPT }} />
+      </head>
       <body>{children}</body>
     </html>
   );

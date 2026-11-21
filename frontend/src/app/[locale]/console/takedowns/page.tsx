@@ -3,76 +3,267 @@ import { notFound } from "next/navigation";
 import { isLocale, makeT } from "@/i18n";
 import { listTakedowns, listTenants, takedownPipeline } from "@/lib/data";
 import { CURRENT_USER } from "@/lib/mock/tenants";
-import { age, fmtNum, sevHex } from "@/lib/format";
+import { age, fmtNum } from "@/lib/format";
+import {
+  makeHref,
+  paginate,
+  readTableState,
+  sortRows,
+  toggleInList,
+  type RawParams,
+} from "@/lib/tableState";
+import { DataTable, tableLabels, type Column } from "@/components/ui/DataTable";
 import {
   Button,
   Card,
   CardBody,
   CardHead,
-  EmptyState,
+  FilterChip,
   Identifier,
   Meter,
   Note,
+  Num,
   SectionHead,
   SeverityChip,
   StatTile,
-  TD,
-  TH,
-  TableWrap,
   TenantMark,
-  cn,
 } from "@/components/ui/primitives";
 import { PipelineBar } from "@/components/domain/charts";
+import type { Case, Severity, TakedownDraft } from "@/lib/types";
 
 /* Takedown pipeline.
  *
- * The pipeline bar at the top answers "where is the work stuck?" — which in
- * practice is either our approval queue or the provider's inbox, and the
- * two have very different remedies. */
+ * The pipeline bar answers "where is the work stuck?" — which in practice is
+ * either our approval queue or the provider's inbox, and the two have very
+ * different remedies. */
 
-/* Pipeline-state colours, split into fill and ink for the same reason the
- * severity ramp is: a value chosen to read as a 3:1 chart segment does not
- * hold 4.5:1 as label text. `under_review` is the one that proves it — the
- * amber fill is 2.2:1 and would be unreadable as a word. */
+export const instant = false;
+
+/* State colours split into fill and ink, for the same reason the severity
+ * ramp is: a value chosen to read as a 3:1 chart segment does not hold
+ * 4.5:1 as label text. `under_review` proves it — the amber fill is 1.95:1
+ * and would be unreadable as a word. */
 const STATE_FILL: Record<string, string> = {
-  drafted: "#bdb7a9",
-  pending_approval: "#1c5fa8",
-  submitted: "#2d6db0",
-  under_review: "#d9a520",
-  removed: "#1f6b33",
-  rejected: "#93211a",
+  drafted: "#94a3b8",
+  pending_approval: "#2563eb",
+  submitted: "#3b82f6",
+  under_review: "#eab106",
+  removed: "#16a34a",
+  rejected: "#a81c22",
 };
 
 const STATE_INK: Record<string, string> = {
-  drafted: "#5f5a50",
-  pending_approval: "#103a69",
-  submitted: "#235789",
-  under_review: "#7d5c08",
-  removed: "#1b5c2b",
-  rejected: "#731a14",
+  drafted: "#4b5563",
+  pending_approval: "#1d4ed8",
+  submitted: "#1d4ed8",
+  under_review: "#7a5c04",
+  removed: "#15703a",
+  rejected: "#a81c22",
 };
+
+const SEV_RANK: Record<Severity, number> = {
+  critical: 5,
+  high: 4,
+  medium: 3,
+  low: 2,
+  informational: 1,
+};
+
+const PIPELINE_STATES = [
+  "drafted",
+  "pending_approval",
+  "submitted",
+  "under_review",
+  "removed",
+  "rejected",
+] as const;
+
+/** Takedown states and case states overlap but are not identical. */
+function stateLabelKey(s: TakedownDraft["state"]): string {
+  switch (s) {
+    case "drafted":
+      return "state.takedown_drafted";
+    case "removed":
+      return "state.resolved_removed";
+    case "rejected":
+      return "state.resolved_rejected";
+    case "approved":
+    case "acknowledged":
+      return "state.submitted";
+    default:
+      return `state.${s}`;
+  }
+}
+
+type Row = { case: Case; takedown: TakedownDraft };
 
 export default async function TakedownsPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ locale: string }>;
+  searchParams: Promise<RawParams>;
 }) {
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
+  const sp = await searchParams;
   const t = makeT(locale);
+  const base = `/${locale}/console/takedowns`;
 
-  const rows = listTakedowns();
+  const state = readTableState(sp, { defaultSort: "severity", listKeys: ["st", "tenant"] });
+  const href = (patch: Record<string, string | number | null | undefined>) =>
+    makeHref(base, sp, patch);
+
+  const all = listTakedowns();
   const pipeline = takedownPipeline();
   const tenants = listTenants();
 
-  const submitted = rows.filter((r) =>
+  const submitted = all.filter((r) =>
     ["submitted", "acknowledged", "under_review"].includes(r.takedown.state),
   );
-  const removed = rows.filter((r) => r.takedown.state === "removed");
-  const pending = rows.filter((r) => r.takedown.state === "pending_approval");
+  const removed = all.filter((r) => r.takedown.state === "removed");
+  const pending = all.filter((r) => r.takedown.state === "pending_approval");
+
+  const filtered = all
+    .filter((r) => !state.lists.st.length || state.lists.st.includes(r.takedown.state))
+    .filter((r) => !state.lists.tenant.length || state.lists.tenant.includes(r.case.tenantId));
+
+  const sorted = sortRows(filtered, state, {
+    severity: (r) => SEV_RANK[r.case.severity],
+    identifier: (r) => r.case.identifier,
+    provider: (r) => r.takedown.provider,
+    tdstate: (r) => r.takedown.state,
+    drafted: (r) => r.takedown.draftedBy,
+    days: (r) => r.takedown.daysOpen ?? 0,
+  });
+
+  const { rows, page, total } = paginate(sorted, state);
+  const activeFilters = state.lists.st.length + state.lists.tenant.length;
+
+  const columns: Array<Column<Row>> = [
+    {
+      key: "severity",
+      label: t("severity.label"),
+      sortable: true,
+      width: "110px",
+      cell: ({ case: c }) => (
+        <SeverityChip severity={c.severity} label={t(`severity.${c.severity}`)} size="sm" />
+      ),
+    },
+    {
+      key: "identifier",
+      label: t("cases.identifier"),
+      sortable: true,
+      cell: ({ case: c, takedown: td }) => {
+        const tenant = tenants.find((x) => x.id === c.tenantId)!;
+        return (
+          <Link href={`/${locale}/console/cases/${c.id}`} className="flex flex-col gap-0.5">
+            <span className="group-hover:underline">
+              <Identifier value={c.identifier} confusable={c.confusable} />
+            </span>
+            <span className="flex items-center gap-1.5 text-[11px] text-ink-3">
+              <TenantMark mark={tenant.mark} accent={tenant.accent} size="sm" />
+              {tenant.shortName}
+              {td.sandbox ? (
+                <span className="rounded-[var(--radius-xs)] border border-med-ring/35 bg-med-subtle px-1 py-px text-[9.5px] font-bold uppercase tracking-wider text-med-ink">
+                  {t("takedowns.sandbox")}
+                </span>
+              ) : null}
+            </span>
+          </Link>
+        );
+      },
+    },
+    {
+      key: "provider",
+      label: t("caseDetail.provider"),
+      sortable: true,
+      width: "196px",
+      hideBelow: "md",
+      cell: ({ takedown: td }) => (
+        <>
+          <span className="block truncate text-[12.5px] text-ink">{td.provider}</span>
+          <span className="ident block truncate text-[10.5px] text-ink-3">{td.playbook}</span>
+        </>
+      ),
+    },
+    {
+      key: "tdstate",
+      label: t("state.label"),
+      sortable: true,
+      width: "150px",
+      cell: ({ takedown: td }) => (
+        <span
+          className="inline-flex items-center gap-1.5 text-[12px] font-medium"
+          style={{ color: STATE_INK[td.state] }}
+        >
+          <span
+            aria-hidden
+            className="marked inline-block size-2 shrink-0 rounded-full"
+            style={{
+              backgroundColor: STATE_FILL[td.state] ?? "#94a3b8",
+              ["--ring" as string]: STATE_INK[td.state] ?? "rgb(15 23 42 / 0.2)",
+            }}
+          />
+          {t(stateLabelKey(td.state))}
+        </span>
+      ),
+    },
+    {
+      key: "drafted",
+      label: t("caseDetail.actor"),
+      sortable: true,
+      width: "130px",
+      hideBelow: "lg",
+      cell: ({ takedown: td }) => (
+        <>
+          <span className="block truncate text-[12px] text-ink-2">{td.draftedBy}</span>
+          {td.approvedBy ? (
+            <span className="block truncate text-[10.5px] text-ok-ink">✓ {td.approvedBy}</span>
+          ) : null}
+        </>
+      ),
+    },
+    {
+      key: "days",
+      label: t("takedowns.daysOpen"),
+      sortable: true,
+      align: "end",
+      width: "84px",
+      cell: ({ takedown: td }) => (
+        <Num className="text-[12px] text-ink-2">
+          {td.daysOpen != null ? fmtNum(td.daysOpen, locale) : age(td.draftedAt)}
+        </Num>
+      ),
+    },
+    {
+      key: "action",
+      label: "",
+      align: "end",
+      width: "110px",
+      cell: ({ case: c, takedown: td }) =>
+        td.state === "pending_approval" ? (
+          <Button
+            variant="primary"
+            size="sm"
+            disabled={td.draftedBy === CURRENT_USER.name}
+            title={td.draftedBy === CURRENT_USER.name ? t("review.cannotApproveOwn") : undefined}
+          >
+            {t("review.approve")}
+          </Button>
+        ) : (
+          <Link
+            href={`/${locale}/console/cases/${c.id}`}
+            className="t-fast text-[12px] font-medium text-accent-text hover:underline"
+          >
+            {t("common.viewCase")}
+          </Link>
+        ),
+    },
+  ];
 
   return (
-    <div className="flex flex-col gap-5">
+    <>
       <SectionHead title={t("takedowns.title")} caption={t("takedowns.subtitle")} />
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1fr_minmax(0,340px)]">
@@ -82,9 +273,9 @@ export default async function TakedownsPage({
             <PipelineBar
               locale={locale}
               stages={pipeline.map((s) => ({
-                label: t(`state.${s.state === "drafted" ? "takedown_drafted" : s.state === "removed" ? "resolved_removed" : s.state === "rejected" ? "resolved_rejected" : s.state}`),
+                label: t(stateLabelKey(s.state as TakedownDraft["state"])),
                 count: s.count,
-                color: STATE_FILL[s.state] ?? "#bdb7a9",
+                color: STATE_FILL[s.state] ?? "#94a3b8",
               }))}
             />
           </CardBody>
@@ -104,9 +295,9 @@ export default async function TakedownsPage({
                       <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-ink">
                         {locale === "ar" ? x.nameAr : x.name}
                       </span>
-                      <span className="num shrink-0 text-[12px] text-ink-2">
+                      <Num className="shrink-0 text-[12px] text-ink-2">
                         {fmtNum(x.takedownsUsed, locale)} / {fmtNum(x.takedownsAllowed!, locale)}
-                      </span>
+                      </Num>
                     </div>
                     <Meter
                       value={x.takedownsUsed}
@@ -142,114 +333,54 @@ export default async function TakedownsPage({
       </Card>
 
       <Card>
-        <CardHead title={t("takedowns.title")} caption={`${rows.length} ${t("common.results")}`} dense />
-        <CardBody pad={false} className="px-2 py-2">
-          {rows.length ? (
-            <TableWrap>
-              <thead>
-                <tr>
-                  <TH width="92px">{t("severity.label")}</TH>
-                  <TH>{t("cases.identifier")}</TH>
-                  <TH width="188px">{t("caseDetail.provider")}</TH>
-                  <TH width="128px">{t("state.label")}</TH>
-                  <TH width="124px">{t("caseDetail.actor")}</TH>
-                  <TH width="76px" align="end">
-                    {t("takedowns.daysOpen")}
-                  </TH>
-                  <TH width="104px" align="end" />
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map(({ case: c, takedown: td }) => {
-                  const tenant = tenants.find((x) => x.id === c.tenantId)!;
-                  const isOwn = td.draftedBy === CURRENT_USER.name;
-                  return (
-                    <tr key={td.id} className="row-hover">
-                      <TD>
-                        <SeverityChip severity={c.severity} label={t(`severity.${c.severity}`)} size="sm" />
-                      </TD>
-                      <TD>
-                        <Link href={`/${locale}/console/cases/${c.id}`} className="group flex flex-col gap-0.5">
-                          <span className="group-hover:underline">
-                            <Identifier value={c.identifier} confusable={c.confusable} />
-                          </span>
-                          <span className="flex items-center gap-1.5 text-[11px] text-ink-3">
-                            <TenantMark mark={tenant.mark} accent={tenant.accent} size="sm" />
-                            {tenant.shortName}
-                            {td.sandbox ? (
-                              <span className="rounded-[2px] border border-med/40 bg-med-soft px-1 py-px text-[9.5px] font-bold uppercase tracking-wider text-med-ink">
-                                {t("takedowns.sandbox")}
-                              </span>
-                            ) : null}
-                          </span>
-                        </Link>
-                      </TD>
-                      <TD>
-                        <span className="block truncate text-[12.5px] text-ink">{td.provider}</span>
-                        <span className="ident block truncate text-[10.5px] text-ink-3">
-                          {td.playbook}
-                        </span>
-                      </TD>
-                      <TD>
-                        <span
-                          className="inline-flex items-center gap-1.5 text-[12px] font-medium"
-                          style={{ color: STATE_INK[td.state] ?? undefined }}
-                        >
-                          <span
-                            aria-hidden
-                            className="marked inline-block size-2 shrink-0 rounded-[1px]"
-                            style={{
-                              backgroundColor: STATE_FILL[td.state] ?? sevHex.informational,
-                              ["--ring" as string]: STATE_INK[td.state] ?? "rgba(21,20,15,0.2)",
-                            }}
-                          />
-                          {t(`state.${td.state === "drafted" ? "takedown_drafted" : td.state === "removed" ? "resolved_removed" : td.state === "rejected" ? "resolved_rejected" : td.state === "approved" || td.state === "acknowledged" ? "submitted" : td.state}`)}
-                        </span>
-                      </TD>
-                      <TD>
-                        <span className="block truncate text-[12px] text-ink-2">{td.draftedBy}</span>
-                        {td.approvedBy ? (
-                          <span className="block truncate text-[10.5px] text-ink-3">
-                            ✓ {td.approvedBy}
-                          </span>
-                        ) : null}
-                      </TD>
-                      <TD align="end">
-                        <span className="num text-[12px] text-ink-2">
-                          {td.daysOpen != null ? fmtNum(td.daysOpen, locale) : age(td.draftedAt)}
-                        </span>
-                      </TD>
-                      <TD align="end">
-                        {td.state === "pending_approval" ? (
-                          <Button
-                            variant="primary"
-                            size="sm"
-                            disabled={isOwn}
-                            title={isOwn ? t("review.cannotApproveOwn") : undefined}
-                          >
-                            {t("review.approve")}
-                          </Button>
-                        ) : (
-                          <Link
-                            href={`/${locale}/console/cases/${c.id}`}
-                            className="text-[12px] font-medium text-accent hover:underline"
-                          >
-                            {t("common.viewCase")}
-                          </Link>
-                        )}
-                      </TD>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </TableWrap>
-          ) : (
-            <EmptyState title={t("common.noResults")} hint={t("common.noResultsHint")} />
-          )}
-        </CardBody>
+        <CardHead
+          title={t("takedowns.title")}
+          dense
+          trailing={
+            <div className="flex flex-wrap items-center gap-1.5">
+              {PIPELINE_STATES.map((s) => (
+                <FilterChip
+                  key={s}
+                  href={href({ st: toggleInList(state.lists.st, s), page: null })}
+                  active={state.lists.st.includes(s)}
+                >
+                  {t(stateLabelKey(s))}
+                </FilterChip>
+              ))}
+              {activeFilters ? (
+                <Link
+                  href={base}
+                  className="t-fast ms-1 text-[12.5px] font-medium text-accent-text hover:underline"
+                >
+                  {t("common.clearAll")}
+                </Link>
+              ) : null}
+            </div>
+          }
+        />
+        <DataTable
+          rows={rows}
+          columns={columns}
+          state={state}
+          page={page}
+          total={total}
+          href={href}
+          labels={tableLabels(t)}
+          rowKey={(r) => r.takedown.id}
+          minWidth="1020px"
+          emptyAction={
+            activeFilters ? (
+              <Link href={base}>
+                <Button size="sm" variant="subtle">
+                  {t("common.clearAll")}
+                </Button>
+              </Link>
+            ) : undefined
+          }
+        />
       </Card>
 
       <Note tone="accent">{t("takedowns.sandboxNote")}</Note>
-    </div>
+    </>
   );
 }

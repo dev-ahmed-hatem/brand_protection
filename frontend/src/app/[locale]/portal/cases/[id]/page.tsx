@@ -1,9 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { isLocale, makeT } from "@/i18n";
-import { portalCase, portalCases, portalTenantId } from "@/lib/data";
+import { portalCase, portalTenantId } from "@/lib/data";
 import { ALL_CASES } from "@/lib/mock/cases";
-import { PORTAL_USER } from "@/lib/mock/tenants";
 import { fmtDate, fmtDateTime, fmtNum } from "@/lib/format";
 import {
   Button,
@@ -21,7 +20,6 @@ import {
   TD,
   TH,
   TableWrap,
-  cn,
 } from "@/components/ui/primitives";
 import { CapturedPageMock } from "@/components/domain/evidence";
 
@@ -97,7 +95,7 @@ export default async function PortalCaseDetail({
             ) : null}
           </div>
 
-          <dl className="grid grid-cols-2 gap-x-6 gap-y-3 border-t border-line pt-3.5 sm:grid-cols-4">
+          <dl className="grid grid-cols-2 gap-x-6 gap-y-3 border-t border-border pt-3.5 sm:grid-cols-4">
             {(
               [
                 [t("cases.detected"), fmtDate(kase.firstDetected, locale), "num"],
@@ -118,7 +116,7 @@ export default async function PortalCaseDetail({
       </Card>
 
       {confirmed ? (
-        <Card className="border-ok/35 bg-ok-soft/40">
+        <Card className="border-ok/35 bg-ok-subtle/40">
           <CardBody className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
             <div>
               <p className="label">{t("portal.confirmed")}</p>
@@ -244,14 +242,14 @@ export default async function PortalCaseDetail({
             <p className="py-2 text-[13px] text-ink-3">{t("common.noResults")}</p>
           )}
 
-          <div className="flex flex-col gap-2 border-t border-line pt-4">
+          <div className="flex flex-col gap-2 border-t border-border pt-4">
             <label className="label" htmlFor="portal-comment">
               {t("portal.addComment")}
             </label>
             <textarea
               id="portal-comment"
               rows={3}
-              className="w-full rounded-[var(--radius-ctl)] border border-rule bg-surface px-3 py-2 text-[13px] text-ink placeholder:text-muted"
+              className="w-full rounded-[var(--radius-sm)] border border-border-strong bg-surface px-3 py-2 text-[13px] text-ink placeholder:text-muted"
               placeholder={t("portal.commentHint")}
             />
             <div className="flex justify-end">

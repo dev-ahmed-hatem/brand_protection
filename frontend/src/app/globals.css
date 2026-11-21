@@ -1,116 +1,142 @@
 @import "tailwindcss";
 
-/* ──────────────────────────────────────────────────────────────────────
+/* ──────────────────────────────────────────────────────────────────────────
    Brand Protection Platform — design tokens
-   Direction: editorial / document-grade.
 
-   Rules this file enforces, deliberately:
-     · Warm paper ground, never pure #fff or #000.
-     · Four surface tones so depth comes from layering, not shadow.
-       Shadows are reserved for things that genuinely float (menus).
-     · Hairline rules carry structure, at three graded weights.
-     · One accent (institutional blue). Severity is the only other colour.
-     · Severity is NEVER colour-only — always a text label, and every
-       swatch carries a ring so its boundary survives a light fill.
+   Direction: modern precision instrument. Cool neutral content under a dark
+   navigation rail, soft layered elevation, 10px radii, one confident accent.
+
+   Tokens are SEMANTIC, not literal. `--color-surface`, not `--color-white`.
+   A dark theme later means redefining the ~30 values in this block and
+   changing no components.
+
+   Hard rules:
+     · No bevels, no inset highlights, no texture. Depth is elevation.
+     · One accent. Severity and status are the only other colour.
+     · Severity is never colour-only — always a label, and every mark
+       carries a ring so a light fill is still a defined shape.
+     · Motion is transform/opacity only. Never width, height, top or left.
      · All spacing in logical properties so RTL needs no per-component work.
-   ────────────────────────────────────────────────────────────────────── */
+   ────────────────────────────────────────────────────────────────────────── */
 
 @theme {
-  /* ── Ink ───────────────────────────────────────────────────────────────
-     Every value below holds >= 4.5:1 on all four surfaces, except `muted`,
-     which is for placeholders and em-dashes and is used only on `surface`
-     and `surface-2` (4.9 and 4.5). Do not put `muted` on `page` or inset. */
-  --color-ink:       #15140f;
-  --color-ink-2:     #45433e;
-  --color-ink-3:     #656158;
-  --color-muted:     #726e64;
+  /* ── Surfaces ─────────────────────────────────────────────────────────── */
+  --color-page:    #f7f8fa;  /* app ground */
+  --color-surface: #ffffff;  /* card — raised */
+  --color-sunken:  #f1f3f7;  /* fill inside a card */
+  --color-inset:   #e7eaf0;  /* recessed: tracks, wells, code */
 
-  /* ── Paper ─────────────────────────────────────────────────────────────
-     A real stack: the page is the darkest ordinary tone, cards lift off it,
-     insets sink back into it. This is what replaces drop shadows. */
-  --color-page:      #e8e5de;  /* ground */
-  --color-surface:   #fcfbf8;  /* card — lifted */
-  --color-surface-2: #f3f1ea;  /* subtle fill inside a card */
-  --color-surface-3: #e6e2d9;  /* inset / recessed */
-  --color-sunken:    #ddd8cc;  /* wells: code blocks, captured payloads */
+  /* ── Borders, three weights ───────────────────────────────────────────── */
+  --color-border-subtle: #eef0f4;  /* row separators */
+  --color-border:        #e2e6ed;  /* card edges, fields */
+  --color-border-strong: #cfd5e0;  /* table heads, dividers */
 
-  /* ── Structure — three graded rule weights ───────────────────────────── */
-  --color-hairline:  #e0dcd3;  /* lightest: row separators inside a card */
-  --color-line:      #d6d1c6;  /* default: card edges, field borders */
-  --color-rule:      #bdb7a9;  /* strongest: table heads, section breaks */
+  /* ── Text. Every value >= 4.5:1 on page, surface, sunken and inset. ───── */
+  --color-ink:    #0f172a;
+  --color-ink-2:  #475569;
+  --color-ink-3:  #5b6678;
+  --color-muted:  #5f6a7d;
 
-  /* ── Accent — institutional blue ─────────────────────────────────────── */
-  --color-accent:      #1c5fa8;
-  --color-accent-ink:  #103a69;
-  --color-accent-soft: #dde8f5;
-  --color-accent-line: #a9c6e3;
+  /* ── Navigation rail (dark chrome) ────────────────────────────────────── */
+  --color-nav:         #0f1420;
+  --color-nav-raised:  #161d2d;
+  --color-nav-hover:   #1a2233;
+  --color-nav-border:  #222c40;
+  --color-nav-text:    #e8ecf4;
+  --color-nav-dim:     #9aa6bd;
+  --color-nav-accent:  #60a5fa;
+
+  /* ── Accent ────────────────────────────────────────────────────────────
+     `accent` is a FILL (white label on it = 5.17:1). `accent-text` is the
+     darker step for links and inline text, which needs 4.5:1 on insets. */
+  --color-accent:        #2563eb;
+  --color-accent-hover:  #1d4ed8;
+  --color-accent-text:   #1d4ed8;
+  --color-accent-subtle: #eff4ff;
+  --color-accent-border: #c3d4fb;
 
   /* ── Severity ──────────────────────────────────────────────────────────
-     A STATUS palette in three parts. Validated with the palette checker
-     against the card surface: adjacent pairs clear the CVD floor AND the
-     normal-vision floor (worst pair ΔE 15.3 normal / 13.3 protan), and the
-     order is carried by lightness so it survives all three CVD types.
+     A STATUS palette in three parts, validated with the palette checker
+     against white: adjacent pairs clear the CVD floor (15.4 deutan) AND the
+     normal-vision floor (17.2), with order carried by lightness so it
+     survives all three CVD types.
 
-     Why three sets, not one — this is load-bearing, do not collapse it:
-       `-mark`  fill for swatches, spines, chart bars.
-       `-ring`  1px boundary drawn on every mark. The medium step is a light
-                amber (2.17:1) because separating it from `high` requires
-                that lightness; the ring is what keeps the mark legible on
-                any surface, so contrast never rests on the fill alone.
-       `-ink`   text. >= 4.5:1 on all four surfaces.
-     Never use a `-mark` value for text, or an `-ink` value for a large fill.
+     Why three sets — load-bearing, do not collapse:
+       plain   fill for dots, spines, chart bars.
+       -ring   1px boundary on every mark. `med` is a bright yellow (1.95:1)
+               because separating it from `high` demands that lightness, so
+               the mark's legibility rests on its ring, never its fill.
+       -ink    text. >= 4.5:1 on all four light surfaces.
+     Never use a fill value for text, or an `-ink` value for a large fill. */
+  --color-crit: #a81c22;
+  --color-high: #e05c0e;
+  --color-med:  #eab106;
+  --color-low:  #2563eb;
+  --color-info: #64748b;
+  --color-ok:   #16a34a;
 
-     Severity is never carried by colour alone anywhere in this UI: every
-     chip pairs swatch with word, every chart segment is directly labelled. */
+  --color-crit-ring: #7f1419;
+  --color-high-ring: #9a3d08;
+  --color-med-ring:  #7a5c04;
+  --color-low-ring:  #1d4ed8;
+  --color-info-ring: #4b5563;
+  --color-ok-ring:   #15703a;
 
-  --color-crit: #93211a;
-  --color-high: #c45a18;
-  --color-med:  #d9a520;
-  --color-low:  #2d6db0;
-  --color-info: #7e786a;
-  --color-ok:   #1f6b33;
+  --color-crit-ink: #a81c22;
+  --color-high-ink: #9a3d08;
+  --color-med-ink:  #7a5c04;
+  --color-low-ink:  #1d4ed8;
+  --color-info-ink: #4b5563;
+  --color-ok-ink:   #15703a;
 
-  --color-crit-ring: #731a14;
-  --color-high-ring: #9c4512;
-  --color-med-ring:  #8a6508;
-  --color-low-ring:  #235789;
-  --color-info-ring: #5f5a50;
-
-  --color-crit-ink: #731a14;
-  --color-high-ink: #9c4512;
-  --color-med-ink:  #7d5c08;
-  --color-low-ink:  #235789;
-  --color-info-ink: #5f5a50;
-  --color-ok-ink:   #1b5c2b;
-
-  --color-crit-soft: #f7e5e2;
-  --color-high-soft: #faeade;
-  --color-med-soft:  #f9f0d6;
-  --color-low-soft:  #e3ecf7;
-  --color-info-soft: #eeebe3;
-  --color-ok-soft:   #dfeee2;
+  --color-crit-subtle: #fdeceb;
+  --color-high-subtle: #fdf0e6;
+  --color-med-subtle:  #fdf6e0;
+  --color-low-subtle:  #eff4ff;
+  --color-info-subtle: #f1f3f7;
+  --color-ok-subtle:   #e8f6ec;
 
   /* ── Type ──────────────────────────────────────────────────────────────
-     Latin: Source Serif 4 display over IBM Plex Sans body.
-     Arabic: Amiri display over IBM Plex Sans Arabic body — the same
-     serif-over-sans tension, using a Naskh book face as the display voice
-     rather than reusing the sans for both. */
+     One family per script, differentiated by weight and tracking. No serif:
+     a serif display over a product UI is what read as a printed document.
+     Mono is reserved for identifiers and figures, where it is functional —
+     it makes a homoglyph or an extra hyphen visible. */
   --font-sans:   var(--font-plex-sans), ui-sans-serif, system-ui, sans-serif;
-  --font-serif:  var(--font-source-serif), Georgia, "Times New Roman", serif;
   --font-mono:   var(--font-plex-mono), ui-monospace, "Cascadia Code", monospace;
   --font-arabic: var(--font-plex-arabic), var(--font-plex-sans), sans-serif;
-  --font-naskh:  var(--font-amiri), "Noto Naskh Arabic", Georgia, serif;
 
-  --radius-card: 4px;
-  --radius-ctl:  3px;
+  /* ── Radii ─────────────────────────────────────────────────────────────── */
+  --radius-xs:   4px;
+  --radius-sm:   6px;
+  --radius-md:   10px;
+  --radius-lg:   14px;
+  --radius-pill: 999px;
+
+  /* ── Elevation. Two-layer, low-alpha, cool-tinted. ────────────────────── */
+  --shadow-xs: 0 1px 2px rgb(15 23 42 / 0.04);
+  --shadow-sm: 0 1px 3px rgb(15 23 42 / 0.06), 0 1px 2px rgb(15 23 42 / 0.04);
+  --shadow-md: 0 4px 12px rgb(15 23 42 / 0.07), 0 1px 3px rgb(15 23 42 / 0.05);
+  --shadow-lg: 0 12px 32px rgb(15 23 42 / 0.12), 0 2px 8px rgb(15 23 42 / 0.06);
+
+  /* ── Motion ────────────────────────────────────────────────────────────
+     Two durations and one curve, used everywhere. Anything longer than
+     200ms in a data tool reads as lag, not polish. */
+  --ease-out: cubic-bezier(0.2, 0.6, 0.3, 1);
 }
 
-/* ── Base ─────────────────────────────────────────────────────────────── */
+/* Durations live outside @theme — they are not utility-generating. */
+:root {
+  --dur-fast: 120ms;
+  --dur: 160ms;
+}
+
+/* ── Base ─────────────────────────────────────────────────────────────────── */
 
 html {
   background: var(--color-page);
-  /* Keeps the 4px baseline rhythm honest on fractional device ratios. */
   text-size-adjust: 100%;
+  /* Offsets in-page anchor jumps past the sticky header. */
+  scroll-padding-block-start: 5rem;
 }
 
 body {
@@ -118,99 +144,64 @@ body {
   color: var(--color-ink);
   font-family: var(--font-sans);
   font-size: 14px;
-  line-height: 1.55;
+  line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
-  font-feature-settings: "kern" 1, "liga" 1;
+  font-feature-settings: "kern" 1, "liga" 1, "cv05" 1;
 }
 
-/* Paper grain.
-   A single tile of fractal noise at very low opacity, on the page ground
-   only — never over cards, where it would fight small text. This is the
-   cheapest thing that reads as printed stock rather than as a screen, and
-   it is one of the clearest signals that a human chose the surface. Kept
-   under 3% alpha: visible as texture, never as dirt. */
-body::before {
-  content: "";
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  opacity: 0.028;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E");
-}
-body > * { position: relative; z-index: 1; }
-
-@media print {
-  body::before { display: none; }
-}
-
-/* ── Arabic ───────────────────────────────────────────────────────────────
-   Arabic is not the Latin scale with different glyphs. Naskh needs more
-   vertical room and reads small at a given px size, so body steps up a
-   point and leading opens considerably. Set here once, rather than with
-   per-component Arabic overrides. */
-
+/* Arabic needs more vertical room and reads small at a given px size. */
 html[dir="rtl"] body {
   font-family: var(--font-arabic);
   font-size: 15px;
-  line-height: 1.85;
+  line-height: 1.75;
 }
 
-/* ── Display face ─────────────────────────────────────────────────────────
-   The single strongest signal that this is a document and not a generic
-   SaaS dashboard. */
+/* ── Display ────────────────────────────────────────────────────────────────
+   Weight and negative tracking carry the hierarchy. The optical-size and
+   tracking adjustments are what separate this from "bold body text". */
 .display {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-weight: 600;
-  letter-spacing: -0.012em;
+  letter-spacing: -0.021em;
   color: var(--color-ink);
 }
-
-/* Amiri carries the Arabic display voice. It sets noticeably smaller than
-   Source Serif at the same px, hence the size bump; and it needs looser
-   leading than the Latin headings or the ascenders collide. */
 html[dir="rtl"] .display {
-  font-family: var(--font-naskh);
-  font-weight: 700;
-  font-size: 1.14em;
-  line-height: 1.5;
+  font-family: var(--font-arabic);
+  font-weight: 600;
   letter-spacing: 0;
 }
 
-/* Small-caps field label. Every column head and metric caption.
-   Arabic has no case, so uppercase is a no-op and the tracking that makes
-   Latin small-caps legible actively harms Arabic joins — both are reset. */
+/* Field label / column head. Modest tracking — the wide letterspacing of a
+   true small-cap is what dates an interface. Arabic has no case, so both
+   the casing and the tracking are reset. */
 .label {
   display: inline-block;
   font-family: var(--font-sans);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.085em;
+  letter-spacing: 0.035em;
   text-transform: uppercase;
   color: var(--color-ink-3);
 }
 html[dir="rtl"] .label {
   font-family: var(--font-arabic);
-  font-size: 11.5px;
-  font-weight: 600;
+  font-size: 12px;
   letter-spacing: 0;
   text-transform: none;
 }
 
-/* ── Bidirectional numerics — the load-bearing RTL rule ──────────────────
-   `unicode-bidi: isolate` is the important part. Without it, a composite
-   run like "115 / 130" inside Arabic text is reordered by the bidi
-   algorithm to "130 / 115", because the slash is a neutral character and
-   takes the paragraph's RTL direction. Isolation makes each numeric span a
-   self-contained LTR run, so what you wrote is what renders.
+/* ── Bidirectional numerics — the load-bearing RTL rule ───────────────────
+   `unicode-bidi: isolate` is the important part. Without it, a composite run
+   like "115 / 130" inside Arabic text is reordered to "130 / 115", because
+   the slash is a neutral character and takes the paragraph's RTL direction.
+   Isolation makes each numeric span a self-contained LTR run.
 
-   There is deliberately NO `text-align` here. An earlier version set
-   `text-align: start`, which resolved `start` against the span's own LTR
-   direction and pinned every stat-tile number to the left edge in Arabic
-   while its caption sat right. Alignment must come from the parent: table
-   cells align their own content, and stretched flex children get
-   `self-start` at the call site. */
+   There is deliberately NO `text-align` here. Setting `text-align: start`
+   resolves `start` against the span's own LTR direction and pins every
+   stat-tile number to the left edge in Arabic while its caption sits right.
+   Alignment comes from the parent: table cells align their own content, and
+   stretched flex children get `self-start` at the call site. */
 .num {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
@@ -219,10 +210,7 @@ html[dir="rtl"] .label {
   unicode-bidi: isolate;
 }
 
-/* Domains, hashes, identifiers, IPs, ASNs, punycode.
-   Mono is load-bearing: it is what makes a homoglyph or an inserted hyphen
-   visible, which is the entire job. Isolated for the same reason as .num —
-   a domain is a left-to-right token no matter what surrounds it. */
+/* Domains, hashes, IPs, ASNs, punycode. Mono is functional here. */
 .ident {
   font-family: var(--font-mono);
   font-size: 0.92em;
@@ -232,54 +220,131 @@ html[dir="rtl"] .label {
   unicode-bidi: isolate;
 }
 
-/* Mixed Arabic prose containing a Latin or numeric token. Isolates the
-   token without changing the paragraph direction. */
 .bidi { unicode-bidi: isolate; }
 
-/* ── Focus: visible, never removed (NFR-UX-01) ──────────────────────────
-   Two-tone ring so focus is legible on both pale cards and the darker
-   page ground. */
+/* ── Focus ────────────────────────────────────────────────────────────────
+   A two-tone ring: white inner halo plus accent outer, so focus is visible
+   on white cards, grey fills and the dark nav rail alike. Never removed. */
 :focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
-  border-radius: 2px;
+  border-radius: var(--radius-xs);
 }
-.focus-inset:focus-visible { outline-offset: -2px; }
-
-/* ── Interaction ────────────────────────────────────────────────────────
-   Rows tint with warmed paper rather than grey, so hover reads as ink
-   soaking in rather than as a UI state. */
-.row-hover { transition: background-color 110ms ease-out; }
-.row-hover:hover { background-color: color-mix(in oklab, var(--color-accent) 4%, var(--color-surface-2)); }
-
-/* ── Scrollbars, quietly ────────────────────────────────────────────────── */
-* { scrollbar-width: thin; scrollbar-color: var(--color-rule) transparent; }
-*::-webkit-scrollbar { width: 10px; height: 10px; }
-*::-webkit-scrollbar-thumb {
-  background: var(--color-rule); border-radius: 10px;
-  border: 3px solid var(--color-page);
+.on-dark :focus-visible,
+.on-dark:focus-visible {
+  outline-color: var(--color-nav-accent);
 }
-*::-webkit-scrollbar-track { background: transparent; }
 
-/* ── Utilities ──────────────────────────────────────────────────────────── */
+/* Skip link — visible only once focused. */
+.skip-link {
+  position: fixed;
+  inset-block-start: 0.5rem;
+  inset-inline-start: 0.5rem;
+  z-index: 100;
+  transform: translateY(-200%);
+  transition: transform var(--dur) var(--ease-out);
+}
+.skip-link:focus-visible { transform: translateY(0); }
 
-/* Severity spine — the 3px bar at the inline start of a case row. */
+/* ── Motion ───────────────────────────────────────────────────────────────
+   Only `transform` and `opacity` are animated anywhere in this codebase.
+   Both are compositor properties: they never trigger layout or paint, so
+   they cost effectively nothing and cannot jank a long table. Colour is
+   transitioned too (cheap, paint-only on a small area). */
+.t-fast { transition: color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out); }
+.t-base { transition: color var(--dur) var(--ease-out), background-color var(--dur) var(--ease-out), border-color var(--dur) var(--ease-out), opacity var(--dur) var(--ease-out), transform var(--dur) var(--ease-out), box-shadow var(--dur) var(--ease-out); }
+
+/* Press feedback. 1px is enough to feel mechanical without moving layout. */
+.press:active:not(:disabled) { transform: translateY(0.5px); }
+
+/* Card lift on hover, for cards that are themselves links. */
+.lift { will-change: transform; }
+.lift:hover { transform: translateY(-1px); box-shadow: var(--shadow-md); }
+
+/* Panel entrance, used for menus and popovers. */
+@keyframes pop-in {
+  from { opacity: 0; transform: translateY(-4px) scale(0.985); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+.pop-in { animation: pop-in var(--dur) var(--ease-out); }
+
+/* Skeleton shimmer. Animates `transform` on a pseudo-element, not
+   `background-position`, which would repaint on every frame. */
+@keyframes shimmer { 100% { transform: translateX(100%); } }
+.skeleton { position: relative; overflow: hidden; background: var(--color-inset); }
+.skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.55), transparent);
+  animation: shimmer 1.4s infinite;
+}
+html[dir="rtl"] .skeleton::after { animation-direction: reverse; }
+
+/* ── Interaction surfaces ─────────────────────────────────────────────────── */
+
+/* Table rows. Tinted with the accent at very low alpha so hover reads as
+   "selected", not "greyed out". */
+.row-hover { transition: background-color var(--dur-fast) var(--ease-out); }
+.row-hover:hover { background-color: color-mix(in oklab, var(--color-accent) 4%, var(--color-surface)); }
+
+/* ── Severity marks ─────────────────────────────────────────────────────── */
+
+/* Every severity swatch and chart bar: a 1px inner boundary in a darker
+   shade of its own hue, so a light fill is still a defined mark. Set
+   `--ring` alongside the background colour. */
+.marked { box-shadow: inset 0 0 0 1px var(--ring, rgb(15 23 42 / 0.16)); }
+
+/* Severity spine on a row. */
 .spine { box-shadow: inset 3px 0 0 0 currentColor; }
 html[dir="rtl"] .spine { box-shadow: inset -3px 0 0 0 currentColor; }
 
-/* Every severity swatch and chart bar gets this: a 1px inner boundary in a
-   darker shade of its own hue, so a light fill is still a defined mark.
-   Set `--ring` alongside the background colour. */
-.marked { box-shadow: inset 0 0 0 1px var(--ring, rgba(21, 20, 15, 0.22)); }
+/* ── Navigation rail collapse ─────────────────────────────────────────────
+   Driven entirely by a `data-rail` attribute on <html>, which a tiny inline
+   script sets before first paint. Deliberately NOT React state:
 
-/* A well: content that belongs below the surface — captured payloads,
-   provider correspondence, code. */
-.well {
-  background: var(--color-sunken);
-  box-shadow: inset 0 1px 2px rgba(21, 20, 15, 0.06);
+     · no hydration mismatch, because the server never guesses the value;
+     · no cascading render from a setState-in-effect;
+     · no width flash on load, because the attribute is already correct
+       when the first frame paints.
+
+   The width transition is safe to leave on: it cannot fire during load
+   (there is no change to animate) and only runs on an explicit click. */
+.rail { inline-size: 232px; }
+[data-rail="collapsed"] .rail { inline-size: 60px; }
+
+[data-rail="collapsed"] .rail-wide { display: none !important; }
+.rail-narrow { display: none; }
+[data-rail="collapsed"] .rail-narrow { display: block; }
+[data-rail="collapsed"] .rail-item { justify-content: center; padding-inline: 0; }
+[data-rail="collapsed"] .rail-head { justify-content: center; }
+
+/* ── Scrollbars ───────────────────────────────────────────────────────────
+   Thin, inset from the edge, invisible until the region is hovered. The
+   dark rail gets its own treatment via `.on-dark`. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border-strong) transparent;
 }
+*::-webkit-scrollbar { width: 11px; height: 11px; }
+*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-thumb {
+  background-color: color-mix(in oklab, var(--color-border-strong) 70%, transparent);
+  border: 3px solid transparent;
+  border-radius: var(--radius-pill);
+  background-clip: content-box;
+  transition: background-color var(--dur) var(--ease-out);
+}
+*:hover::-webkit-scrollbar-thumb { background-color: var(--color-border-strong); }
+*::-webkit-scrollbar-thumb:hover { background-color: var(--color-muted); }
+*::-webkit-scrollbar-corner { background: transparent; }
 
-/* Print: reports and handouts come off this UI directly. */
+.on-dark { scrollbar-color: var(--color-nav-border) transparent; }
+.on-dark *::-webkit-scrollbar-thumb { background-color: var(--color-nav-border); }
+.on-dark *::-webkit-scrollbar-thumb:hover { background-color: var(--color-nav-dim); }
+
+/* ── Print ────────────────────────────────────────────────────────────────── */
 @media print {
   .no-print { display: none !important; }
   body { background: #fff; font-size: 11px; }
@@ -287,6 +352,12 @@ html[dir="rtl"] .spine { box-shadow: inset -3px 0 0 0 currentColor; }
   a[href]::after { content: ""; }
 }
 
+/* ── Reduced motion ───────────────────────────────────────────────────────── */
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  .lift:hover { transform: none; }
 }

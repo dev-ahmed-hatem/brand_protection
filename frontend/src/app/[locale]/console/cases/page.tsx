@@ -1,34 +1,36 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { isLocale, makeT, type Locale } from "@/i18n";
+import { isLocale, makeT } from "@/i18n";
 import { listCases, listTenants } from "@/lib/data";
-import { SEVERITY_ORDER, type CaseState, type Severity } from "@/lib/types";
+import { SEVERITY_ORDER, type Case, type CaseState, type Severity } from "@/lib/types";
 import { age, fmtNum } from "@/lib/format";
 import {
+  makeHref,
+  paginate,
+  readTableState,
+  sortRows,
+  toggleInList,
+  type RawParams,
+} from "@/lib/tableState";
+import { DataTable, tableLabels, type Column } from "@/components/ui/DataTable";
+import {
+  Button,
   Card,
   CardBody,
-  EmptyState,
+  FilterChip,
   Identifier,
   MilestoneTag,
   SectionHead,
   SeverityChip,
   StateChip,
-  TD,
-  TH,
-  TableWrap,
   TenantMark,
-  cn,
 } from "@/components/ui/primitives";
+import { IconDownload, IconFilter } from "@/components/chrome/icons";
 
-/* The case queue. Filters live in the URL rather than in client state, so a
- * filtered view is linkable — an analyst can paste "all critical cases
- * awaiting approval" into a message, and the demo needs no JavaScript for
- * its primary interaction.
- *
- * The filtered table IS this page, so there is no useful shell to stream
- * ahead of it and nothing to show in a Suspense fallback but a skeleton of
- * the whole screen. Under Cache Components that makes the route a blocking
- * render rather than a prerender. */
+/* The case queue — the reference implementation for every table in this
+ * app. Filters, sorting, page and page size all live in the URL; see
+ * lib/tableState.ts for why. */
+
 export const instant = false;
 
 const FILTER_STATES: CaseState[] = [
@@ -42,41 +44,21 @@ const FILTER_STATES: CaseState[] = [
   "resolved_removed",
 ];
 
-interface SearchParams {
-  sev?: string;
-  state?: string;
-  q?: string;
-  sort?: string;
-  open?: string;
-}
-
-function buildHref(
-  base: string,
-  current: SearchParams,
-  patch: Partial<Record<keyof SearchParams, string | undefined>>,
-): string {
-  const next = { ...current, ...patch };
-  const qs = new URLSearchParams();
-  for (const [k, v] of Object.entries(next)) {
-    if (v) qs.set(k, v);
-  }
-  const s = qs.toString();
-  return s ? `${base}?${s}` : base;
-}
-
-/** Toggle a value in a comma-separated query parameter. */
-function toggle(csv: string | undefined, value: string): string | undefined {
-  const parts = csv ? csv.split(",").filter(Boolean) : [];
-  const next = parts.includes(value) ? parts.filter((p) => p !== value) : [...parts, value];
-  return next.length ? next.join(",") : undefined;
-}
+/** Severity sorts by real rank, not alphabetically. */
+const SEV_RANK: Record<Severity, number> = {
+  critical: 5,
+  high: 4,
+  medium: 3,
+  low: 2,
+  informational: 1,
+};
 
 export default async function CasesPage({
   params,
   searchParams,
 }: {
   params: Promise<{ locale: string }>;
-  searchParams: Promise<SearchParams>;
+  searchParams: Promise<RawParams>;
 }) {
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
@@ -84,119 +66,207 @@ export default async function CasesPage({
   const t = makeT(locale);
   const base = `/${locale}/console/cases`;
 
-  const selectedSev = (sp.sev?.split(",").filter(Boolean) ?? []) as Severity[];
-  const selectedStates = (sp.state?.split(",").filter(Boolean) ?? []) as CaseState[];
-  const sort = (sp.sort as "severity" | "age" | "lastSeen") ?? "severity";
-
-  const rows = listCases({
-    severities: selectedSev.length ? selectedSev : undefined,
-    states: selectedStates.length ? selectedStates : undefined,
-    q: sp.q,
-    openOnly: sp.open === "1",
-    sort,
+  const state = readTableState(sp, {
+    defaultSort: "severity",
+    listKeys: ["sev", "state", "tenant"],
   });
 
   const tenants = listTenants();
-  const allCount = listCases().length;
-  const hasFilters = selectedSev.length || selectedStates.length || sp.q || sp.open === "1";
+  const href = (patch: Record<string, string | number | null | undefined>) =>
+    makeHref(base, sp, patch);
+
+  // Filter, then sort, then page — in that order, so the page count
+  // reflects the filtered set rather than the whole table.
+  const filtered = listCases({
+    severities: state.lists.sev.length ? (state.lists.sev as Severity[]) : undefined,
+    states: state.lists.state.length ? (state.lists.state as CaseState[]) : undefined,
+    q: state.q,
+    openOnly: sp.open === "1",
+  }).filter((c) => !state.lists.tenant.length || state.lists.tenant.includes(c.tenantId));
+
+  const sorted = sortRows(filtered, state, {
+    severity: (c) => SEV_RANK[c.severity],
+    identifier: (c) => c.identifier,
+    tenant: (c) => c.tenantId,
+    state: (c) => c.state,
+    detections: (c) => c.detections,
+    lastSeen: (c) => new Date(c.lastSeen).getTime(),
+  });
+
+  const { rows, page, total } = paginate(sorted, state);
+  const activeFilters =
+    state.lists.sev.length +
+    state.lists.state.length +
+    state.lists.tenant.length +
+    (sp.open === "1" ? 1 : 0);
+
+  const columns: Array<Column<Case>> = [
+    {
+      key: "severity",
+      label: t("severity.label"),
+      sortable: true,
+      width: "112px",
+      cell: (c) => (
+        <SeverityChip severity={c.severity} label={t(`severity.${c.severity}`)} size="sm" />
+      ),
+    },
+    {
+      key: "identifier",
+      label: t("cases.identifier"),
+      sortable: true,
+      cell: (c) => (
+        <Link href={`/${locale}/console/cases/${c.id}`} className="flex flex-col gap-0.5">
+          <span className="group-hover:underline">
+            <Identifier value={c.identifier} punycode={c.punycode} confusable={c.confusable} />
+          </span>
+          <span className="flex flex-wrap items-center gap-1.5 text-[11.5px] text-ink-3">
+            {t(`abuse.${c.abuseType}`)}
+            <span aria-hidden>·</span>
+            {t(`hosting.${c.hostingState}`)}
+            <MilestoneTag milestone={c.milestone} />
+          </span>
+        </Link>
+      ),
+    },
+    {
+      key: "ref",
+      label: t("cases.reference"),
+      width: "98px",
+      hideBelow: "lg",
+      cell: (c) => (
+        <Link
+          href={`/${locale}/console/cases/${c.id}`}
+          className="ident text-[11.5px] text-ink-2 hover:underline"
+        >
+          {c.ref}
+        </Link>
+      ),
+    },
+    {
+      key: "tenant",
+      label: t("cases.tenant"),
+      sortable: true,
+      width: "124px",
+      cell: (c) => {
+        const tenant = tenants.find((x) => x.id === c.tenantId)!;
+        return (
+          <span className="flex items-center gap-1.5">
+            <TenantMark mark={tenant.mark} accent={tenant.accent} size="sm" />
+            <span className="truncate text-[12px] text-ink-2">{tenant.shortName}</span>
+          </span>
+        );
+      },
+    },
+    {
+      key: "state",
+      label: t("state.label"),
+      sortable: true,
+      width: "144px",
+      cell: (c) => <StateChip state={c.state} label={t(`state.${c.state}`)} />,
+    },
+    {
+      key: "assignee",
+      label: t("cases.assignee"),
+      width: "126px",
+      hideBelow: "md",
+      cell: (c) => (
+        <span className="truncate text-[12px] text-ink-2">
+          {c.assignee ?? <span className="text-muted">{t("cases.unassigned")}</span>}
+        </span>
+      ),
+    },
+    {
+      key: "detections",
+      label: t("cases.detections"),
+      sortable: true,
+      align: "end",
+      width: "82px",
+      hideBelow: "md",
+      cell: (c) => <span className="num text-[12px] text-ink-2">{fmtNum(c.detections, locale)}</span>,
+    },
+    {
+      key: "lastSeen",
+      label: t("cases.age"),
+      sortable: true,
+      align: "end",
+      width: "80px",
+      cell: (c) => <span className="num text-[12px] text-ink-2">{age(c.lastSeen)}</span>,
+    },
+  ];
 
   return (
-    <div className="flex flex-col gap-5">
+    <>
       <SectionHead
         title={t("cases.title")}
         caption={t("cases.subtitle")}
         trailing={
-          <span className="text-[12.5px] text-ink-3">
-            {t("common.showing")}{" "}
-            <span className="num font-medium text-ink">{fmtNum(rows.length, locale)}</span>{" "}
-            {t("common.of")} <span className="num">{fmtNum(allCount, locale)}</span>{" "}
-            {t("common.results")}
-          </span>
+          <Button size="sm">
+            <IconDownload className="size-[15px]" />
+            {t("common.export")}
+          </Button>
         }
       />
 
-      {/* Filter bar. One row above the table, as a toolbar of toggles. */}
+      {/* Filter toolbar — one row above the table. */}
       <Card>
         <CardBody className="flex flex-col gap-3 px-4 py-3">
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5">
             <span className="flex flex-wrap items-center gap-1.5">
-              <span className="label me-1">{t("severity.label")}</span>
-              {SEVERITY_ORDER.map((s) => {
-                const on = selectedSev.includes(s);
-                return (
-                  <Link
-                    key={s}
-                    href={buildHref(base, sp, { sev: toggle(sp.sev, s) })}
-                    aria-pressed={on}
-                    className={cn(
-                      "rounded-[var(--radius-ctl)] border px-1.5 py-0.5 text-[12px] font-medium transition-colors",
-                      on
-                        ? "border-ink bg-ink text-surface"
-                        : "border-line bg-surface text-ink-2 hover:border-rule hover:text-ink",
-                    )}
-                  >
-                    {t(`severity.${s}`)}
-                  </Link>
-                );
-              })}
+              <span className="label me-1 inline-flex items-center gap-1.5">
+                <IconFilter className="size-3.5" />
+                {t("severity.label")}
+              </span>
+              {SEVERITY_ORDER.map((s) => (
+                <FilterChip
+                  key={s}
+                  href={href({ sev: toggleInList(state.lists.sev, s), page: null })}
+                  active={state.lists.sev.includes(s)}
+                >
+                  {t(`severity.${s}`)}
+                </FilterChip>
+              ))}
             </span>
 
             <span className="flex flex-wrap items-center gap-1.5">
               <span className="label me-1">{t("state.label")}</span>
-              {FILTER_STATES.map((s) => {
-                const on = selectedStates.includes(s);
-                return (
-                  <Link
-                    key={s}
-                    href={buildHref(base, sp, { state: toggle(sp.state, s) })}
-                    aria-pressed={on}
-                    className={cn(
-                      "rounded-[var(--radius-ctl)] border px-1.5 py-0.5 text-[12px] transition-colors",
-                      on
-                        ? "border-ink bg-ink text-surface"
-                        : "border-line bg-surface text-ink-2 hover:border-rule hover:text-ink",
-                    )}
-                  >
-                    {t(`state.${s}`)}
-                  </Link>
-                );
-              })}
+              {FILTER_STATES.map((s) => (
+                <FilterChip
+                  key={s}
+                  href={href({ state: toggleInList(state.lists.state, s), page: null })}
+                  active={state.lists.state.includes(s)}
+                >
+                  {t(`state.${s}`)}
+                </FilterChip>
+              ))}
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2 border-t border-line pt-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2.5 border-t border-border-subtle pt-3">
             <span className="flex flex-wrap items-center gap-1.5">
-              <span className="label me-1">{t("cases.sortBy")}</span>
-              {(["severity", "age", "lastSeen"] as const).map((s) => (
-                <Link
-                  key={s}
-                  href={buildHref(base, sp, { sort: s === "severity" ? undefined : s })}
-                  aria-current={sort === s}
-                  className={cn(
-                    "rounded-[var(--radius-ctl)] px-1.5 py-0.5 text-[12px] transition-colors",
-                    sort === s ? "bg-surface-3 font-medium text-ink" : "text-ink-2 hover:text-ink",
-                  )}
+              <span className="label me-1">{t("cases.tenant")}</span>
+              {tenants.map((x) => (
+                <FilterChip
+                  key={x.id}
+                  href={href({ tenant: toggleInList(state.lists.tenant, x.id), page: null })}
+                  active={state.lists.tenant.includes(x.id)}
                 >
-                  {t(`cases.sort.${s}`)}
-                </Link>
+                  {x.shortName}
+                </FilterChip>
               ))}
-              <Link
-                href={buildHref(base, sp, { open: sp.open === "1" ? undefined : "1" })}
-                aria-pressed={sp.open === "1"}
-                className={cn(
-                  "ms-2 rounded-[var(--radius-ctl)] border px-1.5 py-0.5 text-[12px] transition-colors",
-                  sp.open === "1"
-                    ? "border-ink bg-ink text-surface"
-                    : "border-line bg-surface text-ink-2 hover:text-ink",
-                )}
+              <FilterChip
+                href={href({ open: sp.open === "1" ? null : "1", page: null })}
+                active={sp.open === "1"}
               >
                 {t("portal.openNow")}
-              </Link>
+              </FilterChip>
             </span>
 
-            {hasFilters ? (
-              <Link href={base} className="text-[12.5px] font-medium text-accent hover:underline">
-                {t("common.clearAll")}
+            {activeFilters > 0 ? (
+              <Link
+                href={base}
+                className="t-fast text-[12.5px] font-medium text-accent-text hover:underline"
+              >
+                {t("common.clearAll")} ({activeFilters})
               </Link>
             ) : null}
           </div>
@@ -204,86 +274,27 @@ export default async function CasesPage({
       </Card>
 
       <Card>
-        <CardBody pad={false} className="px-2 py-2">
-          {rows.length ? (
-            <TableWrap className="min-w-0">
-              <thead>
-                <tr>
-                  <TH width="96px">{t("severity.label")}</TH>
-                  <TH>{t("cases.identifier")}</TH>
-                  <TH width="92px">{t("cases.reference")}</TH>
-                  <TH width="112px">{t("cases.tenant")}</TH>
-                  <TH width="132px">{t("state.label")}</TH>
-                  <TH width="118px">{t("cases.assignee")}</TH>
-                  <TH width="62px" align="end">
-                    {t("cases.detections")}
-                  </TH>
-                  <TH width="58px" align="end">
-                    {t("cases.age")}
-                  </TH>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((c) => {
-                  const tenant = tenants.find((x) => x.id === c.tenantId)!;
-                  return (
-                    <tr key={c.id} className="row-hover">
-                      <TD>
-                        <SeverityChip severity={c.severity} label={t(`severity.${c.severity}`)} size="sm" />
-                      </TD>
-                      <TD>
-                        <Link href={`/${locale}/console/cases/${c.id}`} className="group flex flex-col gap-0.5">
-                          <span className="group-hover:underline">
-                            <Identifier value={c.identifier} punycode={c.punycode} confusable={c.confusable} />
-                          </span>
-                          <span className="flex flex-wrap items-center gap-1.5 text-[11.5px] text-ink-3">
-                            {t(`abuse.${c.abuseType}`)}
-                            <span aria-hidden>·</span>
-                            {t(`hosting.${c.hostingState}`)}
-                            <MilestoneTag milestone={c.milestone} />
-                          </span>
-                        </Link>
-                      </TD>
-                      <TD>
-                        <Link
-                          href={`/${locale}/console/cases/${c.id}`}
-                          className="ident text-[11.5px] text-ink-2 hover:underline"
-                        >
-                          {c.ref}
-                        </Link>
-                      </TD>
-                      <TD>
-                        <span className="flex items-center gap-1.5">
-                          <TenantMark mark={tenant.mark} accent={tenant.accent} size="sm" />
-                          <span className="truncate text-[12px] text-ink-2">{tenant.shortName}</span>
-                        </span>
-                      </TD>
-                      <TD>
-                        <StateChip state={c.state} label={t(`state.${c.state}`)} />
-                      </TD>
-                      <TD>
-                        <span className="truncate text-[12px] text-ink-2">
-                          {c.assignee ?? (
-                            <span className="text-muted">{t("cases.unassigned")}</span>
-                          )}
-                        </span>
-                      </TD>
-                      <TD align="end">
-                        <span className="num text-[12px] text-ink-2">{fmtNum(c.detections, locale)}</span>
-                      </TD>
-                      <TD align="end">
-                        <span className="num text-[12px] text-ink-2">{age(c.lastSeen)}</span>
-                      </TD>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </TableWrap>
-          ) : (
-            <EmptyState title={t("common.noResults")} hint={t("common.noResultsHint")} />
-          )}
-        </CardBody>
+        <DataTable
+          rows={rows}
+          columns={columns}
+          state={state}
+          page={page}
+          total={total}
+          href={href}
+          labels={tableLabels(t)}
+          rowKey={(c) => c.id}
+          minWidth="960px"
+          emptyAction={
+            activeFilters ? (
+              <Link href={base}>
+                <Button size="sm" variant="subtle">
+                  {t("common.clearAll")}
+                </Button>
+              </Link>
+            ) : undefined
+          }
+        />
       </Card>
-    </div>
+    </>
   );
 }

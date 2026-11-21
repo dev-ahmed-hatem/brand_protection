@@ -147,7 +147,7 @@ export default async function ReviewPage({
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-t border-line pt-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-t border-border pt-3.5">
                       <div className="flex min-w-0 flex-col gap-1">
                         <span className="label">{t("admin.contacts")}</span>
                         <span className="ident text-[11.5px] text-ink-2">
@@ -196,7 +196,7 @@ export default async function ReviewPage({
                 return (
                   <div
                     key={c.id}
-                    className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-b border-line py-3.5 last:border-0"
+                    className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-b border-border py-3.5 last:border-0"
                   >
                     <div className="flex min-w-0 flex-col gap-1.5">
                       <div className="flex flex-wrap items-center gap-2">
@@ -267,11 +267,11 @@ export default async function ReviewPage({
                 />
                 <CardBody className="flex flex-col gap-3 px-4 py-3.5">
                   {/* Inbound provider text — quoted, never acted on. */}
-                  <blockquote className="border-s-2 border-s-rule ps-3 text-[12.5px] italic leading-relaxed text-ink-2">
+                  <blockquote className="border-s-2 border-s-border-strong ps-3 text-[12.5px] italic leading-relaxed text-ink-2">
                     {locale === "ar" ? r.excerptAr : r.excerpt}
                   </blockquote>
                   <Note tone="warn">{locale === "ar" ? r.reasonAr : r.reason}</Note>
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
                     <Link
                       href={`/${locale}/console/cases/${r.caseId}`}
                       className="text-[12.5px] font-medium text-accent hover:underline"
@@ -309,7 +309,7 @@ export default async function ReviewPage({
                   <Link
                     key={c.id}
                     href={`/${locale}/console/cases/${c.id}`}
-                    className="group flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line py-2.5 last:border-0"
+                    className="group flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border py-2.5 last:border-0"
                   >
                     <SeverityChip severity={c.severity} label={t(`severity.${c.severity}`)} size="sm" />
                     <TenantMark mark={tenant.mark} accent={tenant.accent} size="sm" />
@@ -352,9 +352,9 @@ function GroupHead({
   locale: Locale;
 }) {
   return (
-    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-rule pb-2">
+    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-border-strong pb-2">
       <h2 className="display text-[15px]">{title}</h2>
-      <span className="num rounded-full bg-surface-3 px-1.5 text-[11px] font-semibold leading-[17px] text-ink-2">
+      <span className="num rounded-full bg-inset px-1.5 text-[11px] font-semibold leading-[17px] text-ink-2">
         {fmtNum(count, locale)}
       </span>
       <p className="w-full text-[12.5px] text-ink-3 sm:w-auto">{hint}</p>

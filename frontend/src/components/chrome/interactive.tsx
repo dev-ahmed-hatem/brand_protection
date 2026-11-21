@@ -7,71 +7,42 @@ import type { Locale } from "@/i18n";
 import { LOCALES } from "@/i18n";
 import { Chevron, TenantMark, cn } from "@/components/ui/primitives";
 
-/** Nav link that knows whether it is the current page. Exact match for
- *  index routes, prefix match for sections, so /cases/AN-2611-0087 still
- *  highlights Cases. */
+/** Tab-style nav link, used by the portal's horizontal nav. The console
+ *  rail renders its own items (see nav.tsx), so this only needs the tab
+ *  treatment. The underline scales on X only — compositor-only. */
 export function NavLink({
   href,
   children,
-  count,
-  countTone = "accent",
-  variant = "side",
+  variant = "tab",
 }: {
   href: string;
   children: ReactNode;
-  count?: number;
-  countTone?: "crit" | "accent";
-  variant?: "side" | "tab";
+  variant?: "tab";
 }) {
   const pathname = usePathname();
-  const segments = href.split("/").filter(Boolean);
-  const isIndex = segments.length <= 2 || segments[segments.length - 1] === "console" || segments[segments.length - 1] === "portal";
+  const seg = href.split("/").filter(Boolean);
+  const last = seg[seg.length - 1];
+  const isIndex = last === "console" || last === "portal" || seg.length <= 2;
   const active = isIndex ? pathname === href : pathname.startsWith(href);
-
-  if (variant === "tab") {
-    return (
-      <Link
-        href={href}
-        aria-current={active ? "page" : undefined}
-        className={cn(
-          "relative whitespace-nowrap px-3 py-2.5 text-[13px] font-medium transition-colors",
-          active ? "text-ink" : "text-ink-3 hover:text-ink",
-        )}
-      >
-        {children}
-        <span
-          aria-hidden
-          className={cn(
-            "absolute inset-x-2 bottom-0 h-[2px] rounded-t-full",
-            active ? "bg-accent" : "bg-transparent",
-          )}
-        />
-      </Link>
-    );
-  }
+  void variant;
 
   return (
     <Link
       href={href}
       aria-current={active ? "page" : undefined}
       className={cn(
-        "flex shrink-0 items-center gap-2 whitespace-nowrap rounded-[var(--radius-ctl)] px-3 py-1.5 text-[13px] transition-colors",
-        active
-          ? "bg-surface font-medium text-ink shadow-[inset_0_0_0_1px_var(--color-line)]"
-          : "text-ink-2 hover:bg-surface/70 hover:text-ink",
+        "t-fast relative whitespace-nowrap px-3 py-3 text-[13px] font-medium",
+        active ? "text-ink" : "text-ink-3 hover:text-ink",
       )}
     >
-      <span className="min-w-0 truncate">{children}</span>
-      {count ? (
-        <span
-          className={cn(
-            "num ms-auto inline-flex min-w-[18px] shrink-0 items-center justify-center rounded-full px-1 text-[10.5px] font-semibold leading-[16px]",
-            countTone === "crit" ? "bg-crit text-white" : "bg-accent-soft text-accent-ink",
-          )}
-        >
-          {count}
-        </span>
-      ) : null}
+      {children}
+      <span
+        aria-hidden
+        className={cn(
+          "absolute inset-x-2 bottom-0 h-[2px] rounded-t-full bg-accent transition-transform duration-150",
+          active ? "scale-x-100" : "scale-x-0",
+        )}
+      />
     </Link>
   );
 }
@@ -90,7 +61,7 @@ export function LocaleToggle({ locale, label }: { locale: Locale; label: string 
 
   return (
     <div
-      className="inline-flex shrink-0 overflow-hidden rounded-[var(--radius-ctl)] border border-line bg-surface"
+      className="inline-flex shrink-0 overflow-hidden rounded-[var(--radius-sm)] border border-border bg-surface"
       role="group"
       aria-label={label}
     >
@@ -101,7 +72,7 @@ export function LocaleToggle({ locale, label }: { locale: Locale; label: string 
           aria-current={l === locale ? "true" : undefined}
           className={cn(
             "px-2 py-1 text-[11.5px] font-semibold uppercase tracking-wider transition-colors",
-            l === locale ? "bg-ink text-surface" : "text-ink-3 hover:bg-surface-2 hover:text-ink",
+            l === locale ? "bg-ink text-surface" : "text-ink-3 hover:bg-sunken hover:text-ink",
           )}
           lang={l}
         >
@@ -138,12 +109,12 @@ export function TenantSwitcher({
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         aria-haspopup="listbox"
-        className="flex items-center gap-2 rounded-[var(--radius-ctl)] border border-line bg-surface px-2 py-1.5 text-[13px] hover:bg-surface-2"
+        className="flex items-center gap-2 rounded-[var(--radius-sm)] border border-border bg-surface px-2 py-1.5 text-[13px] hover:bg-sunken"
       >
         {current ? (
           <TenantMark mark={current.mark} accent={current.accent} size="sm" />
         ) : (
-          <span aria-hidden className="inline-flex size-5 shrink-0 items-center justify-center rounded-[3px] border border-rule text-[9px] font-semibold text-ink-3">
+          <span aria-hidden className="inline-flex size-5 shrink-0 items-center justify-center rounded-[3px] border border-border-strong text-[9px] font-semibold text-ink-3">
             ∗
           </span>
         )}
@@ -161,7 +132,7 @@ export function TenantSwitcher({
           <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} aria-hidden />
           <ul
             role="listbox"
-            className="absolute start-0 top-[calc(100%+4px)] z-40 w-[260px] overflow-hidden rounded-[var(--radius-card)] border border-rule bg-surface shadow-[0_6px_20px_rgba(21,20,15,0.12)]"
+            className="absolute start-0 top-[calc(100%+4px)] z-40 w-[260px] overflow-hidden rounded-[var(--radius-md)] border border-border-strong bg-surface shadow-[0_6px_20px_rgba(21,20,15,0.12)]"
           >
             <li>
               <button
@@ -171,9 +142,9 @@ export function TenantSwitcher({
                   setOpen(false);
                   router.refresh();
                 }}
-                className="flex w-full items-center gap-2 border-b border-line px-3 py-2 text-start text-[13px] hover:bg-surface-2"
+                className="flex w-full items-center gap-2 border-b border-border px-3 py-2 text-start text-[13px] hover:bg-sunken"
               >
-                <span aria-hidden className="inline-flex size-5 shrink-0 items-center justify-center rounded-[3px] border border-rule text-[9px] text-ink-3">
+                <span aria-hidden className="inline-flex size-5 shrink-0 items-center justify-center rounded-[3px] border border-border-strong text-[9px] text-ink-3">
                   ∗
                 </span>
                 <span className="font-medium">{`${tenantLabel}: ${allLabel}`}</span>
@@ -187,7 +158,7 @@ export function TenantSwitcher({
                     setSelected(x.id);
                     setOpen(false);
                   }}
-                  className="flex w-full items-center gap-2 border-b border-line px-3 py-2 text-start text-[13px] last:border-0 hover:bg-surface-2"
+                  className="flex w-full items-center gap-2 border-b border-border px-3 py-2 text-start text-[13px] last:border-0 hover:bg-sunken"
                   lang={locale}
                 >
                   <TenantMark mark={x.mark} accent={x.accent} size="sm" />
@@ -221,7 +192,7 @@ export function Tabs({
 
   return (
     <div className="flex flex-col">
-      <div role="tablist" className="flex gap-0.5 overflow-x-auto border-b border-rule">
+      <div role="tablist" className="flex gap-0.5 overflow-x-auto border-b border-border-strong">
         {panels.map((tab) => {
           const isActive = tab.id === active;
           return (

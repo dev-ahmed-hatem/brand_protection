@@ -161,7 +161,7 @@ export default async function CaseDetailPage({
               LTR-isolated BLOCK resolves `text-align: start` against its own
               direction, pinning the value left while its Arabic label sits
               right. */}
-          <dl className="grid grid-cols-2 gap-x-6 gap-y-3 border-t border-line pt-3.5 sm:grid-cols-4 lg:grid-cols-6">
+          <dl className="grid grid-cols-2 gap-x-6 gap-y-3 border-t border-border pt-3.5 sm:grid-cols-4 lg:grid-cols-6">
             {(
               [
                 [t("cases.detected"), fmtDate(kase.firstDetected, locale), "num"],
@@ -220,7 +220,7 @@ function ApprovalBar({
   const isOwnDraft = td.draftedBy === CURRENT_USER.name;
 
   return (
-    <Card className="border-accent-line bg-accent-soft/45">
+    <Card className="border-accent-border bg-accent-subtle/45">
       <CardBody className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-5 py-3.5">
         <div className="flex min-w-0 flex-col gap-1">
           <p className="label">{t("review.groups.approvals")}</p>
@@ -364,8 +364,8 @@ function Overview({
                       className={cn(
                         "rounded-[2px] border px-1 py-px text-[9.5px] font-bold uppercase tracking-wider",
                         c.visibility === "client_visible"
-                          ? "border-accent-line bg-accent-soft text-accent-ink"
-                          : "border-line bg-surface-2 text-ink-3",
+                          ? "border-accent-border bg-accent-subtle text-accent-text"
+                          : "border-border bg-sunken text-ink-3",
                       )}
                     >
                       {c.visibility === "client_visible"
@@ -376,7 +376,7 @@ function Overview({
                       {fmtDateTime(c.at, locale)}
                     </span>
                   </div>
-                  <p className="border-s-2 border-s-line ps-3 text-[13px] leading-relaxed text-ink-2">
+                  <p className="border-s-2 border-s-border ps-3 text-[13px] leading-relaxed text-ink-2">
                     {locale === "ar" ? c.bodyAr : c.body}
                   </p>
                 </div>
@@ -395,7 +395,7 @@ function Overview({
                 <Link
                   key={link.id}
                   href={`/${locale}/console/cases/${link.id}`}
-                  className="group flex flex-col gap-1.5 rounded-[var(--radius-ctl)] border border-line bg-surface-2 px-3 py-2.5 hover:border-rule"
+                  className="group flex flex-col gap-1.5 rounded-[var(--radius-sm)] border border-border bg-sunken px-3 py-2.5 hover:border-border-strong"
                 >
                   <span className="flex items-center justify-between gap-2">
                     <SeverityChip severity={rc!.severity} label={t(`severity.${rc!.severity}`)} size="sm" />
@@ -454,7 +454,7 @@ function Overview({
         ) : null}
 
         {kase.remediationConfirmedBy ? (
-          <Card className="border-ok/30 bg-ok-soft/40">
+          <Card className="border-ok/30 bg-ok-subtle/40">
             <CardBody className="px-4 py-3.5">
               <p className="label">{t("portal.confirmed")}</p>
               <p className="mt-1 text-[13px] text-ink">{kase.remediationConfirmedBy}</p>
@@ -490,7 +490,7 @@ function TakedownPanel({
         <CardBody className="flex flex-col gap-4 px-5 py-4">
           <Note tone="accent">{t("caseDetail.redacted")}</Note>
           {/* Provider-appropriate prose, not a bulk template (FR-TKD-05). */}
-          <div className="whitespace-pre-wrap rounded-[var(--radius-ctl)] border border-line bg-surface-2 p-4 text-[13px] leading-relaxed text-ink-2">
+          <div className="whitespace-pre-wrap rounded-[var(--radius-sm)] border border-border bg-sunken p-4 text-[13px] leading-relaxed text-ink-2">
             {locale === "ar" ? td.bodyAr : td.body}
           </div>
           {td.manifest.length ? (
@@ -500,7 +500,7 @@ function TakedownPanel({
                 {td.manifest.map((m) => (
                   <li
                     key={m.evidenceId}
-                    className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-line py-1.5 last:border-0"
+                    className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-border py-1.5 last:border-0"
                   >
                     <span className="text-[12.5px] text-ink">
                       {locale === "ar" ? m.labelAr : m.label}

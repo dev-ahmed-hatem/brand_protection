@@ -6,7 +6,6 @@ import {
   Button,
   Card,
   CardBody,
-  CardHead,
   EmptyState,
   Hash,
   Note,
@@ -36,27 +35,27 @@ export default async function PortalReportsPage({
       {reports.length ? (
         <div className="flex flex-col gap-4">
           {reports.map((r) => (
-            <Card key={r.id} className={cn(r.status === "superseded" && "bg-surface-2/60")}>
+            <Card key={r.id} className={cn(r.status === "superseded" && "bg-sunken/60")}>
               <CardBody className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4 px-5 py-4">
                 <div className="flex min-w-0 flex-col gap-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <span
                       className={cn(
-                        "inline-flex items-center rounded-[var(--radius-ctl)] border px-1.5 py-0.5 text-[11px] font-medium",
+                        "inline-flex items-center rounded-[var(--radius-sm)] border px-1.5 py-0.5 text-[11px] font-medium",
                         r.status === "issued"
-                          ? "border-ok/30 bg-ok-soft text-ok"
-                          : "border-line bg-surface-2 text-muted",
+                          ? "border-ok/30 bg-ok-subtle text-ok-ink"
+                          : "border-border bg-sunken text-muted",
                       )}
                     >
                       {r.status === "issued" ? t("reports.issued") : t("reports.superseded")}
                     </span>
-                    <span className="num rounded-[2px] border border-line bg-surface px-1.5 py-px text-[11px] font-semibold text-ink-2">
+                    <span className="num rounded-[2px] border border-border bg-surface px-1.5 py-px text-[11px] font-semibold text-ink-2">
                       v{r.version}
                     </span>
-                    <span className="rounded-[2px] border border-line bg-surface px-1.5 py-px text-[11px] text-ink-3">
+                    <span className="rounded-[2px] border border-border bg-surface px-1.5 py-px text-[11px] text-ink-3">
                       {r.mode === "detailed" ? t("reports.detailed") : t("reports.executive")}
                     </span>
-                    <span className="rounded-[2px] border border-line bg-surface px-1.5 py-px text-[11px] uppercase text-ink-3">
+                    <span className="rounded-[2px] border border-border bg-surface px-1.5 py-px text-[11px] uppercase text-ink-3">
                       {r.language}
                     </span>
                   </div>
