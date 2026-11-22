@@ -4,10 +4,10 @@ import { isLocale, makeT } from "@/i18n";
 import { caseCounts, getQuotas, listTenants } from "@/lib/data";
 import { fmtDate, fmtNum } from "@/lib/format";
 import {
-  Button,
   Card,
   CardBody,
   CardHead,
+  LinkButton,
   Meter,
   Note,
   SectionHead,
@@ -39,9 +39,24 @@ export default async function AdminPage({
         title={t("admin.tenantsTitle")}
         caption={t("admin.tenantsSubtitle")}
         trailing={
-          <Button variant="primary" size="sm">
-            {t("admin.newTenant")}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <LinkButton href={`/${locale}/console/admin/users`} size="sm">
+              {t("nav.users")}
+            </LinkButton>
+            <LinkButton href={`/${locale}/console/admin/templates`} size="sm">
+              {t("nav.templates")}
+            </LinkButton>
+            <LinkButton href={`/${locale}/console/admin/playbooks`} size="sm">
+              {t("nav.playbooks")}
+            </LinkButton>
+            <LinkButton
+              href={`/${locale}/console/admin/new`}
+              variant="primary"
+              size="sm"
+            >
+              {t("admin.newTenant")}
+            </LinkButton>
+          </div>
         }
       />
 

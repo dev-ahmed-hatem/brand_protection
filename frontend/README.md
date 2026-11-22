@@ -42,28 +42,60 @@ A nine-minute walkthrough that hits every differentiator, in order:
 | 9 | `/en/portal` | Switch personas. Same case, deliberately less of it — no agent internals, no provider correspondence, no internal comments. |
 | 10 | **Rail collapse + `ع`** | Collapse the rail (bottom of the nav) — it persists across reloads with no flash. Then switch to Arabic: full RTL on the screen you are already on, because language is in the path. |
 
-Two cases carry deliberate rough edges worth pointing at rather than hiding:
-`c-0090` has `agentEnrichmentMissing` (shows graceful degradation when the
-model gateway is down), and `t-saafi` has no brand-seed authorisation (shows
-takedown submission being blocked at configuration time, not at submit time).
+### If the conversation turns to governance, integration or onboarding
+
+Four more screens, each answering a question a buyer's security or
+procurement function tends to ask rather than one an analyst asks:
+
+| Screen | The question it answers |
+|---|---|
+| `/en/console/audit` | "Can you prove nobody edited this?" Append-only, hash-chained per tenant, with the last verification run and its mismatch count at the top. A person, an agent and the system are three visibly different actors, and an action taken on a timer is recorded differently from one a human decided. |
+| `/en/console/integrations` | "What happens when a source goes down?" Each connector states *what depends on it* in operational terms beside its status. Passive DNS is deliberately unavailable, and `not_configured` is a fourth state so an M3 connector nobody has set up does not read as an outage. |
+| `/en/console/admin/users` | "Who can approve a takedown?" The permission matrix, with the analyst's refusal on *Approve* drawn as an explicit × rather than a blank — four-eyes is enforced in the state machine, not in this interface. |
+| `/en/console/admin/new` | "How long does onboarding take, and does it need your developers?" Every item in FR-TEN-01 as a control on one page. One long form rather than a wizard, because onboarding information does not arrive in step order. |
+
+Rough edges left in on purpose, worth pointing at rather than hiding:
+
+- `c-0090` has `agentEnrichmentMissing` — graceful degradation when the model
+  gateway is down.
+- `t-saafi` has no brand-seed authorisation — takedown submission blocked at
+  configuration time, not at submit time.
+- The Al-Masar webhook endpoint is `failing` with seven consecutive failures,
+  and `/en/console/integrations/webhooks` shows the retry-with-backoff trail
+  rather than silently losing the events.
+- The offshore registrar playbook submits 31 and removes 9 in ninety days.
+  `/en/console/admin/playbooks` marks the removal rate, which is the argument
+  for changing an escalation path rather than sending more submissions.
+- Saafi's monthly report has no recipients configured at all, shown as an
+  empty state on `/en/console/admin/templates` rather than defaulted to the
+  primary contact — a silent default is how a report reaches the wrong inbox.
 
 ## Layout
 
 ```
 src/
   app/[locale]/           every route is locale-scoped; dir comes off the path
-    console/              operator console (10 screens)
-    portal/               client portal (5 screens) — tenant from session, never URL
-    login/
+    console/              operator console (19 screens)
+      review/ cases/ findings/          the queue-driven day
+      takedowns/ reports/               delivery
+      admin/                            tenants, users, templates, playbooks,
+                                        scoring, health, onboarding wizard
+      operations/ integrations/ audit/  cross-tenant platform screens
+      profile/ settings/ notifications/ account and platform configuration
+    portal/               client portal (8 screens) — tenant from session, never URL
+    login/ login/mfa/ login/mfa/enroll/
+    forgot-password/ reset-password/ session-expired/
   components/
-    ui/primitives.tsx     Card, Button, chips, Num, Chevron, Pagination, SortableTH…
+    ui/primitives.tsx     Card, Button, chips, Num, Chevron, Pagination,
+                          SortableTH, StatusPill, SettingRow, Tag, CodeBlock…
     ui/DataTable.tsx      the one table every list uses (server component)
     chrome/nav.tsx        dark rail: collapse, quick access, skip link
     chrome/drawer.tsx     the one mobile drawer, shared by both shells
+    chrome/authShell.tsx  the one shell behind all five unauthenticated screens
     chrome/icons.tsx      hand-drawn inline icon set
     chrome/shell.tsx      console + portal shells (server)
     chrome/interactive.tsx client bits: locale toggle, tenant switcher, tabs,
-                           nav links, account menu
+                           nav links, account menu, notification bell
     domain/charts.tsx     inline-SVG charts, no charting library
     domain/evidence.tsx   evidence / score / agent / history panels
   lib/
@@ -71,7 +103,7 @@ src/
     data.ts               ← the seam. Every screen reads through this.
     tableState.ts         URL-driven sort/page/filter parsing + clamping
     format.ts             locale-aware dates/numbers + severity token maps
-    mock/                 tenants, cases, ops fixtures
+    mock/                 tenants, cases, ops, people, platform, audit fixtures
   i18n/                   en.json, ar.json, makeT()
   proxy.ts                / → /{locale}/console
 ```
@@ -144,6 +176,33 @@ library (0 KB added), no scroll-triggered reveal, and nothing above 200ms.
 `prefers-reduced-motion` is honoured. The one exception is the rail's width
 transition, which does cost layout — but it fires only on an explicit click,
 never during scroll or render.
+
+**The rail's active item is the LONGEST match, not every prefix.** `isActive`
+in `chrome/nav.tsx` compares the path against every entry in the rail and
+marks only the most specific one; the section root (`…/console`, `…/portal`)
+matches exactly and never by prefix. The obvious `pathname.startsWith(href)`
+was wrong in two directions at once — on `/console/admin/scoring` it lit
+*both* "Scoring rules" and "Tenants", and on any sub-page it also lit
+"Dashboard", so three items carried `aria-current="page"` at the same time.
+Adding `/admin/users`, `/admin/templates` and `/admin/playbooks` would have
+made that four. If you add a nav entry nested under another, this is already
+handled; if you replace it with a startsWith, it is not.
+
+**`.sr-only` inside a horizontally scrolling table needs a positioned
+ancestor.** It is `position: absolute`, so with no positioned ancestor its
+containing block is the initial one: the spans keep their static x inside a
+1120px-wide table, escape the `.scroll-x` container that should clip them, and
+stretch the *document's* scroll width to 1083px on a 390px screen. The table
+scrolled correctly and the page scrolled sideways behind it — the one thing
+the responsive rules forbid. The permission-matrix cells in
+`console/admin/users` carry `relative` for exactly this reason. The same trap
+applies to any visually-hidden text you add inside a wide table.
+
+**A `<pre>` in a flex or grid child needs `min-w-0`.** Its intrinsic width is
+its longest line, and a flex child defaults to `min-width: auto`, so the track
+refuses to shrink below it and `max-w-full` on the `<pre>` resolves against a
+parent that has already grown. `CodeBlock` sets `min-w-0` on its own wrapper;
+the container you drop it into may need it too.
 
 **The nav rail's collapsed state is not React state.** It is a `data-rail`
 attribute on `<html>`, set before first paint by a ~90-byte inline script
@@ -253,6 +312,14 @@ this reason.
 Numerals stay Western (123) in both locales — identifiers like IPs and hashes
 can never be converted, so mixing numeral systems on one screen is worse.
 
+**`<StatTile>` takes `kind="date"`.** The tile owns its own figure wrapper, so
+a localized date passed as `value` would otherwise be wrapped in `<Num>` and
+hit exactly the reordering `<DateText>` exists to prevent — in Arabic the
+month *name* sends the year into the middle. Counts, ratios, money,
+percentages and times stay on the default `num`; a formatted date needs
+`kind="date"`. The audit screen's "last verification" tile is the one place
+that uses it.
+
 Useful guards when adding screens:
 
 ```bash
@@ -262,6 +329,24 @@ grep -rnoE 'className="[^"]*(ml|mr|pl|pr|text-left|text-right)-' src --include=
 grep -rnoE '<(dd|p|div|h[1-6])[^>]*className="num' src --include=*.tsx
 # a localized date forced LTR — must be <DateText>, never <Num>
 grep -rnE '<Num[^>]*>\s*\{fmtDate|className="num[^"]*">\{fmtDate' src --include=*.tsx
+```
+
+And one that is worth running in the browser rather than with grep, because
+it catches the sideways-scroll failures above that no pattern will find —
+paste it into the console on any screen, in both locales:
+
+```js
+// every route, rendered at phone width, must not scroll the PAGE sideways
+const W = 390, f = document.createElement("iframe");
+f.style.cssText = `position:fixed;left:-9999px;width:${W}px;height:900px;border:0`;
+document.body.appendChild(f);
+for (const r of ["/en/console/audit", "/ar/console/admin/users" /* … */]) {
+  await new Promise((res) => { f.onload = res; f.src = r; });
+  await new Promise((res) => setTimeout(res, 150));
+  const sw = f.contentDocument.documentElement.scrollWidth;
+  if (sw > W + 1) console.warn(r, sw);   // documentElement, not body:
+}                                        // body misses escaped absolutes
+f.remove();
 ```
 
 ## Wiring it to the real API
@@ -287,16 +372,20 @@ stay stable during a presentation. Swap it for `Date.now()` when the API lands.
   of scaffolding. No behavioural impact on the ADR's reasoning; worth a
   one-line ADR amendment.
 - **`middleware.ts` is `proxy.ts`** — Next 16 renamed the convention.
-- **Table routes are blocking** (`export const instant = false`): cases,
-  findings, takedowns, reports, system health, scoring, portal cases, portal
-  assets. Under Cache Components a URL-driven table cannot be prerendered,
-  and the table is the whole page so there is nothing useful to stream ahead
-  of it. Every other route prerenders.
+- **Routes that read the query string are blocking** (`export const instant =
+  false`): cases, findings, takedowns, reports, system health, scoring, audit,
+  users, integrations, notifications, portal cases, portal assets, and the two
+  auth screens that branch on a parameter (`forgot-password?sent`,
+  `session-expired?reason`). Under Cache Components a URL-driven view cannot be
+  prerendered, and on the table screens the table *is* the page so there is
+  nothing useful to stream ahead of it. Every other route prerenders — do not
+  add the flag to a route that takes no `searchParams`, where it is a no-op
+  that implies the page is dynamic when it is not.
 - **No TanStack Query yet** — nothing fetches. Add it with the real API.
 
 ## Re-branding
 
-Replace `src/lib/mock/tenants.ts` and nothing else. Operator name, mailboxes,
-users and all four tenants live there. Tenant marks are two-letter blocks
-standing in for logo files; swap `TenantMark` for an `<img>` when you have real
-assets.
+Replace `src/lib/mock/tenants.ts` for the operator name, mailboxes and all four
+tenants, and `src/lib/mock/people.ts` for the staff and portal users those
+screens list. Tenant marks are two-letter blocks standing in for logo files;
+swap `TenantMark` for an `<img>` when you have real assets.

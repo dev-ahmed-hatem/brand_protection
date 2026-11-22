@@ -15,6 +15,7 @@ import {
   DataRow,
   DateText,
   FieldLabel,
+  LinkButton,
   Meter,
   Note,
   Select,
@@ -69,9 +70,16 @@ export default async function TenantAdminPage({
             </p>
           </div>
         </div>
-        <div className="flex shrink-0 gap-1.5">
-          <Button size="sm">{t("admin.users")}</Button>
-          <Button size="sm">{t("admin.ccLists")}</Button>
+        <div className="flex shrink-0 flex-wrap gap-1.5">
+          {/* These two were inert buttons labelled with the screen they
+              should have reached. They are anchors now that those screens
+              exist. */}
+          <LinkButton href={`/${locale}/console/admin/users`} size="sm">
+            {t("admin.users")}
+          </LinkButton>
+          <LinkButton href={`/${locale}/console/admin/templates`} size="sm">
+            {t("admin.ccLists")}
+          </LinkButton>
           <Button variant="primary" size="sm">
             {t("common.save")}
           </Button>

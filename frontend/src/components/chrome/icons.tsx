@@ -254,3 +254,124 @@ export const IconArrow = (p: IconProps) => (
     </g>
   </Svg>
 );
+
+/** Users and roles — a figure with a second behind it, plus a badge. */
+export const IconUsers = (p: IconProps) => (
+  <Svg {...p}>
+    <circle cx="8" cy="6.8" r="2.8" />
+    <path d="M2.8 16.2c0-2.7 2.3-4.4 5.2-4.4s5.2 1.7 5.2 4.4" />
+    <path d="M14.2 4.9a2.6 2.6 0 010 4.9" />
+  </Svg>
+);
+
+/** Settings — a gear reduced to four teeth, so it stays legible at 17px. */
+export const IconSettings = (p: IconProps) => (
+  <Svg {...p}>
+    <circle cx="10" cy="10" r="2.6" />
+    <path d="M10 2.6v2.1M10 15.3v2.1M2.6 10h2.1M15.3 10h2.1M4.8 4.8l1.5 1.5M13.7 13.7l1.5 1.5M15.2 4.8l-1.5 1.5M6.3 13.7l-1.5 1.5" />
+  </Svg>
+);
+
+/** Integrations — two plugged connectors. */
+export const IconPlug = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M7.8 2.8v3.4M12.2 2.8v3.4" />
+    <path d="M5.6 6.2h8.8v2.6a4.4 4.4 0 11-8.8 0V6.2z" />
+    <path d="M10 13.4v3.8" />
+  </Svg>
+);
+
+/** Audit log — a scroll with a chain link, for the per-tenant hash chain. */
+export const IconAudit = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M4.5 3.5h8l3 3v10a1 1 0 01-1 1h-10a1 1 0 01-1-1v-12a1 1 0 011-1z" />
+    <path d="M7 7.5h4M7 10.3h6M7 13.1h4.5" />
+  </Svg>
+);
+
+/** Operations — a schedule dial with a queue beside it. */
+export const IconOperations = (p: IconProps) => (
+  <Svg {...p}>
+    <circle cx="7.6" cy="10" r="5.1" />
+    <path d="M7.6 6.9V10l2.2 1.4" />
+    <path d="M15 5.6v8.8M17.5 7.4v5.2" />
+  </Svg>
+);
+
+/** Report template — a document with a framed block, i.e. a layout. */
+export const IconTemplate = (p: IconProps) => (
+  <Svg {...p}>
+    <rect x="3.5" y="3" width="13" height="14" rx="1.6" />
+    <path d="M6.2 6.2h7.6M6.2 9.2h7.6v4.6H6.2z" />
+  </Svg>
+);
+
+/** Provider playbook — a bound book. */
+export const IconPlaybook = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M3.5 4.4a1.4 1.4 0 011.4-1.4H9v14H4.9a1.4 1.4 0 01-1.4-1.4V4.4z" />
+    <path d="M16.5 4.4A1.4 1.4 0 0015.1 3H9v14h6.1a1.4 1.4 0 001.4-1.4V4.4z" />
+  </Svg>
+);
+
+/** Notification bell. */
+export const IconBell = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M5.6 8.4a4.4 4.4 0 018.8 0c0 3.3 1.1 4.5 1.1 4.5H4.5s1.1-1.2 1.1-4.5z" />
+    <path d="M8.2 15.4a1.9 1.9 0 003.6 0" />
+  </Svg>
+);
+
+/** API key. */
+export const IconKey = (p: IconProps) => (
+  <Svg {...p}>
+    <circle cx="6.6" cy="13.4" r="3.1" />
+    <path d="M8.8 11.2L16 4M13.4 6.6l2 2M15.2 4.8l2 2" />
+  </Svg>
+);
+
+/** Lock — security sections, MFA, encrypted fields. */
+export const IconLock = (p: IconProps) => (
+  <Svg {...p}>
+    <rect x="4.2" y="8.8" width="11.6" height="8.2" rx="1.6" />
+    <path d="M6.9 8.8V6.6a3.1 3.1 0 016.2 0v2.2" />
+  </Svg>
+);
+
+/** Mail — mailboxes, correspondence, report delivery. */
+export const IconMail = (p: IconProps) => (
+  <Svg {...p}>
+    <rect x="2.8" y="4.6" width="14.4" height="10.8" rx="1.6" />
+    <path d="M3.4 5.8l6.6 4.7 6.6-4.7" />
+  </Svg>
+);
+
+/** Check — a completed step, a confirmed value. */
+export const IconCheck = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M4 10.4l3.8 3.8L16 5.8" />
+  </Svg>
+);
+
+/** Plus — add a row, invite a user, create a key. */
+export const IconPlus = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M10 4.2v11.6M4.2 10h11.6" />
+  </Svg>
+);
+
+/** Retry — a circular arrow. Not mirrored: rotation has no reading direction. */
+export const IconRetry = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M16.4 10a6.4 6.4 0 11-2.1-4.7" />
+    <path d="M16.8 3.2v3.4h-3.4" />
+  </Svg>
+);
+
+/** Device — a laptop, for the active-session list. */
+export const IconDevice = (p: IconProps) => (
+  <Svg {...p}>
+    <rect x="4.2" y="4.4" width="11.6" height="8" rx="1.3" />
+    <path d="M2.5 15.6h15" />
+  </Svg>
+);

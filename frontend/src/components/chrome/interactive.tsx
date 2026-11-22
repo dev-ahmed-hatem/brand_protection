@@ -8,12 +8,16 @@ import { LOCALES } from "@/i18n";
 import { Chevron, TenantMark, cn } from "@/components/ui/primitives";
 import {
   IconAssets,
+  IconBell,
   IconCases,
   IconChevronDown,
   IconDashboard,
   IconExternal,
   IconReports,
+  IconSettings,
   IconSignOut,
+  IconUser,
+  IconUsers,
 } from "./icons";
 
 /* The portal's nav icons, resolved from a string key for the same reason
@@ -24,9 +28,29 @@ const NAV_LINK_ICONS = {
   cases: IconCases,
   assets: IconAssets,
   reports: IconReports,
+  settings: IconSettings,
+  profile: IconUser,
+  users: IconUsers,
 } as const;
 
 export type NavLinkIcon = keyof typeof NAV_LINK_ICONS;
+
+/** Icons for the account menu's own entries. Separate from the nav set
+ *  because these are account destinations, not navigation. */
+const MENU_ICONS = {
+  user: IconUser,
+  users: IconUsers,
+  settings: IconSettings,
+  bell: IconBell,
+} as const;
+
+export type MenuIcon = keyof typeof MENU_ICONS;
+
+export interface AccountLink {
+  href: string;
+  label: string;
+  icon: MenuIcon;
+}
 
 /** Nav link for a horizontal bar.
  *
@@ -352,6 +376,7 @@ export function AccountMenu({
   initials,
   tone = "light",
   labels,
+  links = [],
   switchHref,
   switchLabel,
 }: {
@@ -361,6 +386,10 @@ export function AccountMenu({
   /** `tinted` sits on the portal's tenant-coloured bar. */
   tone?: "light" | "tinted";
   labels: { account: string; signOut: string };
+  /** Account destinations — profile, settings, the tenant's own user list.
+   *  Icons arrive as string keys because a function cannot cross the
+   *  server/client boundary. */
+  links?: AccountLink[];
   switchHref: string;
   switchLabel: string;
 }) {
@@ -440,10 +469,32 @@ export function AccountMenu({
               </span>
             </div>
 
+            {links.map((item) => {
+              const Icon = MENU_ICONS[item.icon];
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  role="menuitem"
+                  onClick={() => setOpen(false)}
+                  className="tap t-fast flex items-center gap-2.5 px-3 py-2.5 text-ui text-ink-2 hover:bg-sunken hover:text-ink"
+                >
+                  <Icon className="size-[16px] shrink-0 text-ink-3" />
+                  <span className="min-w-0 truncate">{item.label}</span>
+                </Link>
+              );
+            })}
+
+            {/* Switching surface is a different kind of action from the
+                account links above it, so it gets the rule. */}
             <Link
               href={switchHref}
               role="menuitem"
-              className="tap t-fast flex items-center gap-2.5 px-3 py-2.5 text-ui text-ink-2 hover:bg-sunken hover:text-ink"
+              onClick={() => setOpen(false)}
+              className={cn(
+                "tap t-fast flex items-center gap-2.5 px-3 py-2.5 text-ui text-ink-2 hover:bg-sunken hover:text-ink",
+                links.length > 0 && "border-t border-border",
+              )}
             >
               <IconExternal className="size-[16px] shrink-0 text-ink-3" />
               <span className="min-w-0 truncate">{switchLabel}</span>
@@ -465,6 +516,55 @@ export function AccountMenu({
 }
 
 /**
+ * Notification bell with an unread count.
+ *
+ * An anchor to the notification centre rather than a popover panel. The
+ * rows that matter here — an escalation with a hold timer, a takedown
+ * awaiting approval — need the tenant, the timer and the proposed action to
+ * be useful, and a 320px dropdown cannot carry that without turning into a
+ * cramped copy of the page it would link to anyway.
+ *
+ * The count is capped at 9+ so the pill cannot widen the bar, and the
+ * accessible name carries the real number — a screen reader should hear
+ * "Notifications, 12 unread", not "9 plus".
+ */
+export function NotificationBell({
+  href,
+  count,
+  label,
+}: {
+  href: string;
+  count: number;
+  label: string;
+}) {
+  const pathname = usePathname();
+  const active = pathname === href;
+
+  return (
+    <Link
+      href={href}
+      aria-current={active ? "page" : undefined}
+      aria-label={count ? `${label} (${count})` : label}
+      title={label}
+      className={cn(
+        "tap t-fast relative inline-flex size-8 items-center justify-center rounded-sm",
+        active ? "bg-sunken text-ink" : "text-ink-2 hover:bg-sunken hover:text-ink",
+      )}
+    >
+      <IconBell className="size-[18px]" />
+      {count ? (
+        <span
+          aria-hidden
+          className="num absolute -end-0.5 -top-0.5 inline-flex min-w-[15px] items-center justify-center rounded-pill bg-crit px-1 text-[9px] font-bold leading-[15px] text-white"
+        >
+          {count > 9 ? "9+" : count}
+        </span>
+      ) : null}
+    </Link>
+  );
+}
+
+/**
  * The account block as it appears at the foot of the mobile drawer, where
  * there is room to show it open rather than behind a second tap.
  */
@@ -473,11 +573,13 @@ export function DrawerAccount({
   role,
   initials,
   labels,
+  links = [],
 }: {
   name: string;
   role: string;
   initials: string;
   labels: { signOut: string };
+  links?: AccountLink[];
 }) {
   return (
     <div className="flex flex-col gap-1 border-t border-border px-3 py-3">
@@ -493,6 +595,20 @@ export function DrawerAccount({
           <span className="truncate text-meta text-ink-3">{role}</span>
         </span>
       </div>
+      {links.map((item) => {
+        const Icon = MENU_ICONS[item.icon];
+        return (
+          <Link
+            key={item.href}
+            href={item.href}
+            className="tap t-fast flex items-center gap-2.5 rounded-sm px-1 py-2 text-ui text-ink-2 hover:bg-sunken hover:text-ink"
+          >
+            <Icon className="size-[17px] shrink-0 text-ink-3" />
+            <span className="min-w-0 truncate">{item.label}</span>
+          </Link>
+        );
+      })}
+
       <button
         type="button"
         className="tap t-fast flex w-full items-center gap-2.5 rounded-sm px-1 py-2 text-start text-ui text-ink-2 hover:bg-sunken hover:text-ink"

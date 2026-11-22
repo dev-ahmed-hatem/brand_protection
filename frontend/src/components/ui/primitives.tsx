@@ -610,12 +610,24 @@ export function StatTile({
   hint,
   tone = "ink",
   trailing,
+  kind = "num",
 }: {
   caption: string;
   value: ReactNode;
   hint?: string;
   tone?: "ink" | "crit" | "accent" | "ok";
   trailing?: ReactNode;
+  /**
+   * Which isolation the figure gets. `num` is right for counts, ratios,
+   * money, percentages and times. Pass `date` when the value is a LOCALIZED
+   * DATE — in Arabic those carry a month *name*, and `.num`'s
+   * `direction: ltr` lays the parts out left to right, so `21 نوفمبر 2026`
+   * renders as 21 · 2026 · نوفمبر with the year wedged into the middle.
+   * `.date` keeps the tabular figures and the isolation and drops the
+   * direction override. Same rule as `<Num>` vs `<DateText>` everywhere
+   * else; it is a prop here only because the tile owns the wrapper.
+   */
+  kind?: "num" | "date";
 }) {
   const toneClass = {
     ink: "text-ink",
@@ -623,12 +635,16 @@ export function StatTile({
     accent: "text-accent-text",
     ok: "text-ok-ink",
   }[tone];
+  const Figure = kind === "date" ? DateText : Num;
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <span className="label">{caption}</span>
-      <Num block className={cn("text-display font-semibold leading-none tracking-tight", toneClass)}>
+      <Figure
+        block
+        className={cn("text-display font-semibold leading-none tracking-tight", toneClass)}
+      >
         {value}
-      </Num>
+      </Figure>
       {hint ? <span className="text-body leading-snug text-ink-3">{hint}</span> : null}
       {trailing}
     </div>
@@ -1084,6 +1100,176 @@ export function DataRow({
     <div className="grid grid-cols-1 gap-x-4 gap-y-0.5 border-b border-border-subtle py-2.5 last:border-0 sm:grid-cols-[minmax(130px,34%)_1fr]">
       <dt className="label pt-0.5">{label}</dt>
       <dd className={cn("min-w-0 text-ui text-ink", mono && "ident")}>{children}</dd>
+    </div>
+  );
+}
+
+/* ── Status, settings and tags ───────────────────────────────────────────
+ * These three were each written inline on one screen first and then wanted
+ * by four more. The status pill in particular had drifted: the health
+ * screen's version had three tones and no way to say "not configured",
+ * which an integrations list needs to distinguish from "down". */
+
+export type StatusTone = "ok" | "warn" | "bad" | "idle" | "info";
+
+const STATUS_TONE: Record<StatusTone, { dot: string; text: string }> = {
+  ok: { dot: "bg-ok", text: "text-ok-ink" },
+  warn: { dot: "bg-med", text: "text-med-ink" },
+  bad: { dot: "bg-crit", text: "text-crit-ink" },
+  /* `idle` is the one that matters: an M3 connector nobody has set up is
+     not an outage, and painting it red would make a configuration task look
+     like an incident. A hollow dot reads as "absent", not "broken". */
+  idle: { dot: "bg-transparent ring-1 ring-inset ring-border-strong", text: "text-muted" },
+  info: { dot: "bg-accent", text: "text-accent-text" },
+};
+
+/**
+ * A dot plus a word. Status never relies on colour alone, so the label is
+ * required rather than optional (WCAG 1.4.1) — the same rule the severity
+ * chips follow.
+ */
+export function StatusPill({
+  tone,
+  label,
+  className,
+}: {
+  tone: StatusTone;
+  label: string;
+  className?: string;
+}) {
+  const s = STATUS_TONE[tone];
+  return (
+    <span
+      className={cn(
+        "flex shrink-0 items-center gap-1.5 whitespace-nowrap text-meta font-semibold uppercase tracking-wide",
+        s.text,
+        className,
+      )}
+    >
+      <span aria-hidden className={cn("inline-block size-1.5 rounded-full", s.dot)} />
+      {label}
+    </span>
+  );
+}
+
+/**
+ * One line of configuration: what it is, what it means, and the control.
+ *
+ * The description is not optional decoration on a settings screen for this
+ * product. "Invalidate sessions on role change" is not self-explanatory,
+ * and a settings page that lists switches without saying what they do is
+ * how a hold-timer policy gets changed by someone who did not realise what
+ * it governed.
+ */
+export function SettingRow({
+  label,
+  hint,
+  children,
+  /** Renders the control beneath the text rather than beside it — for a
+   *  field or a group of chips, which never fit in the inline slot. */
+  stacked,
+}: {
+  label: ReactNode;
+  hint?: ReactNode;
+  children?: ReactNode;
+  stacked?: boolean;
+}) {
+  return (
+    <div
+      className={cn(
+        "flex gap-x-4 gap-y-2 border-b border-border-subtle py-3 last:border-0",
+        stacked ? "flex-col" : "flex-wrap items-start justify-between",
+      )}
+    >
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <span className="text-ui font-medium leading-snug text-ink">{label}</span>
+        {hint ? (
+          <span className="max-w-[72ch] text-body leading-relaxed text-ink-3">{hint}</span>
+        ) : null}
+      </div>
+      {children ? (
+        <div
+          className={cn(
+            "flex min-w-0 items-center gap-2",
+            stacked ? "w-full" : "shrink-0 pt-0.5",
+          )}
+        >
+          {children}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * A small outline tag for a scope, an event name, a language or a format.
+ *
+ * `mono` is the common case here — these are mostly machine identifiers
+ * (`cases:write`, `takedown.resolved`), and rendering those in the UI face
+ * makes a dotted event name read as prose.
+ */
+export function Tag({
+  children,
+  tone = "neutral",
+  mono,
+}: {
+  children: ReactNode;
+  tone?: "neutral" | "accent" | "ok" | "warn" | "bad";
+  mono?: boolean;
+}) {
+  const toneClass = {
+    neutral: "border-border bg-sunken text-ink-2",
+    accent: "border-accent-border bg-accent-subtle text-accent-text",
+    ok: "border-ok/25 bg-ok-subtle text-ok-ink",
+    warn: "border-med-ring/30 bg-med-subtle text-med-ink",
+    bad: "border-crit/25 bg-crit-subtle text-crit-ink",
+  }[tone];
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center whitespace-nowrap rounded-xs border px-1.5 py-px text-micro font-medium",
+        mono ? "ident" : "uppercase tracking-wider",
+        toneClass,
+      )}
+    >
+      {children}
+    </span>
+  );
+}
+
+/**
+ * Inert monospace block for a payload, a DMARC record or a CEF line.
+ *
+ * Same rule as captured evidence: this renders as escaped text in a `<pre>`
+ * and is never injected as HTML. It is `tabIndex={0}` because it scrolls —
+ * a scrollable region that cannot be reached or scrolled by keyboard fails
+ * 2.1.1.
+ */
+export function CodeBlock({
+  children,
+  label,
+  className,
+}: {
+  children: string;
+  label?: string;
+  className?: string;
+}) {
+  return (
+    /* `min-w-0` is required, not defensive: a <pre> has an intrinsic width
+       of its longest line, and inside a flex or grid child that defaults to
+       `min-width: auto` the track refuses to shrink below it — so
+       `max-w-full` on the <pre> resolves against a parent that has already
+       grown, and the page scrolls sideways instead of the block. */
+    <div className={cn("flex min-w-0 flex-col gap-1", className)}>
+      {label ? <span className="label">{label}</span> : null}
+      <pre
+        tabIndex={0}
+        dir="ltr"
+        className="scroll-x ident max-w-full rounded-xs border border-border bg-inset px-2.5 py-2 text-meta leading-relaxed text-ink-2"
+        style={{ ["--scroll-bg" as string]: "var(--color-inset)" }}
+      >
+        {children}
+      </pre>
     </div>
   );
 }

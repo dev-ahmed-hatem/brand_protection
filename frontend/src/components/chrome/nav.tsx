@@ -8,19 +8,26 @@ import { cn } from "@/components/ui/primitives";
 import { NavDrawer, useNavDrawer } from "./drawer";
 import {
   IconAssets,
+  IconAudit,
   IconCases,
   IconCollapse,
   IconCommand,
   IconDashboard,
   IconFindings,
   IconHealth,
+  IconOperations,
+  IconPlaybook,
+  IconPlug,
   IconReports,
   IconReview,
   IconScoring,
   IconSearch,
+  IconSettings,
   IconShield,
   IconTakedown,
+  IconTemplate,
   IconTenants,
+  IconUsers,
 } from "./icons";
 
 /* ─────────────────────────────────────────────────────────────────────────
@@ -60,8 +67,15 @@ const ICONS = {
   takedowns: IconTakedown,
   reports: IconReports,
   tenants: IconTenants,
+  users: IconUsers,
+  templates: IconTemplate,
+  playbooks: IconPlaybook,
   scoring: IconScoring,
+  operations: IconOperations,
+  integrations: IconPlug,
   health: IconHealth,
+  audit: IconAudit,
+  settings: IconSettings,
   assets: IconAssets,
 } as const;
 
@@ -98,13 +112,39 @@ export function NavRail({
   const { setOpen } = useNavDrawer();
   const pathname = usePathname();
 
+  /* Active item = LONGEST matching href, not every matching prefix.
+   *
+   * The previous version returned `pathname.startsWith(href)` for any
+   * non-index entry, which meant /console/admin/scoring lit up both
+   * "Scoring rules" and "Tenants" — two items marked `aria-current="page"`
+   * in one rail, which is both wrong to read and invalid. Adding
+   * /console/admin/users, /templates and /playbooks would have made it
+   * four.
+   *
+   * So: an exact match always wins, otherwise a prefix match counts only if
+   * no other entry in the rail is a more specific prefix of the same path.
+   * A case detail still highlights "Cases" because no entry is deeper than
+   * /console/cases. */
+  const allHrefs = sections.flatMap((s) => s.items.map((i) => i.href));
+
+  /** The section root (…/console, …/portal) is a prefix of every other
+   *  entry, so it only ever matches exactly — otherwise "Dashboard" would
+   *  light up on every screen in the product. */
+  const isSectionRoot = (href: string) => {
+    const last = href.split("/").filter(Boolean).pop();
+    return last === "console" || last === "portal";
+  };
+
   const isActive = (href: string) => {
-    const seg = href.split("/").filter(Boolean);
-    const last = seg[seg.length - 1];
-    // Index routes match exactly; sections match by prefix so a case detail
-    // still highlights "Cases".
-    const isIndex = last === "console" || last === "portal" || seg.length <= 2;
-    return isIndex ? pathname === href : pathname.startsWith(href);
+    if (pathname === href) return true;
+    if (isSectionRoot(href)) return false;
+    if (!pathname.startsWith(`${href}/`)) return false;
+    return !allHrefs.some(
+      (other) =>
+        other !== href &&
+        other.length > href.length &&
+        (pathname === other || pathname.startsWith(`${other}/`)),
+    );
   };
 
   /** Toggles the attribute and the stored preference. No React state, so

@@ -2,7 +2,14 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import type { Locale, T } from "@/i18n";
 import { OPERATOR, CURRENT_USER, TENANTS } from "@/lib/mock/tenants";
-import { caseCounts, listDiscoveredAssets, portalTenantId, reviewQueue } from "@/lib/data";
+import {
+  caseCounts,
+  integrationHealth,
+  listDiscoveredAssets,
+  portalTenantId,
+  reviewQueue,
+  unreadNotificationCount,
+} from "@/lib/data";
 import { Chevron, TenantMark } from "@/components/ui/primitives";
 import {
   AccountMenu,
@@ -10,6 +17,7 @@ import {
   DrawerLink,
   LocaleToggle,
   NavLink,
+  NotificationBell,
   TenantSwitcher,
 } from "./interactive";
 import { MenuButton, NavDrawer, NavDrawerProvider } from "./drawer";
@@ -70,6 +78,8 @@ export function ConsoleShell({
 }) {
   const base = `/${locale}/console`;
   const queue = reviewQueue();
+  const health = integrationHealth();
+  const faults = health.degraded + health.unavailable;
 
   const sections: NavSection[] = [
     {
@@ -104,8 +114,30 @@ export function ConsoleShell({
       title: t("nav.sections.configure"),
       items: [
         { href: `${base}/admin`, label: t("nav.tenants"), icon: "tenants" },
+        { href: `${base}/admin/users`, label: t("nav.users"), icon: "users" },
+        { href: `${base}/admin/templates`, label: t("nav.templates"), icon: "templates" },
+        { href: `${base}/admin/playbooks`, label: t("nav.playbooks"), icon: "playbooks" },
         { href: `${base}/admin/scoring`, label: t("nav.scoring"), icon: "scoring" },
+      ],
+    },
+    {
+      /* Platform, not Configure. Everything above is per tenant and is an
+         operator_admin's work; everything here is cross-tenant and is how
+         you find out the platform itself has stopped doing its job. */
+      title: t("nav.sections.platform"),
+      items: [
+        { href: `${base}/operations`, label: t("nav.operations"), icon: "operations" },
+        {
+          href: `${base}/integrations`,
+          label: t("nav.integrations"),
+          icon: "integrations",
+          /* A connector that is down is the one nav count that is not a
+             workload — it is a fault, so it reads crit rather than accent. */
+          count: faults || undefined,
+          countTone: "crit",
+        },
         { href: `${base}/admin/health`, label: t("nav.health"), icon: "health" },
+        { href: `${base}/audit`, label: t("nav.audit"), icon: "audit" },
       ],
     },
   ];
@@ -184,12 +216,25 @@ function ConsoleTopbar({ locale, t }: { locale: Locale; t: T }) {
       </div>
 
       <div className="ms-auto flex shrink-0 items-center gap-1.5 sm:ms-0 sm:gap-2.5">
+        {/* The bell is an anchor to the notification centre, not a popover.
+            An escalation needs the full row — tenant, hold timer, what is
+            proposed — and a 320px panel cannot carry that without becoming
+            a worse version of the page it links to. */}
+        <NotificationBell
+          href={`/${locale}/console/notifications`}
+          count={unreadNotificationCount()}
+          label={t("nav.notifications")}
+        />
         <LocaleToggle locale={locale} label={t("common.language")} />
         <AccountMenu
           name={locale === "ar" ? CURRENT_USER.nameAr : CURRENT_USER.name}
           role={t(`roles.${CURRENT_USER.role}`)}
           initials={CURRENT_USER.initials}
           labels={{ account: t("common.account"), signOut: t("common.signOut") }}
+          links={[
+            { href: `/${locale}/console/profile`, label: t("nav.profile"), icon: "user" },
+            { href: `/${locale}/console/settings`, label: t("nav.settings"), icon: "settings" },
+          ]}
           switchHref={`/${locale}/portal`}
           switchLabel={t("common.switchToPortal")}
         />
@@ -267,6 +312,7 @@ export function PortalShell({
     },
     { href: `${base}/assets`, label: t("nav.assets"), icon: "assets" as const, count: unclassified },
     { href: `${base}/reports`, label: t("nav.reports"), icon: "reports" as const },
+    { href: `${base}/settings`, label: t("portal.settingsTitle"), icon: "settings" as const },
   ];
 
   return (
@@ -302,6 +348,11 @@ export function PortalShell({
                 initials={initials}
                 tone="tinted"
                 labels={{ account: t("common.account"), signOut: t("common.signOut") }}
+                links={[
+                  { href: `${base}/profile`, label: t("portal.profileTitle"), icon: "user" },
+                  { href: `${base}/users`, label: t("portal.usersTitle"), icon: "users" },
+                  { href: `${base}/settings`, label: t("portal.settingsTitle"), icon: "settings" },
+                ]}
                 switchHref={`/${locale}/console`}
                 switchLabel={t("common.switchToConsole")}
               />

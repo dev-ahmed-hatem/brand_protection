@@ -398,3 +398,373 @@ export interface ScoringRule {
   floor?: Severity;
   appliesTo: AbuseType[];
 }
+
+/* ─────────────────────────────────────────────────────────────────────────
+ * Identity, platform configuration and integration types.
+ *
+ * Same rule as above: where the specification names a state machine or an
+ * enumeration, the union here is exhaustive, so an unhandled value is a
+ * compile error rather than a blank cell on a screen.
+ * ───────────────────────────────────────────────────────────────────────── */
+
+/** A user account. One type covers operator staff and tenant portal users;
+ *  `tenantId` is null exactly when `scope` is `operator` (FR-ADM-09). */
+export interface PlatformUser {
+  id: string;
+  name: string;
+  nameAr: string;
+  initials: string;
+  email: string;
+  role: Role;
+  scope: "operator" | "tenant";
+  /** Null for operator staff, who are not scoped to one tenant. */
+  tenantId: string | null;
+  status: "active" | "invited" | "suspended";
+  /** MFA is mandatory for operator users (NFR-SEC-04) and recommended for
+   *  tenant users, so a false here means different things in each scope. */
+  mfaEnrolled: boolean;
+  mfaMethod: "totp" | "webauthn" | null;
+  lastSignInAt: string | null;
+  createdAt: string;
+  locale: "en" | "ar";
+  timezone: string;
+}
+
+/** An authenticated session. Listed on the security screens so a user can
+ *  see and revoke their own (NFR-SEC-05). */
+export interface UserSession {
+  id: string;
+  userId: string;
+  device: string;
+  browser: string;
+  ip: string;
+  location: string;
+  locationAr: string;
+  startedAt: string;
+  lastSeenAt: string;
+  /** The session doing the asking. Never offered for revocation. */
+  current: boolean;
+}
+
+/** A registered second factor. */
+export interface MfaDevice {
+  id: string;
+  userId: string;
+  label: string;
+  method: "totp" | "webauthn";
+  addedAt: string;
+  lastUsedAt: string | null;
+  primary: boolean;
+}
+
+/** Per-tenant API credential (FR-API-03). The secret is shown once at
+ *  creation and never again — only the prefix is kept for display. */
+export interface ApiKey {
+  id: string;
+  label: string;
+  tenantId: string;
+  /** First characters of the key, enough to identify it in a log. */
+  prefix: string;
+  scopes: ApiScope[];
+  createdBy: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+  expiresAt: string | null;
+  /** Requests per minute (FR-API-04). */
+  rateLimitPerMin: number;
+  usedLastHour: number;
+  status: "active" | "revoked" | "expired";
+}
+
+export type ApiScope =
+  | "findings:read"
+  | "cases:read"
+  | "cases:write"
+  | "reports:read"
+  | "assets:write"
+  | "webhooks:manage";
+
+export const API_SCOPES: ApiScope[] = [
+  "findings:read",
+  "cases:read",
+  "cases:write",
+  "reports:read",
+  "assets:write",
+  "webhooks:manage",
+];
+
+export type WebhookEvent =
+  | "finding.created"
+  | "finding.severity_changed"
+  | "case.state_changed"
+  | "escalation.triggered"
+  | "escalation.decided"
+  | "takedown.submitted"
+  | "takedown.resolved"
+  | "report.published";
+
+export const WEBHOOK_EVENTS: WebhookEvent[] = [
+  "finding.created",
+  "finding.severity_changed",
+  "case.state_changed",
+  "escalation.triggered",
+  "escalation.decided",
+  "takedown.submitted",
+  "takedown.resolved",
+  "report.published",
+];
+
+/** Outbound webhook endpoint (FR-API-05). */
+export interface WebhookEndpoint {
+  id: string;
+  tenantId: string;
+  url: string;
+  events: WebhookEvent[];
+  /** Displayed as a prefix only; the signing secret is write-once. */
+  secretPrefix: string;
+  status: "active" | "paused" | "failing";
+  createdAt: string;
+  lastDeliveryAt: string | null;
+  /** Rolling 24h counters, which is what separates a quiet endpoint from a
+   *  broken one. */
+  delivered24h: number;
+  failed24h: number;
+  consecutiveFailures: number;
+}
+
+export interface WebhookDelivery {
+  id: string;
+  endpointId: string;
+  event: WebhookEvent;
+  objectId: string;
+  at: string;
+  attempt: number;
+  maxAttempts: number;
+  httpStatus: number | null;
+  latencyMs: number | null;
+  outcome: "delivered" | "retrying" | "failed";
+  /** Present when the outcome is not `delivered`. */
+  error?: string;
+  errorAr?: string;
+  nextRetryAt?: string;
+}
+
+/** A configured external dependency, carrying the health an operator needs
+ *  to tell "nothing to report" from "nothing arriving" (FR-API-07). */
+export interface Integration {
+  id: string;
+  name: string;
+  nameAr: string;
+  category: "collection" | "enrichment" | "social" | "mail" | "ai" | "outbound" | "identity";
+  /** What stops working when this is down, in operational terms. */
+  dependency: string;
+  dependencyAr: string;
+  status: "available" | "degraded" | "unavailable" | "not_configured";
+  authKind: "api_key" | "oauth_app" | "service_account" | "none" | "oidc";
+  /** Null where the integration has no quota. */
+  rateLimit: { used: number; limit: number; window: string; resetsAt: string } | null;
+  retries24h: number;
+  lastSuccessAt: string | null;
+  lastErrorAt: string | null;
+  lastError: string | null;
+  lastErrorAr: string | null;
+  milestone: Milestone;
+  /** Tenant-scoped integrations are configured per tenant (CEF, webhooks). */
+  perTenant: boolean;
+}
+
+/** Audit record (FR-AUD-03). `before` and `after` render as recorded — the
+ *  audit log never re-formats a stored value. */
+export interface AuditEntry {
+  id: string;
+  at: string;
+  actorKind: "user" | "agent" | "system";
+  actor: string;
+  actorAr: string;
+  actorRole: Role | null;
+  tenantId: string | null;
+  category:
+    | "auth"
+    | "config"
+    | "case"
+    | "takedown"
+    | "escalation"
+    | "report"
+    | "data_access"
+    | "scan"
+    | "agent";
+  action: string;
+  actionAr: string;
+  objectType: string;
+  objectId: string;
+  before?: string;
+  after?: string;
+  /** Separates an action taken on timer expiry from a human decision
+   *  (FR-AUD-05). */
+  decision?: "human_approved" | "acted_on_timeout";
+  correlationId: string;
+  ip: string | null;
+  /** Position in the per-tenant hash chain (FR-AUD-04). */
+  chainIndex: number;
+  sha256: string;
+}
+
+/** In-app notification mirroring an email (FR-COM-10). */
+export interface Notification {
+  id: string;
+  at: string;
+  kind: "escalation" | "approval" | "reply" | "report" | "system" | "quota";
+  severity: Severity | null;
+  title: string;
+  titleAr: string;
+  body: string;
+  bodyAr: string;
+  tenantId: string | null;
+  href: string | null;
+  read: boolean;
+  /** When the matching email went out, so the two channels can be seen to
+   *  agree. */
+  emailedAt: string | null;
+}
+
+/** One row of the notification preference matrix. */
+export interface NotificationPreference {
+  id: string;
+  label: string;
+  labelAr: string;
+  detail: string;
+  detailAr: string;
+  inApp: boolean;
+  email: boolean;
+  /** Some notifications cannot be switched off: an escalation nobody sees
+   *  is the failure the hold timer exists to prevent. */
+  locked?: boolean;
+}
+
+/** Report template (FR-ADM-04). */
+export interface ReportTemplate {
+  id: string;
+  name: string;
+  nameAr: string;
+  version: string;
+  /** Tenants this template is assigned to; empty means unassigned. */
+  assignedTo: string[];
+  mode: "detailed" | "executive_summary" | "both";
+  languages: Array<"en" | "ar">;
+  sections: Array<{ id: string; label: string; labelAr: string; included: boolean; locked?: boolean }>;
+  updatedBy: string;
+  updatedAt: string;
+  status: "published" | "draft";
+}
+
+/** Per-tenant, per-report-type CC and BCC list (FR-ADM-05, FR-COM-04). */
+export interface CcList {
+  id: string;
+  tenantId: string;
+  reportType: "monthly" | "quarterly" | "incident" | "takedown_update";
+  cc: string[];
+  bcc: string[];
+  updatedBy: string;
+  updatedAt: string;
+}
+
+/** Provider playbook (FR-ADM-11): how a takedown is addressed, to whom, in
+ *  what tone, and when it escalates. */
+export interface ProviderPlaybook {
+  id: string;
+  provider: string;
+  providerAr: string;
+  kind: "registrar" | "registry" | "hosting" | "social" | "cdn" | "app_store";
+  channel: "email" | "api" | "web_form_manual";
+  destination: string;
+  /** The abuse types this playbook is selected for. */
+  appliesTo: AbuseType[];
+  escalateAfterDays: number;
+  escalationPath: string;
+  escalationPathAr: string;
+  requiresBrandSeed: boolean;
+  /** Observed outcomes — what makes one playbook worth keeping over another. */
+  submitted90d: number;
+  removed90d: number;
+  medianHours: number;
+  language: "en" | "ar" | "both";
+  updatedBy: string;
+  updatedAt: string;
+}
+
+/** A tenant's position in the fair scheduler (FR-SCH-05). */
+export interface TenantQueue {
+  tenantId: string;
+  /** Resolved from asset override → tenant+type → tenant default → package
+   *  minimum (FR-SCH-02). */
+  effectiveCadence: Cadence;
+  cadenceSource: "asset_override" | "tenant_asset_type" | "tenant_default" | "package_minimum";
+  nextRunAt: string;
+  lastRunAt: string;
+  queued: number;
+  running: number;
+  /** Share of worker time this tenant is currently getting. */
+  sharePct: number;
+  /** Consecutive failures; an alert is raised at the configured threshold
+   *  (FR-SCH-08, default 3). */
+  consecutiveFailures: number;
+  backoffUntil: string | null;
+  paused: boolean;
+}
+
+/** An asynchronous export (FR-FDB-03/04). */
+export interface ExportJob {
+  id: string;
+  tenantId: string;
+  kind: "detailed" | "summary";
+  format: "csv" | "xlsx" | "json";
+  requestedBy: string;
+  requestedAt: string;
+  rows: number | null;
+  status: "queued" | "running" | "ready" | "expired" | "failed";
+  progress: number;
+  /** Download links are time-limited (FR-FDB-04). */
+  expiresAt: string | null;
+  sha256: string | null;
+}
+
+/** Suppressed false positive (FR-AST-04). */
+export interface SuppressionEntry {
+  id: string;
+  tenantId: string;
+  value: string;
+  caseRef: string;
+  reason: string;
+  reasonAr: string;
+  suppressedBy: string;
+  suppressedAt: string;
+  expiresAt: string;
+  /** A suppression lifts early if the subject materially changed. */
+  reRaiseOnChange: boolean;
+}
+
+/** Platform-wide settings, presented as configuration rather than as code
+ *  constants — which is the claim the settings screen has to support. */
+export interface PlatformSettings {
+  session: { absoluteHours: number; idleMinutes: number; invalidateOnRoleChange: boolean };
+  mfa: { operatorRequired: boolean; tenantRequired: boolean; methods: Array<"totp" | "webauthn"> };
+  retention: { years: number; archiveThenPurge: boolean; cryptoShredding: boolean };
+  locale: { defaultLocale: "en" | "ar"; timezone: string; numerals: "latn" };
+  mail: {
+    transport: "microsoft_graph" | "smtp";
+    accessPolicy: string;
+    accessPolicyAr: string;
+    spf: "pass" | "fail";
+    dkim: "pass" | "fail";
+    dmarc: "pass" | "fail" | "none";
+    policy: string;
+  };
+  secrets: {
+    masterKeySource: string;
+    masterKeySourceAr: string;
+    lastRotatedAt: string;
+    rotationDueAt: string;
+    wrappedKeys: number;
+  };
+  capture: { sandboxed: boolean; egress: "restricted" | "open"; readOnlyRoot: boolean; concurrency: number };
+}

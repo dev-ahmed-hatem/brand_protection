@@ -33,6 +33,7 @@ import {
   Num,
   SectionHead,
   StatTile,
+  StatusPill,
   TenantMark,
 } from "@/components/ui/primitives";
 import { Sparkline } from "@/components/domain/charts";
@@ -44,27 +45,14 @@ import { Sparkline } from "@/components/domain/charts";
  * mail connector all look like "no new findings". Each is surfaced with the
  * number that proves it, not just a green tick. */
 
-const STATUS_TONE = {
-  available: { dot: "bg-ok", text: "text-ok-ink", key: "available" },
-  degraded: { dot: "bg-med", text: "text-med-ink", key: "degraded" },
-  unavailable: { dot: "bg-crit", text: "text-crit-ink", key: "unavailable" },
+/* Status tone per source state. The pill itself is shared
+ * (`ui/primitives`), so this screen and the integrations screen cannot
+ * drift apart on what "degraded" looks like. */
+const SOURCE_TONE = {
+  available: "ok",
+  degraded: "warn",
+  unavailable: "bad",
 } as const;
-
-function StatusPill({
-  status,
-  label,
-}: {
-  status: keyof typeof STATUS_TONE;
-  label: string;
-}) {
-  const tone = STATUS_TONE[status];
-  return (
-    <span className={cn("flex shrink-0 items-center gap-1.5 text-meta font-semibold uppercase tracking-wide", tone.text)}>
-      <span aria-hidden className={cn("inline-block size-1.5 rounded-full", tone.dot)} />
-      {label}
-    </span>
-  );
-}
 
 export const instant = false;
 
@@ -275,7 +263,7 @@ export default async function HealthPage({
                       {locale === "ar" ? s.detailAr : s.detail}
                     </span>
                   </span>
-                  <StatusPill status={s.status} label={t(`health.${s.status}`)} />
+                  <StatusPill tone={SOURCE_TONE[s.status]} label={t(`health.${s.status}`)} />
                 </li>
               ))}
             </ul>
@@ -366,7 +354,7 @@ export default async function HealthPage({
           <Card>
             <CardHead
               title={t("health.llm")}
-              trailing={<StatusPill status={LLM_STATUS.status} label={t("health.available")} />}
+              trailing={<StatusPill tone={SOURCE_TONE[LLM_STATUS.status]} label={t("health.available")} />}
               dense
             />
             <CardBody className="px-4 py-1">
@@ -407,7 +395,7 @@ export default async function HealthPage({
                         {locale === "ar" ? m.purposeAr : m.purpose}
                       </span>
                     </span>
-                    <StatusPill status={m.status} label={t("health.available")} />
+                    <StatusPill tone={SOURCE_TONE[m.status]} label={t("health.available")} />
                   </li>
                 ))}
               </ul>

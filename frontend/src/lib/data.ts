@@ -8,8 +8,52 @@ import {
   DISCOVERED_ASSETS,
 } from "./mock/ops";
 import { PORTAL_TENANT_ID, TENANTS } from "./mock/tenants";
+import {
+  ALL_USERS,
+  MFA_DEVICES,
+  NOTIFICATIONS,
+  OPERATOR_NOTIFY_PREFS,
+  OPERATOR_USERS,
+  SESSIONS,
+  TENANT_NOTIFY_PREFS,
+  TENANT_USERS,
+} from "./mock/people";
+import {
+  API_KEYS,
+  CC_LISTS,
+  EXPORT_JOBS,
+  INTEGRATIONS,
+  PLATFORM_SETTINGS,
+  PLAYBOOKS,
+  REPORT_TEMPLATES,
+  SUPPRESSIONS,
+  TENANT_QUEUES,
+  WEBHOOK_DELIVERIES,
+  WEBHOOK_ENDPOINTS,
+} from "./mock/platform";
+import { AUDIT_ENTRIES, INTEGRITY_RUN } from "./mock/audit";
 import { OPEN_STATES, SEVERITY_ORDER } from "./types";
-import type { Case, CaseState, Severity } from "./types";
+import type {
+  ApiKey,
+  AuditEntry,
+  Case,
+  CaseState,
+  CcList,
+  ExportJob,
+  Integration,
+  MfaDevice,
+  NotificationPreference,
+  PlatformSettings,
+  PlatformUser,
+  ProviderPlaybook,
+  ReportTemplate,
+  Role,
+  Severity,
+  SuppressionEntry,
+  TenantQueue,
+  UserSession,
+  WebhookEndpoint,
+} from "./types";
 import { ageDays } from "./format";
 
 /* ─────────────────────────────────────────────────────────────────────────
@@ -211,4 +255,223 @@ export function portalCase(id: string): Case | undefined {
       ? { ...found.takedown, body: "", bodyAr: "", manifest: [] }
       : undefined,
   };
+}
+
+/* ─────────────────────────────────────────────────────────────────────────
+ * Identity, platform configuration and integrations.
+ *
+ * Same seam, same rule: these become `fetch` calls against /api/v1/ and no
+ * screen changes. Two notes carried into the real implementation:
+ *
+ *   · `currentUser()` resolves from the session server-side. It takes no
+ *     argument here and must never take one — a user id in a URL is how an
+ *     IDOR gets built.
+ *   · Role is returned for display only. Every authorisation decision is
+ *     made server-side against the authenticated principal (FR-RBAC-02);
+ *     hiding a control in this layer is never the control.
+ * ───────────────────────────────────────────────────────────────────────── */
+
+/** The signed-in operator. */
+export function currentUser(): PlatformUser {
+  return OPERATOR_USERS.find((u) => u.id === "u-layla")!;
+}
+
+/** The signed-in portal user. Scoped to `portalTenantId` by construction. */
+export function currentPortalUser(): PlatformUser {
+  return TENANT_USERS.find((u) => u.id === "u-hessa")!;
+}
+
+export interface UserFilters {
+  scope?: "operator" | "tenant";
+  tenantId?: string;
+  roles?: Role[];
+  statuses?: Array<PlatformUser["status"]>;
+  q?: string;
+}
+
+export function listUsers(filters: UserFilters = {}): PlatformUser[] {
+  const { scope, tenantId, roles, statuses, q } = filters;
+  let rows = ALL_USERS;
+  if (scope) rows = rows.filter((u) => u.scope === scope);
+  if (tenantId) rows = rows.filter((u) => u.tenantId === tenantId);
+  if (roles?.length) rows = rows.filter((u) => roles.includes(u.role));
+  if (statuses?.length) rows = rows.filter((u) => statuses.includes(u.status));
+  if (q) {
+    const needle = q.toLowerCase().trim();
+    rows = rows.filter(
+      (u) =>
+        u.name.toLowerCase().includes(needle) ||
+        u.email.toLowerCase().includes(needle) ||
+        u.nameAr.includes(needle),
+    );
+  }
+  return rows;
+}
+
+export function getUser(id: string): PlatformUser | undefined {
+  return ALL_USERS.find((u) => u.id === id);
+}
+
+/** Sessions for one user. Current session first — it is the one the reader
+ *  is sitting in, and the one they must not be offered a revoke button for. */
+export function listSessions(userId: string): UserSession[] {
+  return SESSIONS.filter((s) => s.userId === userId).sort(
+    (a, b) => Number(b.current) - Number(a.current),
+  );
+}
+
+export function listMfaDevices(userId: string): MfaDevice[] {
+  return MFA_DEVICES.filter((d) => d.userId === userId).sort(
+    (a, b) => Number(b.primary) - Number(a.primary),
+  );
+}
+
+export function listNotifications(opts: { unreadOnly?: boolean; limit?: number } = {}) {
+  let rows = [...NOTIFICATIONS].sort(
+    (a, b) => new Date(b.at).getTime() - new Date(a.at).getTime(),
+  );
+  if (opts.unreadOnly) rows = rows.filter((n) => !n.read);
+  return opts.limit ? rows.slice(0, opts.limit) : rows;
+}
+
+export function unreadNotificationCount(): number {
+  return NOTIFICATIONS.filter((n) => !n.read).length;
+}
+
+export function notifyPrefs(scope: "operator" | "tenant"): NotificationPreference[] {
+  return scope === "operator" ? OPERATOR_NOTIFY_PREFS : TENANT_NOTIFY_PREFS;
+}
+
+/* ── Integrations ────────────────────────────────────────────────────── */
+
+export function listIntegrations(): Integration[] {
+  return INTEGRATIONS;
+}
+
+export function getIntegration(id: string): Integration | undefined {
+  return INTEGRATIONS.find((i) => i.id === id);
+}
+
+/** Counts by status, for the header strip. `not_configured` is counted
+ *  separately from `unavailable` on purpose: an M3 connector nobody has set
+ *  up is not an outage. */
+export function integrationHealth() {
+  const by = (s: Integration["status"]) => INTEGRATIONS.filter((i) => i.status === s).length;
+  return {
+    total: INTEGRATIONS.length,
+    available: by("available"),
+    degraded: by("degraded"),
+    unavailable: by("unavailable"),
+    notConfigured: by("not_configured"),
+    retries24h: INTEGRATIONS.reduce((s, i) => s + i.retries24h, 0),
+  };
+}
+
+export function listApiKeys(tenantId?: string): ApiKey[] {
+  const rows = tenantId ? API_KEYS.filter((k) => k.tenantId === tenantId) : API_KEYS;
+  // Active first, then by creation date: a revoked key stays visible but
+  // never at the top.
+  return [...rows].sort(
+    (a, b) =>
+      Number(b.status === "active") - Number(a.status === "active") ||
+      new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+  );
+}
+
+export function listWebhookEndpoints(tenantId?: string): WebhookEndpoint[] {
+  return tenantId ? WEBHOOK_ENDPOINTS.filter((w) => w.tenantId === tenantId) : WEBHOOK_ENDPOINTS;
+}
+
+export function getWebhookEndpoint(id: string): WebhookEndpoint | undefined {
+  return WEBHOOK_ENDPOINTS.find((w) => w.id === id);
+}
+
+export function listWebhookDeliveries(opts: { endpointId?: string; tenantId?: string } = {}) {
+  let rows = WEBHOOK_DELIVERIES;
+  if (opts.endpointId) rows = rows.filter((d) => d.endpointId === opts.endpointId);
+  if (opts.tenantId) {
+    const ids = new Set(listWebhookEndpoints(opts.tenantId).map((w) => w.id));
+    rows = rows.filter((d) => ids.has(d.endpointId));
+  }
+  return [...rows].sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
+}
+
+/* ── Operations ──────────────────────────────────────────────────────── */
+
+export function listTenantQueues(): TenantQueue[] {
+  // Largest share first: the tenant consuming the most worker time is the
+  // one a fair-scheduling question is usually about.
+  return [...TENANT_QUEUES].sort((a, b) => b.sharePct - a.sharePct);
+}
+
+export function listExportJobs(tenantId?: string): ExportJob[] {
+  const rows = tenantId ? EXPORT_JOBS.filter((j) => j.tenantId === tenantId) : EXPORT_JOBS;
+  return [...rows].sort(
+    (a, b) => new Date(b.requestedAt).getTime() - new Date(a.requestedAt).getTime(),
+  );
+}
+
+export function listSuppressions(tenantId?: string): SuppressionEntry[] {
+  const rows = tenantId ? SUPPRESSIONS.filter((s) => s.tenantId === tenantId) : SUPPRESSIONS;
+  return [...rows].sort(
+    (a, b) => new Date(a.expiresAt).getTime() - new Date(b.expiresAt).getTime(),
+  );
+}
+
+/* ── Audit (FR-ADM-12) ──────────────────────────────────────────────────
+ * Filtering semantics here are the contract the API must satisfy. Note that
+ * `tenantId` narrows a view and is not the isolation control: an
+ * operator_admin sees their own tenants' records, and row-level security —
+ * not this filter — is what enforces that. */
+
+export interface AuditFilters {
+  tenantId?: string;
+  categories?: Array<AuditEntry["category"]>;
+  actorKinds?: Array<AuditEntry["actorKind"]>;
+  q?: string;
+}
+
+export function listAuditEntries(filters: AuditFilters = {}): AuditEntry[] {
+  const { tenantId, categories, actorKinds, q } = filters;
+  let rows = AUDIT_ENTRIES;
+  if (tenantId) rows = rows.filter((e) => e.tenantId === tenantId);
+  if (categories?.length) rows = rows.filter((e) => categories.includes(e.category));
+  if (actorKinds?.length) rows = rows.filter((e) => actorKinds.includes(e.actorKind));
+  if (q) {
+    const needle = q.toLowerCase().trim();
+    rows = rows.filter(
+      (e) =>
+        e.actor.toLowerCase().includes(needle) ||
+        e.action.toLowerCase().includes(needle) ||
+        e.objectId.toLowerCase().includes(needle) ||
+        e.correlationId.toLowerCase().includes(needle),
+    );
+  }
+  return [...rows].sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
+}
+
+export function integrityRun() {
+  return INTEGRITY_RUN;
+}
+
+/* ── Templates, distribution lists and playbooks ─────────────────────── */
+
+export function listReportTemplates(): ReportTemplate[] {
+  return [...REPORT_TEMPLATES].sort(
+    (a, b) =>
+      Number(b.status === "published") - Number(a.status === "published") ||
+      a.name.localeCompare(b.name, "en"),
+  );
+}
+
+export function listCcLists(tenantId?: string): CcList[] {
+  return tenantId ? CC_LISTS.filter((c) => c.tenantId === tenantId) : CC_LISTS;
+}
+
+export function listPlaybooks(): ProviderPlaybook[] {
+  return PLAYBOOKS;
+}
+
+export function platformSettings(): PlatformSettings {
+  return PLATFORM_SETTINGS;
 }
