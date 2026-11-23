@@ -1,7 +1,8 @@
 import { notFound } from "next/navigation";
 import { isLocale, makeT } from "@/i18n";
-import { currentUser, platformSettings } from "@/lib/data";
-import { MAILBOXES } from "@/lib/mock/ops";
+import { NotPermitted } from "@/components/chrome/guard";
+import { can, currentUser, platformSettings } from "@/lib/data";
+import { listMailboxes } from "@/lib/data";
 import { fmtDate, fmtNum, lri } from "@/lib/format";
 import {
   Button,
@@ -45,6 +46,11 @@ import { IconLock, IconMail } from "@/components/chrome/icons";
  * hiding, because hiding a control is never the authorisation control
  * (FR-RBAC-02). */
 
+/* Per-viewer and per-tenant: this reads the session cookie, so it is never
+   prerendered. Blocking rather than streamed, because a half-rendered
+   security screen invites a decision from incomplete information. */
+export const instant = false;
+
 export default async function PlatformSettingsPage({
   params,
 }: {
@@ -54,8 +60,18 @@ export default async function PlatformSettingsPage({
   if (!isLocale(locale)) notFound();
   const t = makeT(locale);
 
-  const s = platformSettings();
-  const user = currentUser();
+  /* The endpoints behind this screen each call `require('operations.view')` and
+     refuse regardless of what is rendered — this only decides whether the
+     viewer gets the screen or a sentence saying their role does not include
+     it. Without it they would get a page of failed reads. */
+  if (!(await can("operations.view"))) {
+    return <NotPermitted capability="operations.view" locale={locale} t={t} />;
+  }
+
+  const mailboxes = await listMailboxes();
+
+  const s = await platformSettings();
+  const user = await currentUser();
   const ar = locale === "ar";
 
   /* The signed-in demo user is an approver, not a super_admin. Rather than
@@ -217,7 +233,7 @@ export default async function PlatformSettingsPage({
             stacked
           >
             <ul className="flex flex-wrap gap-x-5 gap-y-1.5">
-              {MAILBOXES.map((m) => (
+              {mailboxes.map((m) => (
                 <li key={m.id} className="flex items-center gap-1.5">
                   <IconMail className="size-3.5 shrink-0 text-ink-3" />
                   <span className="ident text-meta text-ink-2">{m.address}</span>

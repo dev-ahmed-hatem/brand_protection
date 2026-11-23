@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { isLocale, makeT } from "@/i18n";
+import { NotPermitted } from "@/components/chrome/guard";
 import {
+  can,
   listTenants,
   listWebhookDeliveries,
   listWebhookEndpoints,
@@ -48,6 +50,11 @@ import { IconPlus, IconRetry } from "@/components/chrome/icons";
 const STATUS_TONE = { active: "ok", paused: "idle", failing: "bad" } as const;
 const OUTCOME_TONE = { delivered: "ok", retrying: "warn", failed: "bad" } as const;
 
+/* Per-viewer and per-tenant: this reads the session cookie, so it is never
+   prerendered. Blocking rather than streamed, because a half-rendered
+   security screen invites a decision from incomplete information. */
+export const instant = false;
+
 export default async function WebhooksPage({
   params,
 }: {
@@ -56,11 +63,20 @@ export default async function WebhooksPage({
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
   const t = makeT(locale);
+
+  /* The endpoints behind this screen each call `require('integration.manage')` and
+     refuse regardless of what is rendered — this only decides whether the
+     viewer gets the screen or a sentence saying their role does not include
+     it. Without it they would get a page of failed reads. */
+  if (!(await can("integration.manage"))) {
+    return <NotPermitted capability="integration.manage" locale={locale} t={t} />;
+  }
+
   const ar = locale === "ar";
 
-  const endpoints = listWebhookEndpoints();
-  const deliveries = listWebhookDeliveries();
-  const tenants = listTenants();
+  const endpoints = await listWebhookEndpoints();
+  const deliveries = await listWebhookDeliveries();
+  const tenants = await listTenants();
   const endpointOf = (id: string) => endpoints.find((e) => e.id === id)!;
 
   return (

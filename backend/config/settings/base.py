@@ -1,0 +1,276 @@
+"""Settings shared by every environment.
+
+Engine-specific behaviour lives in dev.py / prod.py. The split exists for one
+reason that matters: PostgreSQL row-level security is the primary tenant
+isolation control in production (Architecture §5, D-05), and SQLite has no
+equivalent. Everything portable — the application-layer tenant scoping in
+apps.common.scoping — is therefore unconditional and identical on both
+engines, and RLS is added on top where the engine supports it. Neither layer
+is permitted to be the only one in production.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+BASE_DIR = Path(__file__).resolve().parent.parent.parent
+
+load_dotenv(BASE_DIR / ".env")
+
+
+def env(key: str, default: str | None = None) -> str:
+    value = os.environ.get(key, default)
+    if value is None:
+        raise RuntimeError(f"Required environment variable {key} is not set")
+    return value
+
+
+def env_bool(key: str, default: bool) -> bool:
+    raw = os.environ.get(key)
+    if raw is None:
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def env_int(key: str, default: int) -> int:
+    raw = os.environ.get(key)
+    return int(raw) if raw else default
+
+
+def env_float(key: str, default: float) -> float:
+    raw = os.environ.get(key)
+    return float(raw) if raw else default
+
+
+def env_list(key: str, default: str = "") -> list[str]:
+    raw = os.environ.get(key, default)
+    return [item.strip() for item in raw.split(",") if item.strip()]
+
+
+# ── Core ──────────────────────────────────────────────────────────────────
+
+SECRET_KEY = env("DJANGO_SECRET_KEY", "dev-only-insecure-key-change-in-production")
+DEBUG = False
+ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1")
+
+INSTALLED_APPS = [
+    "django.contrib.auth",
+    "django.contrib.contenttypes",
+    "django.contrib.sessions",
+    "django.contrib.messages",
+    "django.contrib.staticfiles",
+    "django.contrib.admin",
+    "django_celery_beat",
+    # Module boundaries per Architecture §2. Each app owns its models and
+    # exposes a service-layer function set; cross-module access goes through
+    # those functions, never directly into another module's models.
+    "apps.common",
+    "apps.tenancy",
+    "apps.accounts",
+    "apps.audit",
+    "apps.assets",
+    "apps.detection",
+    "apps.evidence",
+    "apps.scoring",
+    "apps.cases",
+    "apps.agents",
+    "apps.escalation",
+    "apps.takedown",
+    "apps.reporting",
+    "apps.comms",
+    "apps.integrations",
+]
+
+MIDDLEWARE = [
+    "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",
+    "django.contrib.sessions.middleware.SessionMiddleware",
+    "corsheaders.middleware.CorsMiddleware",
+    "django.middleware.common.CommonMiddleware",
+    "django.middleware.csrf.CsrfViewMiddleware",
+    "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "django.contrib.messages.middleware.MessageMiddleware",
+    "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    # Order matters: correlation id first, so every later log line and audit
+    # row carries it; the session policy next, so an expired session is
+    # rejected before a view runs; principal context last, so it binds a
+    # tenant only for a request that survived the policy check.
+    "apps.common.middleware.CorrelationIdMiddleware",
+    "apps.accounts.middleware.SessionPolicyMiddleware",
+    "apps.common.middleware.PrincipalContextMiddleware",
+]
+
+ROOT_URLCONF = "config.urls"
+WSGI_APPLICATION = "config.wsgi.application"
+ASGI_APPLICATION = "config.asgi.application"
+
+TEMPLATES = [
+    {
+        "BACKEND": "django.template.backends.django.DjangoTemplates",
+        "DIRS": [BASE_DIR / "templates"],
+        "APP_DIRS": True,
+        "OPTIONS": {
+            "context_processors": [
+                "django.template.context_processors.request",
+                "django.contrib.auth.context_processors.auth",
+                "django.contrib.messages.context_processors.messages",
+            ],
+        },
+    },
+]
+
+AUTH_USER_MODEL = "accounts.User"
+
+# Argon2 first: the threat model includes a stolen database dump, and PBKDF2
+# at Django's default iteration count is the weakest link in that scenario.
+PASSWORD_HASHERS = [
+    "django.contrib.auth.hashers.Argon2PasswordHasher",
+    "django.contrib.auth.hashers.PBKDF2PasswordHasher",
+]
+
+AUTH_PASSWORD_VALIDATORS = [
+    {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
+    {
+        "NAME": "django.contrib.auth.password_validation.MinimumLengthValidator",
+        "OPTIONS": {"min_length": 12},
+    },
+    {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
+    {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
+]
+
+# ── Internationalisation (FR-I18N) ────────────────────────────────────────
+
+LANGUAGE_CODE = "en"
+LANGUAGES = [("en", "English"), ("ar", "Arabic")]
+LOCALE_PATHS = [BASE_DIR / "locale"]
+TIME_ZONE = "Asia/Riyadh"
+USE_I18N = True
+USE_TZ = True
+
+STATIC_URL = "static/"
+STATIC_ROOT = BASE_DIR / "staticfiles"
+DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+# ── Sessions (NFR-SEC-05, PlatformSettings.session) ───────────────────────
+# The frontend authenticates with Django's own session cookie, proxied by
+# Next.js route handlers, so the browser never holds a bearer token and a
+# session can genuinely be revoked server-side.
+
+SESSION_ENGINE = "django.contrib.sessions.backends.db"
+SESSION_COOKIE_NAME = "bp_session"
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = "Lax"
+SESSION_SAVE_EVERY_REQUEST = True
+CSRF_COOKIE_NAME = "bp_csrftoken"
+CSRF_COOKIE_HTTPONLY = False  # the Next.js proxy must read it to echo the header
+CSRF_HEADER_NAME = "HTTP_X_CSRFTOKEN"
+
+SESSION_ABSOLUTE_HOURS = env_int("SESSION_ABSOLUTE_HOURS", 12)
+SESSION_IDLE_MINUTES = env_int("SESSION_IDLE_MINUTES", 30)
+SESSION_COOKIE_AGE = SESSION_ABSOLUTE_HOURS * 3600
+SESSION_INVALIDATE_ON_ROLE_CHANGE = env_bool("SESSION_INVALIDATE_ON_ROLE_CHANGE", True)
+
+# ── Multi-factor authentication (NFR-SEC-04) ──────────────────────────────
+
+MFA_OPERATOR_REQUIRED = env_bool("MFA_OPERATOR_REQUIRED", True)
+MFA_TENANT_REQUIRED = env_bool("MFA_TENANT_REQUIRED", False)
+MFA_ISSUER = env("MFA_ISSUER", "Brand Protection Platform")
+MFA_TOTP_SKEW_STEPS = 1
+MFA_CHALLENGE_TTL_MINUTES = env_int("MFA_CHALLENGE_TTL_MINUTES", 10)
+
+# ── Retention and privacy (FR-FDB, PDPL) ──────────────────────────────────
+
+RETENTION_YEARS = env_int("RETENTION_YEARS", 7)
+EXPORT_LINK_TTL_MINUTES = env_int("EXPORT_LINK_TTL_MINUTES", 60)
+
+# ── Backup and restore targets (NFR-REL-02) ───────────────────────────────
+# The recovery objectives the deployment commits to. They are targets, not
+# measurements: backups are taken by the database operator, not by this
+# application, so the two timestamps below are set by whatever takes them and
+# are empty until something does. The health screen reports them exactly as
+# it finds them — an invented "last backup 03:00" is the kind of reassurance
+# that is discovered to be false during the first real restore.
+
+BACKUP_RPO_HOURS = env_int("BACKUP_RPO_HOURS", 6)
+BACKUP_RTO_HOURS = env_int("BACKUP_RTO_HOURS", 4)
+BACKUP_LAST_AT = env("BACKUP_LAST_AT", "")
+BACKUP_LAST_RESTORE_TEST_AT = env("BACKUP_LAST_RESTORE_TEST_AT", "")
+
+# ── Envelope encryption (DEV-01) ──────────────────────────────────────────
+# Per-tenant data encryption keys wrapped under a master key, so destroying a
+# tenant key crypto-shreds that tenant's data (FR-FDB-08).
+
+MASTER_ENCRYPTION_KEY = os.environ.get("MASTER_ENCRYPTION_KEY", "")
+
+# ── Evidence store ────────────────────────────────────────────────────────
+
+EVIDENCE_ROOT = Path(os.environ.get("EVIDENCE_ROOT", str(BASE_DIR / "evidence_store")))
+
+# ── Celery (ADR-004) ──────────────────────────────────────────────────────
+
+CELERY_BROKER_URL = env("CELERY_BROKER_URL", "redis://localhost:6379/0")
+CELERY_RESULT_BACKEND = env("CELERY_RESULT_BACKEND", "redis://localhost:6379/1")
+CELERY_TASK_ALWAYS_EAGER = False
+CELERY_TASK_SERIALIZER = "json"
+CELERY_RESULT_SERIALIZER = "json"
+CELERY_ACCEPT_CONTENT = ["json"]
+CELERY_TIMEZONE = TIME_ZONE
+CELERY_BEAT_SCHEDULER = "django_celery_beat.schedulers:DatabaseScheduler"
+
+# ── Adapters: the four external subsystems ────────────────────────────────
+# Every external dependency sits behind one interface. The AI operator is not
+# built yet, so all four default to their deterministic mock implementation.
+# Pointing a setting at a real implementation is the only change needed when
+# one lands; no caller changes.
+
+FEED_PROVIDER = env("FEED_PROVIDER", "adapters.feeds.mock.MockFeedProvider")
+CAPTURE_PROVIDER = env("CAPTURE_PROVIDER", "adapters.capture.mock.MockCaptureProvider")
+LLM_PROVIDER = env("LLM_PROVIDER", "adapters.llm.mock.MockLLMProvider")
+MAIL_TRANSPORT = env("MAIL_TRANSPORT", "adapters.mail.mock.MockMailTransport")
+
+LLM_BASE_URL = os.environ.get("LLM_BASE_URL", "")
+LLM_API_KEY = os.environ.get("LLM_API_KEY", "")
+LLM_MODEL = env("LLM_MODEL", "mock-reasoner-v1")
+LLM_MAX_RETRIES = env_int("LLM_MAX_RETRIES", 2)
+LLM_MONTHLY_CAP_USD = env_float("LLM_MONTHLY_CAP_USD", 60.0)
+# Agents run only on high and critical findings; the rule engine handles the
+# long tail at zero marginal cost (Architecture §7.5).
+AGENT_MIN_SEVERITY = env("AGENT_MIN_SEVERITY", "high")
+
+# ── Detection, scoring and escalation defaults ────────────────────────────
+
+PERMUTATION_CAP = env_int("PERMUTATION_CAP", 3000)
+DEFAULT_HOLD_MINUTES = env_int("DEFAULT_HOLD_MINUTES", 30)
+DEFAULT_ESCALATION_TIMEOUT_POLICY = env("DEFAULT_ESCALATION_TIMEOUT_POLICY", "hold_indefinitely")
+ESCALATION_SECONDARY_FRACTION = env_float("ESCALATION_SECONDARY_FRACTION", 0.5)
+SCAN_FAILURE_ALERT_THRESHOLD = env_int("SCAN_FAILURE_ALERT_THRESHOLD", 3)
+
+# ── API ───────────────────────────────────────────────────────────────────
+
+API_DEFAULT_PAGE_SIZE = env_int("API_DEFAULT_PAGE_SIZE", 50)
+API_MAX_PAGE_SIZE = env_int("API_MAX_PAGE_SIZE", 200)
+API_KEY_DEFAULT_RATE_LIMIT_PER_MIN = env_int("API_KEY_DEFAULT_RATE_LIMIT_PER_MIN", 120)
+WEBHOOK_MAX_ATTEMPTS = env_int("WEBHOOK_MAX_ATTEMPTS", 5)
+
+CORS_ALLOWED_ORIGINS = env_list("CORS_ALLOWED_ORIGINS", "http://localhost:3000")
+CORS_ALLOW_CREDENTIALS = True
+CSRF_TRUSTED_ORIGINS = env_list("CSRF_TRUSTED_ORIGINS", "http://localhost:3000")
+
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "json": {"()": "apps.common.logging.JsonFormatter"},
+        "plain": {"format": "%(levelname)s %(name)s %(message)s"},
+    },
+    "handlers": {
+        "console": {"class": "logging.StreamHandler", "formatter": "json"},
+    },
+    "root": {"handlers": ["console"], "level": env("LOG_LEVEL", "INFO")},
+    "loggers": {
+        "django.db.backends": {"level": "WARNING", "propagate": True},
+    },
+}

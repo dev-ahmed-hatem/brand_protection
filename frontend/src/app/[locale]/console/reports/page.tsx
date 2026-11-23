@@ -58,8 +58,8 @@ export default async function ReportsPage({
   const href = (patch: Record<string, string | number | null | undefined>) =>
     makeHref(base, sp, patch);
 
-  const tenants = listTenants();
-  const all = listReports();
+  const tenants = await listTenants();
+  const all = await listReports();
   const generating = all.filter((r) => r.status === "generating");
 
   const filtered = all

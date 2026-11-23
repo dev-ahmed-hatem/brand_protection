@@ -1,6 +1,16 @@
 import { notFound } from "next/navigation";
 import { isLocale, makeT } from "@/i18n";
-import { listScanRuns, listTenants } from "@/lib/data";
+import { NotPermitted } from "@/components/chrome/guard";
+import {
+  can,
+  agentMetrics,
+  backupPosture,
+  listIntegrations,
+  listMailboxes,
+  listScanRuns,
+  listTenants,
+  workerView,
+} from "@/lib/data";
 import {
   makeHref,
   paginate,
@@ -11,15 +21,7 @@ import {
 } from "@/lib/tableState";
 import { DataTable, tableLabels, type Column } from "@/components/ui/DataTable";
 import type { ScanRun } from "@/lib/types";
-import {
-  BACKUP_STATUS,
-  LLM_STATUS,
-  MAILBOXES,
-  RATE_LIMITS,
-  SOURCE_HEALTH,
-  WORKERS,
-} from "@/lib/mock/ops";
-import { fmtDateTime, fmtDuration, fmtMoney, fmtNum, fmtPct, fmtTime, INK_HEX, lri, sevHex } from "@/lib/format";
+import { fmtDateTime, fmtDuration, fmtMoney, fmtNum, fmtPct, fmtTime, lri } from "@/lib/format";
 import {
   Card,
   CardBody,
@@ -34,9 +36,9 @@ import {
   SectionHead,
   StatTile,
   StatusPill,
+  type StatusTone,
   TenantMark,
 } from "@/components/ui/primitives";
-import { Sparkline } from "@/components/domain/charts";
 
 /* Operational health (FR-ADM-08).
  *
@@ -48,11 +50,22 @@ import { Sparkline } from "@/components/domain/charts";
 /* Status tone per source state. The pill itself is shared
  * (`ui/primitives`), so this screen and the integrations screen cannot
  * drift apart on what "degraded" looks like. */
-const SOURCE_TONE = {
+const SOURCE_TONE: Record<string, StatusTone> = {
   available: "ok",
   degraded: "warn",
   unavailable: "bad",
-} as const;
+  not_configured: "idle",
+};
+
+/* Status words come from the server's own vocabulary, and `not_configured`
+   is one of them — FR-API-07 counts "never set up" separately from "down",
+   because the operator action is different. */
+const STATUS_KEY: Record<string, string> = {
+  available: "health.available",
+  degraded: "health.degraded",
+  unavailable: "health.unavailable",
+  not_configured: "common.notConfigured",
+};
 
 export const instant = false;
 
@@ -67,11 +80,41 @@ export default async function HealthPage({
   if (!isLocale(locale)) notFound();
   const sp = await searchParams;
   const t = makeT(locale);
+
+  /* The endpoints behind this screen each call `require('operations.view')` and
+     refuse regardless of what is rendered — this only decides whether the
+     viewer gets the screen or a sentence saying their role does not include
+     it. Without it they would get a page of failed reads. */
+  if (!(await can("operations.view"))) {
+    return <NotPermitted capability="operations.view" locale={locale} t={t} />;
+  }
+
   const base = `/${locale}/console/admin/health`;
 
-  const runs = listScanRuns();
-  const tenants = listTenants();
-  const captureQueue = WORKERS.find((w) => w.id === "capture")!;
+  const [runs, tenants, workers, integrations, agents, mailboxes, backup] =
+    await Promise.all([
+      listScanRuns(),
+      listTenants(),
+      workerView(),
+      listIntegrations(),
+      agentMetrics(),
+      listMailboxes(),
+      backupPosture(),
+    ]);
+
+  /* The collection and enrichment connectors, which is what "scan health"
+     means — the outbound and identity ones have their own screen. */
+  const sources = integrations.items.filter((i) =>
+    ["collection", "enrichment", "social"].includes(i.category),
+  );
+  /* Only the connectors that actually report a quota. While every slot is a
+     mock, that is none of them — and the card says so rather than drawing
+     meters for budgets nobody is spending. */
+  const quotas = integrations.items.filter((i) => i.rateLimit !== null);
+  const captureQueue = workers.classes.find((w) => w.id === "capture");
+  const queueDepth = workers.classes.reduce((sum, w) => sum + w.queue, 0);
+  const workersUp = workers.classes.reduce((sum, w) => sum + w.up, 0);
+  const workersTotal = workers.classes.reduce((sum, w) => sum + w.total, 0);
 
   const state = readTableState(sp, { defaultSort: "started", listKeys: ["st"] });
   const href = (patch: Record<string, string | number | null | undefined>) =>
@@ -221,25 +264,39 @@ export default async function HealthPage({
         <CardBody className="grid grid-cols-2 gap-x-6 gap-y-6 px-5 py-5 sm:grid-cols-4 sm:gap-x-8">
           <StatTile
             caption={t("health.queueDepth")}
-            value={fmtNum(WORKERS.reduce((s, w) => s + w.queue, 0), locale)}
-            hint={`${t("health.captureConcurrency")}: ${lri(`${captureQueue.up}/${captureQueue.total}`)}`}
-            tone={captureQueue.queue > 10 ? "crit" : "ink"}
+            value={fmtNum(queueDepth, locale)}
+            hint={
+              captureQueue
+                ? `${t("health.captureConcurrency")}: ${lri(`${captureQueue.up}/${captureQueue.total}`)}`
+                : undefined
+            }
+            tone={queueDepth > 10 ? "crit" : "ink"}
           />
           <StatTile
             caption={t("health.workers")}
-            value={`${fmtNum(WORKERS.reduce((s, w) => s + w.up, 0), locale)}/${fmtNum(WORKERS.reduce((s, w) => s + w.total, 0), locale)}`}
-            tone="ok"
+            value={`${fmtNum(workersUp, locale)}/${fmtNum(workersTotal, locale)}`}
+            hint={workers.broker.mode}
+            tone={workers.broker.eager ? "ink" : "ok"}
           />
           <StatTile
             caption={t("health.llmSpend")}
-            value={fmtMoney(LLM_STATUS.spendUsd, locale)}
-            hint={`${lri(fmtPct(LLM_STATUS.spendUsd / LLM_STATUS.budgetUsd, locale))} ${t("common.of")} ${lri(fmtMoney(LLM_STATUS.budgetUsd, locale))}`}
+            value={fmtMoney(agents.spentUsd, locale)}
+            hint={
+              agents.capUsd
+                ? `${lri(fmtPct(agents.spentUsd / agents.capUsd, locale))} ${t("common.of")} ${lri(fmtMoney(agents.capUsd, locale))}`
+                : undefined
+            }
+            tone={agents.paused ? "crit" : "ink"}
           />
           <StatTile
             caption={t("health.lastBackup")}
-            value={fmtTime(BACKUP_STATUS.lastBackupAt, locale)}
-            hint={lri(`RPO ${BACKUP_STATUS.rpoHours}h · RTO ${BACKUP_STATUS.rtoHours}h`)}
-            tone="ok"
+            value={
+              backup.lastBackupAt
+                ? fmtTime(backup.lastBackupAt, locale)
+                : t("common.never")
+            }
+            hint={lri(`RPO ${backup.rpoHours}h · RTO ${backup.rtoHours}h`)}
+            tone={backup.configured ? "ok" : "crit"}
           />
         </CardBody>
       </Card>
@@ -250,20 +307,26 @@ export default async function HealthPage({
           <CardHead title={t("dashboard.scanHealth")} dense />
           <CardBody className="px-4 py-2">
             <ul className="flex flex-col">
-              {SOURCE_HEALTH.map((s) => (
+              {sources.map((s) => (
                 <li
                   key={s.id}
                   className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border py-2.5 last:border-0"
                 >
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-body font-medium text-ink">
-                      {locale === "ar" ? s.labelAr : s.label}
+                      {locale === "ar" ? s.nameAr : s.name}
                     </span>
+                    {/* The connector's own account of itself where it has
+                        one, and what breaks when it is down otherwise. */}
                     <span className="block truncate text-meta text-ink-3">
-                      {locale === "ar" ? s.detailAr : s.detail}
+                      {(locale === "ar" ? s.lastErrorAr : s.lastError) ??
+                        (locale === "ar" ? s.dependencyAr : s.dependency)}
                     </span>
                   </span>
-                  <StatusPill tone={SOURCE_TONE[s.status]} label={t(`health.${s.status}`)} />
+                  <StatusPill
+                    tone={SOURCE_TONE[s.status] ?? "idle"}
+                    label={t(STATUS_KEY[s.status] ?? "health.degraded")}
+                  />
                 </li>
               ))}
             </ul>
@@ -275,22 +338,19 @@ export default async function HealthPage({
           <CardHead title={t("health.workers")} dense />
           <CardBody className="px-4 py-2">
             <ul className="flex flex-col">
-              {WORKERS.map((w) => (
+              {workers.classes.map((w) => (
                 <li
                   key={w.id}
                   className="flex items-center gap-3 border-b border-border py-2.5 last:border-0"
                 >
-                  <span className="min-w-0 flex-1 truncate text-body text-ink">
-                    {locale === "ar" ? w.labelAr : w.label}
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-body text-ink">
+                      {locale === "ar" ? w.labelAr : w.label}
+                    </span>
+                    <span className="block truncate text-meta text-ink-3">
+                      {locale === "ar" ? w.purposeAr : w.purpose}
+                    </span>
                   </span>
-                  <Sparkline
-                    values={
-                      w.id === "capture"
-                        ? [2, 4, 7, 11, 14, 12, 14]
-                        : [1, 0, 2, 1, 3, 1, w.queue]
-                    }
-                    tone={w.queue > 10 ? sevHex.critical : INK_HEX.accent}
-                  />
                   <span className="num shrink-0 text-body text-ink-2">
                     {fmtNum(w.up, locale)}/{fmtNum(w.total, locale)}
                   </span>
@@ -305,7 +365,13 @@ export default async function HealthPage({
                 </li>
               ))}
             </ul>
-            <p className="label border-t border-border pt-2">{t("health.queueDepth")}</p>
+            {/* How work is actually executed. In development Celery runs
+                inline, and a screen implying six separate workers when there
+                is one process would be describing a deployment that does not
+                exist. */}
+            <p className="border-t border-border pt-2 text-meta text-ink-3">
+              {locale === "ar" ? workers.broker.noteAr : workers.broker.note}
+            </p>
           </CardBody>
         </Card>
       </div>
@@ -316,17 +382,18 @@ export default async function HealthPage({
           <CardHead title={t("health.rateLimits")} dense />
           <CardBody className="px-5 py-4">
             <ul className="flex flex-col gap-3.5">
-              {RATE_LIMITS.map((r) => {
-                const pct = r.used / r.limit;
+              {quotas.map((r) => {
+                const pct = r.rateLimit!.used / r.rateLimit!.limit;
                 return (
                   <li key={r.id} className="flex flex-col gap-1.5">
                     <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
                       <span className="text-body font-medium text-ink">
-                        {locale === "ar" ? r.labelAr : r.label}
+                        {locale === "ar" ? r.nameAr : r.name}
                       </span>
                       <span className="flex items-center gap-1.5 text-meta text-ink-2">
                         <Num>
-                          {fmtNum(r.used, locale)} / {fmtNum(r.limit, locale)}
+                          {fmtNum(r.rateLimit!.used, locale)} /{" "}
+                          {fmtNum(r.rateLimit!.limit, locale)}
                         </Num>
                         <span className="text-ink-3">
                           (<Num>{fmtPct(pct, locale)}</Num> {t("health.used")})
@@ -334,18 +401,28 @@ export default async function HealthPage({
                       </span>
                     </div>
                     <Meter
-                      value={r.used}
-                      max={r.limit}
+                      value={r.rateLimit!.used}
+                      max={r.rateLimit!.limit}
                       tone={pct > 0.85 ? "crit" : pct > 0.6 ? "med" : "accent"}
                     />
                     <span className="text-meta text-ink-3">
                       {t("health.resets")}{" "}
-                      <DateText>{fmtDateTime(r.resetsAt, locale)}</DateText>
+                      <DateText>{fmtDateTime(r.rateLimit!.resetsAt, locale)}</DateText>
                     </span>
                   </li>
                 );
               })}
             </ul>
+            {/* No connector reports a quota while every slot is pointed at
+                its mock. An empty card reads as a loading failure, so the
+                reason is stated. */}
+            {quotas.length === 0 ? (
+              <p className="text-ui text-ink-3">
+                {locale === "ar"
+                  ? "لا يُبلِّغ أي موصّل عن حصة استخدام: جميع المنافذ الأربعة تعمل ببيانات اصطناعية، ولا توجد حدود معدّل خارجية تُستهلك."
+                  : "No connector reports a quota: all four slots are running on synthetic data, so there is no upstream rate limit being consumed."}
+              </p>
+            ) : null}
           </CardBody>
         </Card>
 
@@ -354,27 +431,47 @@ export default async function HealthPage({
           <Card>
             <CardHead
               title={t("health.llm")}
-              trailing={<StatusPill tone={SOURCE_TONE[LLM_STATUS.status]} label={t("health.available")} />}
+              trailing={
+                <StatusPill
+                  tone={SOURCE_TONE[agents.gateway.status] ?? "idle"}
+                  label={t(STATUS_KEY[agents.gateway.status] ?? "health.degraded")}
+                />
+              }
               dense
             />
             <CardBody className="px-4 py-1">
               <dl className="flex flex-col">
-                <DataRow label={t("caseDetail.model")} mono>{LLM_STATUS.model}</DataRow>
+                <DataRow label={t("caseDetail.model")} mono>
+                  {agents.gateway.model || agents.gateway.provider}
+                </DataRow>
                 <DataRow label={t("health.llmSpend")}>
-                  <span className="num">{fmtMoney(LLM_STATUS.spendUsd, locale)}</span>
+                  <span className="num">{fmtMoney(agents.spentUsd, locale)}</span>
                 </DataRow>
                 <DataRow label={t("caseDetail.agents")}>
-                  <span className="num">{fmtNum(LLM_STATUS.invocations, locale)}</span>
+                  <span className="num">{fmtNum(agents.invocations, locale)}</span>
                 </DataRow>
                 <DataRow label={t("caseDetail.rejectProposal")}>
-                  <span className="num">{fmtPct(LLM_STATUS.rejectionRate, locale, 1)}</span>
+                  <span className="num">
+                    {agents.rejectionRate === null
+                      ? t("common.none")
+                      : fmtPct(agents.rejectionRate, locale, 1)}
+                  </span>
                 </DataRow>
                 <DataRow label={t("caseDetail.latency")}>
                   <span className="num">
-                    {fmtNum(LLM_STATUS.p95LatencyMs / 1000, locale, { maximumFractionDigits: 1 })}s
+                    {fmtNum(agents.gateway.p95LatencyMs / 1000, locale, {
+                      maximumFractionDigits: 1,
+                    })}
+                    s
                   </span>
                 </DataRow>
               </dl>
+              {/* The flag that stops a green pill implying a live gateway. */}
+              {agents.gateway.synthetic ? (
+                <p className="border-t border-border py-2 text-meta text-ink-3">
+                  {locale === "ar" ? agents.gateway.detailAr : agents.gateway.detail}
+                </p>
+              ) : null}
             </CardBody>
           </Card>
 
@@ -382,7 +479,7 @@ export default async function HealthPage({
             <CardHead title={t("health.mailboxes")} dense />
             <CardBody className="px-4 py-2">
               <ul className="flex flex-col">
-                {MAILBOXES.map((m) => (
+                {mailboxes.map((m) => (
                   <li
                     key={m.id}
                     className="flex items-center gap-2.5 border-b border-border py-2 last:border-0"
@@ -391,11 +488,30 @@ export default async function HealthPage({
                       <span className="ident block truncate text-meta font-medium text-ink">
                         {m.address}
                       </span>
+                      {/* Sending-domain alignment, not just reachability: mail
+                          that fails DMARC is delivered nowhere useful while the
+                          mailbox itself looks perfectly healthy. */}
                       <span className="block truncate text-meta text-ink-3">
-                        {locale === "ar" ? m.purposeAr : m.purpose}
+                        {m.purpose} ·{" "}
+                        {lri(`SPF ${m.spf} · DKIM ${m.dkim} · DMARC ${m.dmarc}`)}
                       </span>
                     </span>
-                    <StatusPill tone={SOURCE_TONE[m.status]} label={t("health.available")} />
+                    <StatusPill
+                      tone={
+                        !m.isActive
+                          ? "idle"
+                          : m.spf === "pass" && m.dkim === "pass"
+                            ? "ok"
+                            : "warn"
+                      }
+                      label={t(
+                        !m.isActive
+                          ? "common.disabled"
+                          : m.spf === "pass" && m.dkim === "pass"
+                            ? "health.available"
+                            : "health.degraded",
+                      )}
+                    />
                   </li>
                 ))}
               </ul>
@@ -443,21 +559,44 @@ export default async function HealthPage({
           <CardBody className="px-4 py-1">
             <dl className="flex flex-col">
               <DataRow label={t("health.lastBackup")}>
-                {fmtDateTime(BACKUP_STATUS.lastBackupAt, locale)}
+                {backup.lastBackupAt ? (
+                  <DateText>{fmtDateTime(backup.lastBackupAt, locale)}</DateText>
+                ) : (
+                  <span className="text-crit-ink">{t("common.never")}</span>
+                )}
               </DataRow>
               <DataRow label={t("health.lastRestoreTest")}>
-                {fmtDateTime(BACKUP_STATUS.lastRestoreTestAt, locale)}
+                {backup.lastRestoreTestAt ? (
+                  <DateText>{fmtDateTime(backup.lastRestoreTestAt, locale)}</DateText>
+                ) : (
+                  <span className="text-crit-ink">{t("common.never")}</span>
+                )}
               </DataRow>
               <DataRow label={t("health.rpo")}>
-                <span className="num">{BACKUP_STATUS.rpoHours}h</span>
+                <span className="num">{lri(`${backup.rpoHours}h`)}</span>
               </DataRow>
               <DataRow label={t("health.rto")}>
-                <span className="num">~{BACKUP_STATUS.rtoHours}h</span>
+                <span className="num">{lri(`~${backup.rtoHours}h`)}</span>
               </DataRow>
               <DataRow label={t("common.total")}>
-                <span className="num">{fmtNum(BACKUP_STATUS.sizeGb, locale)} GB</span>
+                <span className="num">
+                  {backup.sizeBytes === null
+                    ? t("common.none")
+                    : lri(
+                        `${fmtNum(backup.sizeBytes / 1_048_576, locale, {
+                          maximumFractionDigits: 1,
+                        })} MB`,
+                      )}{" "}
+                  <span className="text-ink-3">({backup.engine})</span>
+                </span>
               </DataRow>
             </dl>
+            {/* The objectives are commitments, read from configuration. The
+                timestamps are observations, and nothing in this deployment
+                takes backups — stating that is the point of the card. */}
+            <p className="border-t border-border py-2 text-meta text-ink-3">
+              {locale === "ar" ? backup.noteAr : backup.note}
+            </p>
           </CardBody>
         </Card>
 

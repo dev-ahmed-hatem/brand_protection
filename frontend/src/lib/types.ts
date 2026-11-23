@@ -118,6 +118,12 @@ export interface Tenant {
   fourEyesRequired: boolean;
   holdMinutes: number;
   timeoutPolicy: "hold_indefinitely" | "auto_proceed";
+  /** Per-tenant locale and timezone (FR-I18N-02, FR-TEN-01). A report and an
+   *  escalation deadline are both rendered in the tenant's own timezone, so
+   *  this is data rather than a platform-wide setting. */
+  locale: "en" | "ar";
+  timezone: string;
+  retentionYears: number;
 }
 
 /** FR-SCORE-02 — every score carries its contributing factors and weights. */
@@ -235,6 +241,10 @@ export interface TakedownDraft {
   escalateAfterDays: number;
   sandbox: boolean;
   manifest: Array<{ evidenceId: string; label: string; labelAr: string; sha256: string }>;
+  /** Computed by the server for the signed-in principal: the approve
+   *  capability, plus four-eyes where the tenant requires it. For deciding
+   *  what to render only — the server re-checks on the call itself. */
+  canApprove: boolean;
 }
 
 export interface Case {
@@ -571,6 +581,11 @@ export interface Integration {
   milestone: Milestone;
   /** Tenant-scoped integrations are configured per tenant (CEF, webhooks). */
   perTenant: boolean;
+  /** Which implementation is actually in force, as a dotted path. While the
+   *  real providers are unbuilt this names the mock — which is the thing that
+   *  stops a dashboard of green dots implying live integrations. Null for a
+   *  connector with no adapter behind it at all. */
+  adapter: string | null;
 }
 
 /** Audit record (FR-AUD-03). `before` and `after` render as recorded — the

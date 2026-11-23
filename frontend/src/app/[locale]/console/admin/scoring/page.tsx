@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { isLocale, makeT } from "@/i18n";
-import { SCORING_RULES, SEVERITY_BANDS } from "@/lib/mock/ops";
+import { NotPermitted } from "@/components/chrome/guard";
+import { can, listScoringRules, severityBands } from "@/lib/data";
 import { fmtNum, sevHex } from "@/lib/format";
 import {
   makeHref,
@@ -47,15 +48,25 @@ export default async function ScoringPage({
   if (!isLocale(locale)) notFound();
   const sp = await searchParams;
   const t = makeT(locale);
+
+  /* The endpoints behind this screen each call `require('scoring_rule.manage')` and
+     refuse regardless of what is rendered — this only decides whether the
+     viewer gets the screen or a sentence saying their role does not include
+     it. Without it they would get a page of failed reads. */
+  if (!(await can("scoring_rule.manage"))) {
+    return <NotPermitted capability="scoring_rule.manage" locale={locale} t={t} />;
+  }
+
   const base = `/${locale}/console/admin/scoring`;
 
-  const maxWeight = Math.max(...SCORING_RULES.map((r) => r.weight));
+  const [rules, bands] = await Promise.all([listScoringRules(), severityBands()]);
+  const maxWeight = Math.max(...rules.map((r) => r.weight));
 
   const state = readTableState(sp, { defaultSort: "weight" });
   const href = (patch: Record<string, string | number | null | undefined>) =>
     makeHref(base, sp, patch);
 
-  const filteredRules = SCORING_RULES.filter((r) => (sp.on === "1" ? r.enabled : true)).filter(
+  const filteredRules = rules.filter((r) => (sp.on === "1" ? r.enabled : true)).filter(
     (r) => (sp.req === "1" ? r.mandatory : true),
   );
   const sortedRules = sortRows(filteredRules, state, {
@@ -162,7 +173,7 @@ export default async function ScoringPage({
         <CardHead title={t("scoring.bands")} dense />
         <CardBody className="px-5 py-4">
           <ul className="flex flex-col gap-2.5">
-            {SEVERITY_BANDS.map((b) => (
+            {bands.map((b) => (
               <li key={b.severity} className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
                 <span className="basis-[112px]">
                   <SeverityChip severity={b.severity} label={t(`severity.${b.severity}`)} size="sm" />

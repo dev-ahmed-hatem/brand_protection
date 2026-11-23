@@ -1,7 +1,8 @@
 import { notFound } from "next/navigation";
 import { isLocale, makeT } from "@/i18n";
-import { OPERATOR } from "@/lib/mock/tenants";
-import { Button, FieldLabel, Input, LinkButton, Note } from "@/components/ui/primitives";
+import { OPERATOR } from "@/lib/brand";
+import { forgotPasswordAction } from "@/lib/auth";
+import { Button, FieldLabel, Input, Note } from "@/components/ui/primitives";
 import { AuthFootLink, AuthShell } from "@/components/chrome/authShell";
 
 /* Password reset request.
@@ -44,13 +45,10 @@ export default async function ForgotPasswordPage({
         subtitle={t("auth.sentBody")}
         below={<Note tone="neutral">{t("auth.sentNote")}</Note>}
       >
-        {/* The reset link in a real deployment lands on /reset-password with
-            a single-use token. Linked here so the demo can walk the whole
-            path without a mailbox. */}
-        <Button size="lg" className="w-full justify-center" disabled>
-          {t("auth.sendLink")}
-        </Button>
-        <AuthFootLink href={`/${locale}/reset-password`}>{t("auth.resetTitle")}</AuthFootLink>
+        {/* The link lands on /reset-password with a single-use token. It
+            goes out through the mail adapter, which is a mock in this
+            deployment — so it is written to the outbox the operator console
+            shows rather than delivered. */}
         <AuthFootLink href={`/${locale}/login`}>{t("auth.backToSignIn")}</AuthFootLink>
       </AuthShell>
     );
@@ -64,22 +62,24 @@ export default async function ForgotPasswordPage({
       subtitle={t("auth.forgotSubtitle")}
       below={<Note tone="neutral">{t("auth.sentNote")}</Note>}
     >
-      <label className="flex flex-col gap-1.5">
-        <FieldLabel>{t("login.email")}</FieldLabel>
-        <Input placeholder={`name@${mailDomain}`} />
-      </label>
+      <form action={forgotPasswordAction} className="flex flex-col gap-4">
+        <input type="hidden" name="locale" value={locale} />
+        <label className="flex flex-col gap-1.5">
+          <FieldLabel>{t("login.email")}</FieldLabel>
+          <Input
+            name="email"
+            type="email"
+            autoComplete="username"
+            required
+            placeholder={`name@${mailDomain}`}
+            className="h-10"
+          />
+        </label>
 
-      {/* A link, not a button: it navigates. `<LinkButton>` exists so this
-          is an anchor that looks like a button rather than a button nested
-          inside one. */}
-      <LinkButton
-        href={`/${locale}/forgot-password?sent`}
-        variant="primary"
-        size="lg"
-        className="w-full justify-center"
-      >
-        {t("auth.sendLink")}
-      </LinkButton>
+        <Button type="submit" variant="primary" size="lg" className="w-full justify-center">
+          {t("auth.sendLink")}
+        </Button>
+      </form>
 
       <AuthFootLink href={`/${locale}/login`}>{t("auth.backToSignIn")}</AuthFootLink>
     </AuthShell>

@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { isLocale, makeT } from "@/i18n";
-import { listReports, portalTenantId } from "@/lib/data";
+import { portalReports } from "@/lib/data";
 import { fmtDate, fmtDateTime, fmtNum } from "@/lib/format";
 import {
   Button,
@@ -17,6 +17,11 @@ import {
  * versions — a prior version stays retrievable with its issue date, which is
  * the whole value of versioning them. */
 
+/* Per-viewer and per-tenant: this reads the session cookie, so it is never
+   prerendered. Blocking rather than streamed, because a half-rendered
+   security screen invites a decision from incomplete information. */
+export const instant = false;
+
 export default async function PortalReportsPage({
   params,
 }: {
@@ -26,7 +31,7 @@ export default async function PortalReportsPage({
   if (!isLocale(locale)) notFound();
   const t = makeT(locale);
 
-  const reports = listReports(portalTenantId).filter((r) => r.status !== "generating");
+  const reports = (await portalReports()).filter((r) => r.status !== "generating");
 
   return (
     <div className="flex flex-col gap-5">

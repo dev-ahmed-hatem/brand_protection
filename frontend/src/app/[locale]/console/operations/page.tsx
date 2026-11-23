@@ -1,12 +1,14 @@
 import { notFound } from "next/navigation";
 import { isLocale, makeT } from "@/i18n";
+import { NotPermitted } from "@/components/chrome/guard";
 import {
+  can,
   listExportJobs,
   listSuppressions,
   listTenantQueues,
   listTenants,
 } from "@/lib/data";
-import { WORKERS } from "@/lib/mock/ops";
+import { workerView } from "@/lib/data";
 import {
   fmtDate,
   fmtDateTime,
@@ -69,6 +71,11 @@ const JOB_TONE = {
   failed: "bad",
 } as const;
 
+/* Per-viewer and per-tenant: this reads the session cookie, so it is never
+   prerendered. Blocking rather than streamed, because a half-rendered
+   security screen invites a decision from incomplete information. */
+export const instant = false;
+
 export default async function OperationsPage({
   params,
 }: {
@@ -77,12 +84,22 @@ export default async function OperationsPage({
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
   const t = makeT(locale);
+
+  /* The endpoints behind this screen each call `require('operations.view')` and
+     refuse regardless of what is rendered — this only decides whether the
+     viewer gets the screen or a sentence saying their role does not include
+     it. Without it they would get a page of failed reads. */
+  if (!(await can("operations.view"))) {
+    return <NotPermitted capability="operations.view" locale={locale} t={t} />;
+  }
+
+  const workers = await workerView();
   const ar = locale === "ar";
 
-  const queues = listTenantQueues();
-  const tenants = listTenants();
-  const jobs = listExportJobs();
-  const suppressions = listSuppressions();
+  const queues = await listTenantQueues();
+  const tenants = await listTenants();
+  const jobs = await listExportJobs();
+  const suppressions = await listSuppressions();
 
   const totalQueued = queues.reduce((s, q) => s + q.queued, 0);
   const totalRunning = queues.reduce((s, q) => s + q.running, 0);
@@ -113,7 +130,7 @@ export default async function OperationsPage({
           />
           <StatTile
             caption={t("health.workers")}
-            value={`${fmtNum(WORKERS.reduce((s, w) => s + w.up, 0), locale)}/${fmtNum(WORKERS.reduce((s, w) => s + w.total, 0), locale)}`}
+            value={`${fmtNum(workers.classes.reduce((s, w) => s + w.up, 0), locale)}/${fmtNum(workers.classes.reduce((s, w) => s + w.total, 0), locale)}`}
             tone="ok"
           />
           <StatTile
@@ -244,7 +261,7 @@ export default async function OperationsPage({
           <CardHead title={t("health.workers")} dense />
           <CardBody className="px-4 py-2">
             <ul className="flex flex-col">
-              {WORKERS.map((w) => (
+              {workers.classes.map((w) => (
                 <li
                   key={w.id}
                   className="flex items-center gap-3 border-b border-border-subtle py-2.5 last:border-0"

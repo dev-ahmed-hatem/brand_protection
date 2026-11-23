@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { isLocale, makeT } from "@/i18n";
-import { listDiscoveredAssets, portalTenantId } from "@/lib/data";
+import { portalAssets } from "@/lib/data";
 import { ageDays, fmtDate, fmtNum } from "@/lib/format";
 import {
   makeHref,
@@ -64,7 +64,7 @@ export default async function PortalAssetsPage({
   const href = (patch: Record<string, string | number | null | undefined>) =>
     makeHref(base, sp, patch);
 
-  const all = listDiscoveredAssets(portalTenantId);
+  const all = (await portalAssets()).discovered;
   const unconfirmed = all.filter((a) => a.classification === "owned_unconfirmed");
   const confirmed = all.filter((a) => a.classification === "owned_confirmed");
   const expiring = all.filter(

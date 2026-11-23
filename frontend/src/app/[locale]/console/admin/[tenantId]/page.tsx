@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { isLocale, makeT } from "@/i18n";
-import { caseCounts, getQuotas, listTenants } from "@/lib/data";
-import { ALLOWLIST, MONITORED_ASSETS } from "@/lib/mock/ops";
-import { TENANTS } from "@/lib/mock/tenants";
+import { NotPermitted } from "@/components/chrome/guard";
+import { can, caseCounts, getQuotas, listTenants } from "@/lib/data";
+import { listAllowlist, listAssets } from "@/lib/data";
 import { fmtDate, fmtDateTime, fmtNum } from "@/lib/format";
 import {
   Button,
@@ -27,9 +27,16 @@ import {
 } from "@/components/ui/primitives";
 import { Disclosure } from "@/components/chrome/interactive";
 
-export async function generateStaticParams() {
-  return TENANTS.map((x) => ({ tenantId: x.id }));
-}
+/* No `generateStaticParams`: nothing on this route is prerendered. The ids
+   are per-tenant data behind an authenticated endpoint, so there is no
+   build-time answer to "which ones?" — and guessing one would bake a client
+   into the build. Cache Components rejects an empty list outright, which is
+   the same conclusion stated by the framework. */
+
+/* Per-viewer and per-tenant: this reads the session cookie, so it is never
+   prerendered. Blocking rather than streamed, because a half-rendered
+   security screen invites a decision from incomplete information. */
+export const instant = false;
 
 export default async function TenantAdminPage({
   params,
@@ -38,14 +45,25 @@ export default async function TenantAdminPage({
 }) {
   const { locale, tenantId } = await params;
   if (!isLocale(locale)) notFound();
-  const tenant = listTenants().find((x) => x.id === tenantId);
+  const tenant = (await listTenants()).find((x) => x.id === tenantId);
   if (!tenant) notFound();
 
   const t = makeT(locale);
-  const quotas = getQuotas(tenant.id);
-  const counts = caseCounts(tenant.id);
-  const assets = MONITORED_ASSETS.filter((a) => a.tenantId === tenant.id);
-  const allowlist = ALLOWLIST.filter((a) => a.tenantId === tenant.id);
+
+  /* The endpoints behind this screen each call `require('tenant.manage')` and
+     refuse regardless of what is rendered — this only decides whether the
+     viewer gets the screen or a sentence saying their role does not include
+     it. Without it they would get a page of failed reads. */
+  if (!(await can("tenant.manage"))) {
+    return <NotPermitted capability="tenant.manage" locale={locale} t={t} />;
+  }
+
+  const quotas = await getQuotas(tenant.id);
+  const counts = await caseCounts(tenant.id);
+  /* Both reads are already scoped to this tenant by the server, so there is
+     no client-side filter to get wrong. */
+  const assets = await listAssets(tenant.id);
+  const allowlist = await listAllowlist(tenant.id);
 
   return (
     <div className="flex flex-col gap-5">
@@ -304,7 +322,7 @@ export default async function TenantAdminPage({
                         {locale === "ar" ? a.labelAr : a.label}
                       </span>
                       <span className="block text-meta text-ink-3">
-                        {t(`admin.assetTypes.${a.type}`)}
+                        {t(`admin.assetTypes.${a.assetType}`)}
                       </span>
                     </TD>
                     <TD>
@@ -312,8 +330,8 @@ export default async function TenantAdminPage({
                     </TD>
                     <TD>
                       <span className="flex items-center gap-2">
-                        <span className="text-body text-ink">{t(`admin.${a.cadence}`)}</span>
-                        {a.override ? (
+                        <span className="text-body text-ink">{t(`admin.${a.effectiveCadence}`)}</span>
+                        {a.cadenceOverride ? (
                           <span className="rounded-xs border border-accent-border bg-accent-subtle px-1 py-px text-micro font-bold uppercase tracking-wider text-accent-text">
                             {t("admin.override")}
                           </span>
@@ -321,7 +339,7 @@ export default async function TenantAdminPage({
                       </span>
                     </TD>
                     <TD align="center">
-                      <Toggle on={a.active} label={t("scoring.enabled")} />
+                      <Toggle on={a.isActive} label={t("scoring.enabled")} />
                     </TD>
                   </tr>
                 ))}
@@ -352,7 +370,7 @@ export default async function TenantAdminPage({
                 {allowlist.map((a) => (
                   <tr key={a.id}>
                     <TD>
-                      <span className="ident text-body font-medium text-ink">{a.value}</span>
+                      <span className="ident text-body font-medium text-ink">{a.pattern}</span>
                     </TD>
                     <TD>
                       <span className="text-body text-ink-2">
@@ -361,7 +379,7 @@ export default async function TenantAdminPage({
                     </TD>
                     <TD>
                       <span className="text-body text-ink-3">
-                        {locale === "ar" ? a.addedByAr : a.addedBy}
+                        {a.addedBy}
                       </span>
                     </TD>
                   </tr>

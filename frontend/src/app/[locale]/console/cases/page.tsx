@@ -72,18 +72,18 @@ export default async function CasesPage({
     listKeys: ["sev", "state", "tenant"],
   });
 
-  const tenants = listTenants();
+  const tenants = await listTenants();
   const href = (patch: Record<string, string | number | null | undefined>) =>
     makeHref(base, sp, patch);
 
   // Filter, then sort, then page — in that order, so the page count
   // reflects the filtered set rather than the whole table.
-  const filtered = listCases({
+  const filtered = (await listCases({
     severities: state.lists.sev.length ? (state.lists.sev as Severity[]) : undefined,
     states: state.lists.state.length ? (state.lists.state as CaseState[]) : undefined,
     q: state.q,
     openOnly: sp.open === "1",
-  }).filter((c) => !state.lists.tenant.length || state.lists.tenant.includes(c.tenantId));
+  })).filter((c) => !state.lists.tenant.length || state.lists.tenant.includes(c.tenantId));
 
   const sorted = sortRows(filtered, state, {
     severity: (c) => SEV_RANK[c.severity],

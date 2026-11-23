@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { isLocale, makeT } from "@/i18n";
-import { caseCounts, getQuotas, listTenants } from "@/lib/data";
+import { NotPermitted } from "@/components/chrome/guard";
+import { can, caseCounts, getQuotas, listTenants } from "@/lib/data";
 import { fmtDate, fmtNum } from "@/lib/format";
 import {
   Card,
@@ -23,6 +24,11 @@ import {
  * involvement — so every limit, cadence and policy on the detail screen is
  * presented as editable configuration, not as a code constant. */
 
+/* Per-viewer and per-tenant: this reads the session cookie, so it is never
+   prerendered. Blocking rather than streamed, because a half-rendered
+   security screen invites a decision from incomplete information. */
+export const instant = false;
+
 export default async function AdminPage({
   params,
 }: {
@@ -31,7 +37,27 @@ export default async function AdminPage({
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
   const t = makeT(locale);
-  const tenants = listTenants();
+
+  /* The endpoints behind this screen each call `require('tenant.manage')` and
+     refuse regardless of what is rendered — this only decides whether the
+     viewer gets the screen or a sentence saying their role does not include
+     it. Without it they would get a page of failed reads. */
+  if (!(await can("tenant.manage"))) {
+    return <NotPermitted capability="tenant.manage" locale={locale} t={t} />;
+  }
+
+  const tenants = await listTenants();
+
+  /* Counts and quotas per tenant, resolved together. They cannot be fetched
+     inside the render callback below — a server component renders
+     synchronously once its data is in hand. */
+  const rows = await Promise.all(
+    tenants.map(async (tenant) => ({
+      tenant,
+      counts: await caseCounts(tenant.id),
+      quotas: await getQuotas(tenant.id),
+    })),
+  );
 
   return (
     <div className="flex flex-col gap-5">
@@ -61,9 +87,7 @@ export default async function AdminPage({
       />
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        {tenants.map((x) => {
-          const counts = caseCounts(x.id);
-          const quotas = getQuotas(x.id);
+        {rows.map(({ tenant: x, counts, quotas }) => {
           const domainQuota = quotas.find((q) => q.key === "domains");
           const seedExpiring =
             x.brandSeedExpires &&

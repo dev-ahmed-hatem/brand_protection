@@ -1,8 +1,7 @@
 import { notFound } from "next/navigation";
 import { isLocale, makeT } from "@/i18n";
 import { PortalShell } from "@/components/chrome/shell";
-import { PORTAL_USER, tenantById } from "@/lib/mock/tenants";
-import { portalTenantId } from "@/lib/data";
+import { currentPrincipal } from "@/lib/data";
 
 export default async function PortalLayout({
   children,
@@ -17,8 +16,11 @@ export default async function PortalLayout({
 
   /* The portal's tenant comes from the session, never from the URL — there
      is no route parameter a tenant user could change to reach another
-     tenant's data (FR-POR-07). */
-  const tenant = tenantById(portalTenantId);
+     tenant's data, because the endpoints do not read one (FR-POR-02). */
+  const principal = await currentPrincipal();
+  const tenant = principal.tenant;
+  if (!tenant) notFound();
+  const user = principal.user;
 
   return (
     <PortalShell
@@ -27,8 +29,8 @@ export default async function PortalLayout({
       tenantName={locale === "ar" ? tenant.nameAr : tenant.name}
       tenantMark={tenant.mark}
       tenantAccent={tenant.accent}
-      userName={locale === "ar" ? PORTAL_USER.nameAr : PORTAL_USER.name}
-      userRole={t(`roles.${PORTAL_USER.role}`)}
+      userName={locale === "ar" && user.nameAr ? user.nameAr : user.name}
+      userRole={t(`roles.${user.role}`)}
     >
       {children}
     </PortalShell>

@@ -2,8 +2,6 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { isLocale, makeT, type Locale } from "@/i18n";
 import { getCase, listCases, listTenants } from "@/lib/data";
-import { ALL_CASES } from "@/lib/mock/cases";
-import { CURRENT_USER } from "@/lib/mock/tenants";
 import { fmtDate, fmtDateTime, fmtNum, fmtPct, relative } from "@/lib/format";
 import {
   Button,
@@ -36,9 +34,16 @@ import {
 } from "@/components/domain/evidence";
 import type { Case } from "@/lib/types";
 
-export async function generateStaticParams() {
-  return ALL_CASES.map((c) => ({ id: c.id }));
-}
+/* No `generateStaticParams`: nothing on this route is prerendered. The ids
+   are per-tenant data behind an authenticated endpoint, so there is no
+   build-time answer to "which ones?" — and guessing one would bake a client
+   into the build. Cache Components rejects an empty list outright, which is
+   the same conclusion stated by the framework. */
+
+/* Per-viewer and per-tenant: this reads the session cookie, so it is never
+   prerendered. Blocking rather than streamed, because a half-rendered
+   security screen invites a decision from incomplete information. */
+export const instant = false;
 
 export default async function CaseDetailPage({
   params,
@@ -47,11 +52,11 @@ export default async function CaseDetailPage({
 }) {
   const { locale, id } = await params;
   if (!isLocale(locale)) notFound();
-  const kase = getCase(id);
+  const kase = await getCase(id);
   if (!kase) notFound();
 
   const t = makeT(locale);
-  const tenant = listTenants().find((x) => x.id === kase.tenantId)!;
+  const tenant = (await listTenants()).find((x) => x.id === kase.tenantId)!;
 
   /* Panels are rendered here, on the server, and handed to the client tab
      strip as nodes. Every panel therefore ships in the static HTML, so
@@ -220,7 +225,13 @@ function ApprovalBar({
   locale: Locale;
 }) {
   const td = kase.takedown!;
-  const isOwnDraft = td.draftedBy === CURRENT_USER.name;
+
+  /* The server computed this for the signed-in principal: role, plus the
+     four-eyes rule where the tenant requires it (FR-RBAC-01). Re-deriving
+     it here from a name comparison would be a second implementation of the
+     rule, and the one on screen would be the one that could be wrong. It is
+     for rendering only — approval is re-checked on the call. */
+  const isOwnDraft = !td.canApprove;
 
   return (
     <Card className="border-accent-border bg-accent-subtle/45">
@@ -265,7 +276,7 @@ function ApprovalBar({
   );
 }
 
-function Overview({
+async function Overview({
   kase,
   t,
   locale,
@@ -274,12 +285,22 @@ function Overview({
   t: ReturnType<typeof makeT>;
   locale: Locale;
 }) {
-  const related = (kase.relatedCaseIds ?? [])
-    .map((r) => ({ link: r, kase: getCase(r.id) }))
-    .filter((r) => r.kase);
+  /* Resolved together: a case can carry several infrastructure links, and
+     fetching them one after another would make this panel the slowest part
+     of the page. */
+  const related = (
+    await Promise.all(
+      (kase.relatedCaseIds ?? []).map(async (r) => ({
+        link: r,
+        kase: await getCase(r.id),
+      })),
+    )
+  ).filter((r) => r.kase);
 
   const siblings = kase.campaignId
-    ? listCases().filter((c) => c.campaignId === kase.campaignId && c.id !== kase.id)
+    ? (await listCases({ campaignId: kase.campaignId, limit: 100 })).filter(
+        (c) => c.id !== kase.id,
+      )
     : [];
 
   return (

@@ -87,6 +87,10 @@ export interface NavEntry {
   icon: NavIcon;
   count?: number;
   countTone?: "crit" | "accent";
+  /** Capability the destination needs, if it needs one. The shell drops
+   *  entries the signed-in principal does not hold — for the look of the
+   *  thing, not as the control: the server refuses the call either way. */
+  need?: string;
 }
 
 export interface NavSection {

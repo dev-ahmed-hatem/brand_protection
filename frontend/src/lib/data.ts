@@ -1,37 +1,4 @@
-import { ALL_CASES } from "./mock/cases";
-import {
-  AMBIGUOUS_REPLIES,
-  ESCALATIONS,
-  QUOTAS,
-  REPORTS,
-  SCAN_RUNS,
-  DISCOVERED_ASSETS,
-} from "./mock/ops";
-import { PORTAL_TENANT_ID, TENANTS } from "./mock/tenants";
-import {
-  ALL_USERS,
-  MFA_DEVICES,
-  NOTIFICATIONS,
-  OPERATOR_NOTIFY_PREFS,
-  OPERATOR_USERS,
-  SESSIONS,
-  TENANT_NOTIFY_PREFS,
-  TENANT_USERS,
-} from "./mock/people";
-import {
-  API_KEYS,
-  CC_LISTS,
-  EXPORT_JOBS,
-  INTEGRATIONS,
-  PLATFORM_SETTINGS,
-  PLAYBOOKS,
-  REPORT_TEMPLATES,
-  SUPPRESSIONS,
-  TENANT_QUEUES,
-  WEBHOOK_DELIVERIES,
-  WEBHOOK_ENDPOINTS,
-} from "./mock/platform";
-import { AUDIT_ENTRIES, INTEGRITY_RUN } from "./mock/audit";
+import { get, getOrNull, softGet, type Paged } from "./api";
 import { OPEN_STATES, SEVERITY_ORDER } from "./types";
 import type {
   ApiKey,
@@ -39,36 +6,54 @@ import type {
   Case,
   CaseState,
   CcList,
+  DiscoveredAsset,
+  Escalation,
   ExportJob,
+  InboundReply,
   Integration,
   MfaDevice,
+  Notification,
   NotificationPreference,
   PlatformSettings,
   PlatformUser,
   ProviderPlaybook,
-  ReportTemplate,
+  ReportInstance,
+  TakedownDraft,
   Role,
+  ScanRun,
+  ScoringRule,
   Severity,
   SuppressionEntry,
   TenantQueue,
+  Tenant,
   UserSession,
+  WebhookDelivery,
   WebhookEndpoint,
 } from "./types";
-import { ageDays } from "./format";
 
 /* ─────────────────────────────────────────────────────────────────────────
  * Data access seam.
  *
- * Every screen reads through these functions and never imports a fixture
- * directly. When the Django/django-ninja API lands, each function here
- * becomes a fetch against /api/v1/ (wrapped in TanStack Query on the client)
- * and no screen changes. Filtering and sorting semantics defined here are
- * the contract the API must satisfy.
+ * Every screen reads through these functions and never calls `fetch` itself.
+ * Each one is a request against /api/v1/, and the filtering and sorting
+ * semantics are the server's — this file no longer re-implements them, it
+ * passes them along. Where a comment below says a rule is enforced
+ * server-side, that is load-bearing rather than reassuring: the backend
+ * applies it whether or not this file asks.
  *
- * Tenant scoping note: in production, isolation is enforced server-side by
- * PostgreSQL row-level security (FR-TEN-03). The `tenantId` argument below
- * narrows a view; it is NOT the security control and never should be.
+ * Tenant scoping note: isolation is enforced server-side by PostgreSQL
+ * row-level security plus the application-layer scoping behind it
+ * (FR-TEN-03). The `tenantId` argument below narrows a view; it is NOT the
+ * security control and never should be. Passing another tenant's id does not
+ * widen what a portal user can see, because the portal endpoints do not read
+ * a tenant id from the request at all.
+ *
+ * These functions are async. They were synchronous while the data was a
+ * fixture; they are requests now, and the screens are already server
+ * components, so `await` is the only change a screen needed.
  * ───────────────────────────────────────────────────────────────────────── */
+
+const sevRank = (s: Severity) => SEVERITY_ORDER.indexOf(s);
 
 export interface CaseFilters {
   tenantId?: string;
@@ -77,208 +62,433 @@ export interface CaseFilters {
   /** Free text across identifier, reference and abuse type. */
   q?: string;
   openOnly?: boolean;
+  campaignId?: string;
   sort?: "severity" | "age" | "lastSeen";
   limit?: number;
+  offset?: number;
 }
 
-const sevRank = (s: Severity) => SEVERITY_ORDER.indexOf(s);
-
-export function listCases(filters: CaseFilters = {}): Case[] {
-  const { tenantId, severities, states, q, openOnly, sort = "severity", limit } = filters;
-  let rows = ALL_CASES;
-
-  if (tenantId) rows = rows.filter((c) => c.tenantId === tenantId);
-  if (severities?.length) rows = rows.filter((c) => severities.includes(c.severity));
-  if (states?.length) rows = rows.filter((c) => states.includes(c.state));
-  if (openOnly) rows = rows.filter((c) => OPEN_STATES.includes(c.state));
-  if (q) {
-    const needle = q.toLowerCase().trim();
-    rows = rows.filter(
-      (c) =>
-        c.identifier.toLowerCase().includes(needle) ||
-        c.ref.toLowerCase().includes(needle) ||
-        c.abuseType.includes(needle) ||
-        (c.punycode?.toLowerCase().includes(needle) ?? false),
-    );
-  }
-
-  const sorted = [...rows].sort((a, b) => {
-    if (sort === "severity") {
-      const d = sevRank(a.severity) - sevRank(b.severity);
-      if (d !== 0) return d;
-      return new Date(b.lastSeen).getTime() - new Date(a.lastSeen).getTime();
-    }
-    if (sort === "age") {
-      return new Date(a.firstDetected).getTime() - new Date(b.firstDetected).getTime();
-    }
-    return new Date(b.lastSeen).getTime() - new Date(a.lastSeen).getTime();
-  });
-
-  return limit ? sorted.slice(0, limit) : sorted;
-}
-
-export function getCase(id: string): Case | undefined {
-  return ALL_CASES.find((c) => c.id === id || c.ref === id);
-}
-
-export function listTenants() {
-  return TENANTS;
-}
-
-/** Severity histogram over open cases — drives the dashboard distribution. */
-export function severityMix(tenantId?: string): Array<{ severity: Severity; count: number }> {
-  const rows = listCases({ tenantId, openOnly: true });
-  return SEVERITY_ORDER.map((severity) => ({
-    severity,
-    count: rows.filter((c) => c.severity === severity).length,
-  }));
-}
-
-export function caseCounts(tenantId?: string) {
-  const all = listCases({ tenantId });
-  const open = all.filter((c) => OPEN_STATES.includes(c.state));
-  const removed = all.filter((c) => c.state === "resolved_removed");
-  const removedThisMonth = removed.filter(
-    (c) => new Date(c.lastSeen) >= new Date("2026-11-01T00:00:00Z"),
-  );
+function caseQuery(filters: CaseFilters): Record<string, unknown> {
   return {
-    total: all.length,
-    open: open.length,
-    critical: open.filter((c) => c.severity === "critical").length,
-    high: open.filter((c) => c.severity === "high").length,
-    removed: removed.length,
-    removedThisMonth: removedThisMonth.length,
-    falsePositives: all.filter((c) => c.state === "closed_false_positive").length,
-    pendingApproval: open.filter((c) => c.state === "pending_approval").length,
+    tenantId: filters.tenantId,
+    severities: filters.severities,
+    states: filters.states,
+    q: filters.q,
+    openOnly: filters.openOnly ? true : undefined,
+    campaignId: filters.campaignId,
+    sort: filters.sort ?? "severity",
+    limit: filters.limit ?? 200,
+    offset: filters.offset ?? 0,
   };
 }
 
+/* ── Cases and findings ──────────────────────────────────────────────────
+ * The sort order, the open-state set and the free-text fields are all
+ * applied by the server. They used to be applied here, and the duplication
+ * was the point of risk: two implementations of "most severe first" drift,
+ * and the one the user sees is not the one the export uses. */
+
+export async function listCases(filters: CaseFilters = {}): Promise<Case[]> {
+  const page = await get<Paged<Case>>("/cases", caseQuery(filters));
+  return page.items;
+}
+
+/** The same query with its total, for a table that shows "N of M". */
+export async function pageCases(filters: CaseFilters = {}): Promise<Paged<Case>> {
+  return get<Paged<Case>>("/cases", caseQuery(filters));
+}
+
+/** One case, by id or by reference. Null when there is no such case. */
+export async function getCase(id: string): Promise<Case | undefined> {
+  const found = await getOrNull<Case>(`/cases/${encodeURIComponent(id)}`);
+  return found ?? undefined;
+}
+
+export async function listTenants(): Promise<Tenant[]> {
+  return get<Tenant[]>("/tenants");
+}
+
+export async function getTenant(tenantId: string): Promise<Tenant | undefined> {
+  const found = await getOrNull<Tenant>(`/tenants/${encodeURIComponent(tenantId)}`);
+  return found ?? undefined;
+}
+
+/** Everything the dashboard renders, in one request.
+ *
+ * Combined deliberately: five requests for five tiles is five chances for a
+ * partial render, and the numbers have to agree with each other. */
+export interface Dashboard {
+  counts: CaseCounts;
+  severityMix: Array<{ severity: Severity; count: number }>;
+  medianDaysToRemoval: number;
+  takedownPipeline: Array<{ state: string; count: number }>;
+  reviewQueueTotal: number;
+  capabilities: string[];
+}
+
+export async function dashboard(tenantId?: string): Promise<Dashboard> {
+  return get<Dashboard>("/cases/dashboard", { tenant: tenantId });
+}
+
+export interface CaseCounts {
+  total: number;
+  open: number;
+  critical: number;
+  high: number;
+  removed: number;
+  removedThisMonth: number;
+  falsePositives: number;
+  pendingApproval: number;
+}
+
+/** Severity histogram over open cases — drives the dashboard distribution. */
+export async function severityMix(
+  tenantId?: string,
+): Promise<Array<{ severity: Severity; count: number }>> {
+  return (await dashboard(tenantId)).severityMix;
+}
+
+export async function caseCounts(tenantId?: string): Promise<CaseCounts> {
+  return (await dashboard(tenantId)).counts;
+}
+
 /** Median days from first submission to confirmed removal. */
-export function medianTimeToRemoval(tenantId?: string): number {
-  const days = listCases({ tenantId })
-    .filter((c) => c.state === "resolved_removed" && c.takedown?.daysOpen != null)
-    .map((c) => c.takedown!.daysOpen!)
-    .sort((a, b) => a - b);
-  if (!days.length) return 0;
-  const mid = Math.floor(days.length / 2);
-  return days.length % 2 ? days[mid] : Math.round((days[mid - 1] + days[mid]) / 2);
+export async function medianTimeToRemoval(tenantId?: string): Promise<number> {
+  return (await dashboard(tenantId)).medianDaysToRemoval;
 }
 
 /* ── Review queue (FR-CASE-10) ───────────────────────────────────────── */
 
-export function reviewQueue(tenantId?: string) {
-  const scope = (t: string) => !tenantId || t === tenantId;
+export interface ReviewQueue {
+  escalations: Escalation[];
+  approvals: Case[];
+  rejected: Array<{
+    id: string;
+    caseId: string;
+    caseRef: string;
+    identifier: string;
+    provider: string;
+    state: string;
+    rejectionReason?: string;
+    submittedAt: string | null;
+  }>;
+  ambiguous: InboundReply[];
+  stale: Case[];
+  total: number;
+}
 
-  const escalations = ESCALATIONS.filter((e) => scope(e.tenantId));
-  const approvals = listCases({ tenantId, states: ["pending_approval"] });
-  const rejected = listCases({ tenantId }).filter(
-    (c) => c.takedown?.state === "rejected" || c.state === "resolved_rejected",
-  );
-  const ambiguous = AMBIGUOUS_REPLIES.filter((r) => scope(r.tenantId));
-  const stale = listCases({ tenantId, openOnly: true }).filter(
-    (c) => ageDays(c.lastSeen) > 7 && !["pending_approval", "submitted", "under_review"].includes(c.state),
-  );
-
-  return {
-    escalations,
-    approvals,
-    rejected,
-    ambiguous,
-    stale,
-    total: escalations.length + approvals.length + rejected.length + ambiguous.length + stale.length,
-  };
+export async function reviewQueue(tenantId?: string): Promise<ReviewQueue> {
+  return get<ReviewQueue>("/cases/review-queue", { tenant: tenantId });
 }
 
 /* ── Takedowns ───────────────────────────────────────────────────────── */
 
-export function listTakedowns(tenantId?: string) {
-  return listCases({ tenantId })
-    .filter((c) => c.takedown)
-    .map((c) => ({ case: c, takedown: c.takedown! }))
+export interface TakedownRow {
+  id: string;
+  caseId: string;
+  caseRef: string;
+  tenantId: string;
+  identifier: string;
+  severity: Severity;
+  caseState: CaseState;
+  provider: string;
+  providerAr: string;
+  playbook: string;
+  playbookKind: string;
+  destination: string;
+  /* The same unions TakedownDraft declares. These are the same
+     server fields, so widening them to a bare string here would make
+     the two types describe different things. */
+  channel: "email" | "api" | "web_form_manual";
+  state: TakedownDraft["state"];
+  subject: string;
+  subjectAr: string;
+  body: string;
+  bodyAr: string;
+  draftedBy: string;
+  draftedAt: string;
+  approvedBy?: string;
+  approvedAt?: string;
+  submittedAt?: string;
+  resolvedAt?: string;
+  daysOpen?: number;
+  escalateAfterDays: number;
+  escalatedAt?: string;
+  sandbox: boolean;
+  rejectionReason: string | null;
+  manifest: Array<{
+    evidenceId: string;
+    label: string;
+    labelAr: string;
+    sha256: string;
+    verified: boolean;
+  }>;
+  /** Computed server-side for the current principal, so the console can
+   *  disable the button. The server re-checks on the call (FR-RBAC-02). */
+  canApprove: boolean;
+  dueForEscalation: boolean;
+  fourEyesRequired: boolean;
+}
+
+/** A takedown paired with its case, which is how every screen reads it.
+ *
+ * The endpoint returns one flat row carrying both, because a takedown table
+ * shows columns from each and two requests would have to be joined in the
+ * client. This splits it back into the pair the screens already expect. */
+export interface TakedownPair {
+  case: Case;
+  takedown: TakedownRow;
+}
+
+function toPair(row: TakedownRow & { caseDetail?: Case }): TakedownPair {
+  /* The case fields the row carries, shaped as a Case for the table. The
+   * server sends the handful a takedown row actually displays rather than
+   * the whole composite, so the rest are filled with their empty values. */
+  const kase = {
+    id: row.caseId,
+    ref: row.caseRef,
+    tenantId: row.tenantId,
+    identifier: row.identifier,
+    severity: row.severity,
+    state: row.caseState,
+  } as Case;
+
+  return { case: kase, takedown: row };
+}
+
+export async function listTakedowns(tenantId?: string): Promise<TakedownPair[]> {
+  const page = await get<{ total: number; items: TakedownRow[] }>("/takedowns", {
+    tenant: tenantId,
+    limit: 400,
+  });
+  // Most severe first, matching the case list's ordering.
+  return page.items
+    .map(toPair)
     .sort((a, b) => sevRank(a.case.severity) - sevRank(b.case.severity));
 }
 
-export function takedownPipeline(tenantId?: string) {
-  const rows = listTakedowns(tenantId);
-  const stages: Array<{ state: string; count: number }> = [
-    "drafted",
-    "pending_approval",
-    "submitted",
-    "under_review",
-    "removed",
-    "rejected",
-  ].map((state) => ({ state, count: rows.filter((r) => r.takedown.state === state).length }));
-  return stages;
+export async function getTakedown(id: string): Promise<TakedownRow | undefined> {
+  const found = await getOrNull<TakedownRow>(`/takedowns/${encodeURIComponent(id)}`);
+  return found ?? undefined;
+}
+
+export async function takedownPipeline(
+  tenantId?: string,
+): Promise<Array<{ state: string; count: number }>> {
+  return get<Array<{ state: string; count: number }>>("/takedowns/pipeline", {
+    tenant: tenantId,
+  });
 }
 
 /* ── Ops, reports, assets, quotas ────────────────────────────────────── */
 
-export function listScanRuns(tenantId?: string) {
-  return tenantId ? SCAN_RUNS.filter((r) => r.tenantId === tenantId) : SCAN_RUNS;
+export async function listScanRuns(tenantId?: string): Promise<ScanRun[]> {
+  return get<ScanRun[]>("/detection/scans", { tenant: tenantId, limit: 60 });
 }
 
-export function listReports(tenantId?: string) {
-  const rows = tenantId ? REPORTS.filter((r) => r.tenantId === tenantId) : REPORTS;
-  return [...rows].sort(
-    (a, b) => new Date(b.generatedAt).getTime() - new Date(a.generatedAt).getTime(),
-  );
+export async function listReports(tenantId?: string): Promise<ReportInstance[]> {
+  return get<ReportInstance[]>("/reports", { tenant: tenantId });
 }
 
-export function listDiscoveredAssets(tenantId: string) {
-  return DISCOVERED_ASSETS.filter((a) => a.tenantId === tenantId);
+export async function getReport(id: string): Promise<ReportInstance | undefined> {
+  const found = await getOrNull<ReportInstance>(`/reports/${encodeURIComponent(id)}`);
+  return found ?? undefined;
 }
 
-export function getQuotas(tenantId: string) {
-  return QUOTAS[tenantId] ?? [];
+export async function listDiscoveredAssets(tenantId: string): Promise<DiscoveredAsset[]> {
+  return get<DiscoveredAsset[]>("/assets/discovered", { tenant: tenantId });
 }
 
-/* ── Portal scoping ──────────────────────────────────────────────────── */
-
-/** The portal is hard-scoped to one tenant. It never accepts a tenant id
- *  from the URL, so no portal screen can be pointed at another tenant. */
-export const portalTenantId = PORTAL_TENANT_ID;
-
-export function portalCases(filters: Omit<CaseFilters, "tenantId"> = {}) {
-  return listCases({ ...filters, tenantId: PORTAL_TENANT_ID });
+export interface MonitoredAsset {
+  id: string;
+  tenantId: string;
+  label: string;
+  labelAr: string;
+  assetType: string;
+  value: string;
+  normalisedValue: string;
+  cadenceOverride: string;
+  /** Resolved server-side through the four-tier order in FR-SCH-02, with the
+   *  source named so a screen can say *why* an asset scans when it does. */
+  effectiveCadence: string;
+  cadenceSource: string;
+  severityFloor: string;
+  isActive: boolean;
+  createdAt: string;
+  createdBy: string | null;
 }
 
-/** The portal never shows internal comments or agent audit internals
- *  (FR-POR-07). Stripping happens here so no screen can leak by omission. */
-export function portalCase(id: string): Case | undefined {
-  const found = getCase(id);
-  if (!found || found.tenantId !== PORTAL_TENANT_ID) return undefined;
-  return {
-    ...found,
-    comments: found.comments.filter((c) => c.visibility === "client_visible"),
-    agentRuns: [],
-    takedown: found.takedown
-      ? { ...found.takedown, body: "", bodyAr: "", manifest: [] }
-      : undefined,
-  };
+export async function listAssets(tenantId: string): Promise<MonitoredAsset[]> {
+  return get<MonitoredAsset[]>("/assets", { tenant: tenantId });
+}
+
+export interface QuotaRow {
+  key: "domains" | "handles" | "takedowns" | "interval";
+  packageValue: string;
+  effectiveValue: string;
+  usage?: number | null;
+  usageOf?: number | null;
+  overridden: boolean;
+  history: Array<{
+    at: string;
+    by: string;
+    from: string;
+    to: string;
+    reason: string;
+    reasonAr: string;
+  }>;
+}
+
+export async function getQuotas(tenantId: string): Promise<QuotaRow[]> {
+  return get<QuotaRow[]>(`/tenants/${encodeURIComponent(tenantId)}/quotas`);
+}
+
+/* ── Portal scoping ──────────────────────────────────────────────────────
+ * The portal is hard-scoped to one tenant *by the server*. It never accepts
+ * a tenant id from the request, so no portal screen can be pointed at
+ * another tenant — not because this file declines to pass one, but because
+ * the endpoint does not read one. */
+
+export async function portalTenant(): Promise<Tenant | null> {
+  const me = await currentPrincipal();
+  return me.tenant ?? null;
+}
+
+/** The signed-in portal user's own tenant id.
+ *
+ * Resolved from the session, which is why it is a call rather than the
+ * constant it used to be. It exists for screens that need the id to label
+ * something — not to scope a request, because the portal endpoints take no
+ * tenant id at all.
+ */
+export async function portalTenantId(): Promise<string> {
+  const tenant = await portalTenant();
+  if (!tenant) {
+    throw new Error(
+      "No tenant on the signed-in principal. The portal is for tenant users; " +
+        "an operator should use the console.",
+    );
+  }
+  return tenant.id;
+}
+
+export async function portalCases(
+  filters: Omit<CaseFilters, "tenantId"> = {},
+): Promise<Case[]> {
+  const page = await get<Paged<Case>>("/portal/cases", caseQuery(filters));
+  return page.items;
+}
+
+export async function portalPageCases(
+  filters: Omit<CaseFilters, "tenantId"> = {},
+): Promise<Paged<Case>> {
+  return get<Paged<Case>>("/portal/cases", caseQuery(filters));
+}
+
+/** One case for the portal.
+ *
+ * Internal comments, agent runs and the takedown body are stripped by the
+ * server in one place (FR-POR-07), so no screen can leak by omission. */
+export async function portalCase(id: string): Promise<Case | undefined> {
+  const found = await getOrNull<Case>(`/portal/cases/${encodeURIComponent(id)}`);
+  return found ?? undefined;
+}
+
+export async function portalDashboard(): Promise<Omit<Dashboard, "reviewQueueTotal">> {
+  return get<Omit<Dashboard, "reviewQueueTotal">>("/portal/dashboard");
+}
+
+/** The client's monitored assets and their discovered inventory.
+ *
+ * Two lists, not one. A monitored asset is something the client asked us to
+ * watch; a discovered host is something we found and are asking them to
+ * confirm (AC-M2-05). Merging them would make "needs your attention"
+ * impossible to count without separating them again. */
+export interface PortalAssets {
+  monitored: Array<Omit<MonitoredAsset, "effectiveCadence" | "cadenceSource" | "severityFloor" | "cadenceOverride" | "createdAt" | "createdBy"> & {
+    cadence: string;
+  }>;
+  discovered: DiscoveredAsset[];
+}
+
+export async function portalAssets(): Promise<PortalAssets> {
+  return get<PortalAssets>("/portal/assets");
+}
+
+export async function portalReports(): Promise<ReportInstance[]> {
+  return get<ReportInstance[]>("/reports/portal/list");
 }
 
 /* ─────────────────────────────────────────────────────────────────────────
  * Identity, platform configuration and integrations.
  *
- * Same seam, same rule: these become `fetch` calls against /api/v1/ and no
- * screen changes. Two notes carried into the real implementation:
+ * Two notes carried over from when this was a fixture layer, and both are
+ * now properties of the server rather than of this file:
  *
  *   · `currentUser()` resolves from the session server-side. It takes no
  *     argument here and must never take one — a user id in a URL is how an
  *     IDOR gets built.
- *   · Role is returned for display only. Every authorisation decision is
- *     made server-side against the authenticated principal (FR-RBAC-02);
- *     hiding a control in this layer is never the control.
+ *   · Role and capabilities are returned for display only. Every
+ *     authorisation decision is made server-side against the authenticated
+ *     principal (FR-RBAC-02); hiding a control in this layer is never the
+ *     control.
  * ───────────────────────────────────────────────────────────────────────── */
 
-/** The signed-in operator. */
-export function currentUser(): PlatformUser {
-  return OPERATOR_USERS.find((u) => u.id === "u-layla")!;
+export interface Principal {
+  user: PlatformUser;
+  capabilities: string[];
+  tenant: Tenant | null;
+  unreadNotifications: number;
+  /** The codes themselves are shown once at enrolment and stored only as
+   *  keyed hashes, so a count is the most a security screen can honestly
+   *  offer. */
+  recoveryCodesRemaining: number;
 }
 
-/** The signed-in portal user. Scoped to `portalTenantId` by construction. */
-export function currentPortalUser(): PlatformUser {
-  return TENANT_USERS.find((u) => u.id === "u-hessa")!;
+/** Who is signed in, what they may do, and which tenant they belong to. */
+export async function currentPrincipal(): Promise<Principal> {
+  return get<Principal>("/me");
+}
+
+/** The signed-in user. */
+export async function currentUser(): Promise<PlatformUser> {
+  return (await currentPrincipal()).user;
+}
+
+/** The signed-in portal user. Scoped to their own tenant by construction. */
+export async function currentPortalUser(): Promise<PlatformUser> {
+  return currentUser();
+}
+
+/** The account part-way through signing in.
+ *
+ * The second-factor and enrolment screens are reached before a session
+ * exists, so `/me` would refuse them. This is the display identity of
+ * whoever passed the password step, and it comes back null when there is no
+ * sign-in in progress — which is what sends the visitor back to the start
+ * rather than showing them a form that cannot succeed. */
+export interface PendingUser {
+  name: string;
+  nameAr: string;
+  initials: string;
+  email: string;
+  mfaEnrolled: boolean;
+  methods: string[];
+}
+
+export async function pendingUser(): Promise<PendingUser | null> {
+  try {
+    return await get<PendingUser>("/auth/pending");
+  } catch {
+    return null;
+  }
+}
+
+/** Whether the signed-in principal holds a capability.
+ *
+ * For rendering only — see the note above. */
+export async function can(capability: string): Promise<boolean> {
+  return (await currentPrincipal()).capabilities.includes(capability);
 }
 
 export interface UserFilters {
@@ -289,189 +499,547 @@ export interface UserFilters {
   q?: string;
 }
 
-export function listUsers(filters: UserFilters = {}): PlatformUser[] {
-  const { scope, tenantId, roles, statuses, q } = filters;
-  let rows = ALL_USERS;
-  if (scope) rows = rows.filter((u) => u.scope === scope);
-  if (tenantId) rows = rows.filter((u) => u.tenantId === tenantId);
-  if (roles?.length) rows = rows.filter((u) => roles.includes(u.role));
-  if (statuses?.length) rows = rows.filter((u) => statuses.includes(u.status));
-  if (q) {
-    const needle = q.toLowerCase().trim();
-    rows = rows.filter(
-      (u) =>
-        u.name.toLowerCase().includes(needle) ||
-        u.email.toLowerCase().includes(needle) ||
-        u.nameAr.includes(needle),
-    );
-  }
-  return rows;
+export async function listUsers(filters: UserFilters = {}): Promise<PlatformUser[]> {
+  return get<PlatformUser[]>("/users", {
+    scope: filters.scope,
+    tenant: filters.tenantId,
+    // The server takes one role and one status; the screens filter by one.
+    role: filters.roles?.[0],
+    status: filters.statuses?.[0],
+    q: filters.q,
+  });
 }
 
-export function getUser(id: string): PlatformUser | undefined {
-  return ALL_USERS.find((u) => u.id === id);
+export async function getUser(id: string): Promise<PlatformUser | undefined> {
+  const found = await getOrNull<PlatformUser>(`/users/${encodeURIComponent(id)}`);
+  return found ?? undefined;
 }
 
-/** Sessions for one user. Current session first — it is the one the reader
- *  is sitting in, and the one they must not be offered a revoke button for. */
-export function listSessions(userId: string): UserSession[] {
-  return SESSIONS.filter((s) => s.userId === userId).sort(
-    (a, b) => Number(b.current) - Number(a.current),
-  );
+/** Your own sessions. Current session first, and never offered for revocation.
+ *
+ * Takes no user id, by the same rule as `currentUser`. */
+export async function listSessions(): Promise<UserSession[]> {
+  return get<UserSession[]>("/me/sessions");
 }
 
-export function listMfaDevices(userId: string): MfaDevice[] {
-  return MFA_DEVICES.filter((d) => d.userId === userId).sort(
-    (a, b) => Number(b.primary) - Number(a.primary),
-  );
+/** Another user's sessions, for an administrator. */
+export async function listUserSessions(userId: string): Promise<UserSession[]> {
+  return get<UserSession[]>(`/users/${encodeURIComponent(userId)}/sessions`);
 }
 
-export function listNotifications(opts: { unreadOnly?: boolean; limit?: number } = {}) {
-  let rows = [...NOTIFICATIONS].sort(
-    (a, b) => new Date(b.at).getTime() - new Date(a.at).getTime(),
-  );
-  if (opts.unreadOnly) rows = rows.filter((n) => !n.read);
-  return opts.limit ? rows.slice(0, opts.limit) : rows;
+export async function listMfaDevices(): Promise<MfaDevice[]> {
+  return get<MfaDevice[]>("/me/mfa-devices");
 }
 
-export function unreadNotificationCount(): number {
-  return NOTIFICATIONS.filter((n) => !n.read).length;
+export async function listNotifications(
+  opts: { unreadOnly?: boolean; limit?: number } = {},
+): Promise<Notification[]> {
+  const payload = await get<{ unread: number; items: Notification[] }>("/notifications", {
+    unreadOnly: opts.unreadOnly ? true : undefined,
+    limit: opts.limit ?? 50,
+  });
+  return payload.items;
 }
 
-export function notifyPrefs(scope: "operator" | "tenant"): NotificationPreference[] {
-  return scope === "operator" ? OPERATOR_NOTIFY_PREFS : TENANT_NOTIFY_PREFS;
+export async function unreadNotificationCount(): Promise<number> {
+  const payload = await get<{ unread: number }>("/notifications", { limit: 1 });
+  return payload.unread;
+}
+
+export async function notifyPrefs(): Promise<NotificationPreference[]> {
+  return get<NotificationPreference[]>("/me/notification-preferences");
 }
 
 /* ── Integrations ────────────────────────────────────────────────────── */
 
-export function listIntegrations(): Integration[] {
-  return INTEGRATIONS;
+export interface IntegrationHealth {
+  total: number;
+  available: number;
+  degraded: number;
+  unavailable: number;
+  notConfigured: number;
+  retries24h: number;
 }
 
-export function getIntegration(id: string): Integration | undefined {
-  return INTEGRATIONS.find((i) => i.id === id);
+/** One adapter's own account of itself.
+ *
+ * `synthetic` is true for every mock, and it reaches the screen. A green dot
+ * next to a connector that does not exist yet would be the one thing a demo
+ * must not do. */
+export interface AdapterState {
+  slot: string;
+  name: string;
+  status: string;
+  detail: string;
+  detailAr: string;
+  lastSuccessAt: string | null;
+  lastErrorAt: string | null;
+  lastError: string | null;
+  synthetic: boolean;
+  implementation: string;
 }
 
-/** Counts by status, for the header strip. `not_configured` is counted
- *  separately from `unavailable` on purpose: an M3 connector nobody has set
- *  up is not an outage. */
-export function integrationHealth() {
-  const by = (s: Integration["status"]) => INTEGRATIONS.filter((i) => i.status === s).length;
-  return {
-    total: INTEGRATIONS.length,
-    available: by("available"),
-    degraded: by("degraded"),
-    unavailable: by("unavailable"),
-    notConfigured: by("not_configured"),
-    retries24h: INTEGRATIONS.reduce((s, i) => s + i.retries24h, 0),
-  };
+export async function listIntegrations(): Promise<{
+  summary: IntegrationHealth;
+  items: Integration[];
+  adapters: AdapterState[];
+}> {
+  return get("/integrations");
 }
 
-export function listApiKeys(tenantId?: string): ApiKey[] {
-  const rows = tenantId ? API_KEYS.filter((k) => k.tenantId === tenantId) : API_KEYS;
-  // Active first, then by creation date: a revoked key stays visible but
-  // never at the top.
-  return [...rows].sort(
-    (a, b) =>
-      Number(b.status === "active") - Number(a.status === "active") ||
-      new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-  );
+export async function getIntegration(id: string): Promise<Integration | undefined> {
+  const found = await getOrNull<Integration>(`/integrations/${encodeURIComponent(id)}`);
+  return found ?? undefined;
 }
 
-export function listWebhookEndpoints(tenantId?: string): WebhookEndpoint[] {
-  return tenantId ? WEBHOOK_ENDPOINTS.filter((w) => w.tenantId === tenantId) : WEBHOOK_ENDPOINTS;
+export async function integrationHealth(): Promise<IntegrationHealth> {
+  return (await listIntegrations()).summary;
 }
 
-export function getWebhookEndpoint(id: string): WebhookEndpoint | undefined {
-  return WEBHOOK_ENDPOINTS.find((w) => w.id === id);
+export async function listApiKeys(tenantId?: string): Promise<ApiKey[]> {
+  return get<ApiKey[]>("/integrations/keys/list", { tenant: tenantId });
 }
 
-export function listWebhookDeliveries(opts: { endpointId?: string; tenantId?: string } = {}) {
-  let rows = WEBHOOK_DELIVERIES;
-  if (opts.endpointId) rows = rows.filter((d) => d.endpointId === opts.endpointId);
-  if (opts.tenantId) {
-    const ids = new Set(listWebhookEndpoints(opts.tenantId).map((w) => w.id));
-    rows = rows.filter((d) => ids.has(d.endpointId));
-  }
-  return [...rows].sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
+export async function listWebhookEndpoints(tenantId?: string): Promise<WebhookEndpoint[]> {
+  return get<WebhookEndpoint[]>("/integrations/webhooks/list", { tenant: tenantId });
+}
+
+export async function getWebhookEndpoint(id: string): Promise<WebhookEndpoint | undefined> {
+  const all = await listWebhookEndpoints();
+  return all.find((w) => w.id === id);
+}
+
+export async function listWebhookDeliveries(
+  opts: { endpointId?: string; tenantId?: string } = {},
+): Promise<WebhookDelivery[]> {
+  return get<WebhookDelivery[]>("/integrations/webhooks/deliveries", {
+    endpoint: opts.endpointId,
+    tenant: opts.tenantId,
+  });
 }
 
 /* ── Operations ──────────────────────────────────────────────────────── */
 
-export function listTenantQueues(): TenantQueue[] {
+export async function listTenantQueues(): Promise<TenantQueue[]> {
   // Largest share first: the tenant consuming the most worker time is the
-  // one a fair-scheduling question is usually about.
-  return [...TENANT_QUEUES].sort((a, b) => b.sharePct - a.sharePct);
+  // one a fair-scheduling question is usually about. Ordered server-side.
+  return get<TenantQueue[]>("/detection/queues");
 }
 
-export function listExportJobs(tenantId?: string): ExportJob[] {
-  const rows = tenantId ? EXPORT_JOBS.filter((j) => j.tenantId === tenantId) : EXPORT_JOBS;
-  return [...rows].sort(
-    (a, b) => new Date(b.requestedAt).getTime() - new Date(a.requestedAt).getTime(),
-  );
+export async function listExportJobs(tenantId?: string): Promise<ExportJob[]> {
+  return get<ExportJob[]>("/reports/exports/list", { tenant: tenantId });
 }
 
-export function listSuppressions(tenantId?: string): SuppressionEntry[] {
-  const rows = tenantId ? SUPPRESSIONS.filter((s) => s.tenantId === tenantId) : SUPPRESSIONS;
-  return [...rows].sort(
-    (a, b) => new Date(a.expiresAt).getTime() - new Date(b.expiresAt).getTime(),
-  );
+export async function listSuppressions(tenantId?: string): Promise<SuppressionEntry[]> {
+  return get<SuppressionEntry[]>("/assets/suppressions", { tenant: tenantId });
+}
+
+export interface FeedCursorRow {
+  feed: string;
+  position: string | null;
+  lastRunAt: string | null;
+  lastSuccessAt: string | null;
+  consecutiveFailures: number;
+  lastError: string | null;
+  recordsSeen: number;
+}
+
+export async function listFeeds(): Promise<FeedCursorRow[]> {
+  return get<FeedCursorRow[]>("/detection/feeds");
 }
 
 /* ── Audit (FR-ADM-12) ──────────────────────────────────────────────────
- * Filtering semantics here are the contract the API must satisfy. Note that
- * `tenantId` narrows a view and is not the isolation control: an
- * operator_admin sees their own tenants' records, and row-level security —
- * not this filter — is what enforces that. */
+ * Filtering semantics are the server's. `tenantId` narrows a view and is not
+ * the isolation control: a super_admin sees everything, an operator_admin
+ * sees tenant records, and a client_admin sees only their own tenant's
+ * access events — enforced in the one read path, by role. */
 
 export interface AuditFilters {
   tenantId?: string;
   categories?: Array<AuditEntry["category"]>;
   actorKinds?: Array<AuditEntry["actorKind"]>;
   q?: string;
+  limit?: number;
 }
 
-export function listAuditEntries(filters: AuditFilters = {}): AuditEntry[] {
-  const { tenantId, categories, actorKinds, q } = filters;
-  let rows = AUDIT_ENTRIES;
-  if (tenantId) rows = rows.filter((e) => e.tenantId === tenantId);
-  if (categories?.length) rows = rows.filter((e) => categories.includes(e.category));
-  if (actorKinds?.length) rows = rows.filter((e) => actorKinds.includes(e.actorKind));
-  if (q) {
-    const needle = q.toLowerCase().trim();
-    rows = rows.filter(
-      (e) =>
-        e.actor.toLowerCase().includes(needle) ||
-        e.action.toLowerCase().includes(needle) ||
-        e.objectId.toLowerCase().includes(needle) ||
-        e.correlationId.toLowerCase().includes(needle),
-    );
-  }
-  return [...rows].sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
+export async function listAuditEntries(
+  filters: AuditFilters = {},
+): Promise<AuditEntry[]> {
+  return get<AuditEntry[]>("/audit", {
+    tenantId: filters.tenantId,
+    categories: filters.categories,
+    actorKinds: filters.actorKinds,
+    q: filters.q,
+    limit: filters.limit ?? 200,
+  });
 }
 
-export function integrityRun() {
-  return INTEGRITY_RUN;
+export interface IntegrityRun {
+  id: string;
+  ranAt: string;
+  nextDueAt: string | null;
+  evidenceObjects: number;
+  auditRecords: number;
+  chains: number;
+  mismatches: number;
+  signedReportSha: string;
+  passed: boolean;
+  durationSeconds: number;
+  findings: Array<Record<string, unknown>>;
+}
+
+export async function integrityRun(): Promise<IntegrityRun | null> {
+  return getOrNull<IntegrityRun>("/audit/integrity");
+}
+
+/** Everything the platform did on a timer rather than on a decision.
+ *
+ * Its own read because FR-ESC-06 and FR-AUD-05 both turn on this being
+ * visible, and a reviewer asks for this set by name. */
+export async function timeoutActions(tenantId?: string): Promise<AuditEntry[]> {
+  return get<AuditEntry[]>("/audit/timeout-actions", { tenant: tenantId });
 }
 
 /* ── Templates, distribution lists and playbooks ─────────────────────── */
 
-export function listReportTemplates(): ReportTemplate[] {
-  return [...REPORT_TEMPLATES].sort(
-    (a, b) =>
-      Number(b.status === "published") - Number(a.status === "published") ||
-      a.name.localeCompare(b.name, "en"),
+export interface ReportTemplateRow {
+  id: string;
+  name: string;
+  nameAr: string;
+  version: string;
+  assignedTo: string[];
+  mode: string;
+  languages: Array<"en" | "ar">;
+  sections: Array<{
+    id: string;
+    label: string;
+    labelAr: string;
+    included: boolean;
+    locked?: boolean;
+  }>;
+  updatedBy: string | null;
+  updatedAt: string;
+  status: "published" | "draft";
+  versionCount: number;
+}
+
+export async function listReportTemplates(): Promise<ReportTemplateRow[]> {
+  // Published first, then by name — ordered server-side.
+  return get<ReportTemplateRow[]>("/reports/templates/list");
+}
+
+/** The account policy a tenant user is subject to.
+ *
+ * Narrower than `platformSettings()`, which describes the platform itself
+ * and is operator-only: a client sees the part that governs their own
+ * account. Served by the portal router, so the tenant comes from the
+ * session rather than from the request. */
+export interface PortalPolicy {
+  session: { absoluteHours: number; idleMinutes: number; invalidateOnRoleChange: boolean };
+  mfa: { tenantRequired: boolean; methods: string[] };
+  retention: { years: number };
+}
+
+export async function portalPolicy(): Promise<PortalPolicy> {
+  return get<PortalPolicy>("/portal/policy");
+}
+
+/** The session and MFA policy, readable without a session.
+ *
+ * For the screen that explains why a session ended — which is reached, by
+ * definition, without one. Nothing here is a secret; the platform view of
+ * settings stays behind `operations.view`. */
+export interface SignInPolicy {
+  session: { absoluteHours: number; idleMinutes: number; invalidateOnRoleChange: boolean };
+  mfa: { operatorRequired: boolean; tenantRequired: boolean; methods: string[] };
+}
+
+export async function signInPolicy(): Promise<SignInPolicy> {
+  return get<SignInPolicy>("/auth/policy");
+}
+
+/** Who receives this tenant's reports, from the portal's own endpoint. */
+export async function portalCcLists(): Promise<CcList[]> {
+  return get<CcList[]>("/portal/cc-lists");
+}
+
+export async function listCcLists(tenantId?: string): Promise<CcList[]> {
+  return get<CcList[]>("/notifications/cc-lists", { tenant: tenantId });
+}
+
+export async function listPlaybooks(): Promise<ProviderPlaybook[]> {
+  return get<ProviderPlaybook[]>("/takedowns/playbooks/list");
+}
+
+export async function listScoringRules(): Promise<ScoringRule[]> {
+  return get<ScoringRule[]>("/scoring/rules");
+}
+
+/** The score thresholds that map a score to a severity.
+ *
+ * Served rather than duplicated here: the screen showing the bands has to
+ * show the ones the engine applies. */
+export interface SeverityBand {
+  severity: Severity;
+  from: number;
+  to: number;
+  scoreMax: number;
+}
+
+export async function severityBands(): Promise<SeverityBand[]> {
+  return get<SeverityBand[]>("/scoring/bands");
+}
+
+/** The allowlist — must-never-alert (FR-AST-03). */
+export interface AllowlistRow {
+  id: string;
+  pattern: string;
+  patternType: string;
+  source: string;
+  note: string;
+  noteAr: string;
+  addedBy: string;
+  addedAt: string;
+}
+
+export async function listAllowlist(tenantId: string): Promise<AllowlistRow[]> {
+  return get<AllowlistRow[]>("/assets/allowlist", { tenant: tenantId });
+}
+
+/** Operator mailboxes and their sending-domain health (AC-M0-06). */
+export interface MailboxRow {
+  id: string;
+  address: string;
+  label: string;
+  purpose: string;
+  transport: string;
+  isActive: boolean;
+  spf: string;
+  dkim: string;
+  dmarc: string;
+  lastCheckedAt: string | null;
+}
+
+export async function listMailboxes(): Promise<MailboxRow[]> {
+  return get<MailboxRow[]>("/notifications/mailboxes");
+}
+
+/** The worker classes, and how work is actually being executed.
+ *
+ * `broker.eager` is the honest field: in development Celery runs inline, and
+ * a screen implying six separate workers when there is one process would be
+ * describing a deployment that does not exist. */
+export interface WorkerView {
+  broker: {
+    mode: string;
+    url: string;
+    eager: boolean;
+    note: string;
+    noteAr: string;
+  };
+  failureThreshold: number;
+  failing: Array<{ tenantId: string; consecutiveFailures: number }>;
+  classes: Array<{
+    id: string;
+    label: string;
+    labelAr: string;
+    /** Honest about the deployment: eager means one process doing
+     *  everything, so these are zero rather than an invented count. */
+    up: number;
+    total: number;
+    queue: number;
+    purpose: string;
+    purposeAr: string;
+    whySeparate: string;
+  }>;
+}
+
+export async function workerView(): Promise<WorkerView> {
+  return get<WorkerView>("/detection/workers");
+}
+
+export async function platformSettings(): Promise<PlatformSettings> {
+  return get<PlatformSettings>("/platform/settings");
+}
+
+export interface PackageRow {
+  id: string;
+  tier: string;
+  name: string;
+  nameAr: string;
+  limits: Record<string, string>;
+  /** Advertised but not delivered in this engagement (RISK-04). Held as data
+   *  so a package can be shown honestly. */
+  roadmapFeatures: string[];
+}
+
+export async function listPackages(): Promise<PackageRow[]> {
+  return get<PackageRow[]>("/platform/packages");
+}
+
+/* ── Agent quality and spend ──────────────────────────────────────────── */
+
+export interface AgentMetrics {
+  periodDays: number;
+  invocations: number;
+  reviewed: number;
+  accepted: number;
+  rejected: number;
+  precision: number | null;
+  rejectionRate: number | null;
+  unsupportedClaimRate: number | null;
+  factClaims: number;
+  unsupportedClaims: number;
+  schemaInvalid: number;
+  unavailable: number;
+  spentUsd: number;
+  capUsd: number | null;
+  paused: boolean;
+  /** FR-AI-10 — the gap, made visible rather than inferred. */
+  casesMissingEnrichment: number;
+  refs: string[];
+  /** The gateway actually answering, as it describes itself. `synthetic` is
+   *  true while the operator is unbuilt, and the screen says so. */
+  gateway: {
+    status: string;
+    provider: string;
+    model: string;
+    p95LatencyMs: number;
+    synthetic: boolean;
+    detail: string;
+    detailAr: string;
+  };
+}
+
+export async function agentMetrics(tenantId?: string): Promise<AgentMetrics> {
+  return get<AgentMetrics>("/agents/metrics", { tenant: tenantId });
+}
+
+export interface AgentSpendRow {
+  scope: string;
+  tenantId: string | null;
+  period: string;
+  spentUsd: number;
+  capUsd: number | null;
+  invocations: number;
+  paused: boolean;
+  pausedAt: string | null;
+}
+
+export async function agentSpend(): Promise<AgentSpendRow[]> {
+  return get<AgentSpendRow[]>("/agents/spend");
+}
+
+/* ── Soft reads ───────────────────────────────────────────────────────────
+ * The parts of a screen that are decoration rather than content. A dashboard
+ * that renders nothing because one tile failed is worse than one with an
+ * empty tile — but an authentication failure still propagates, so a signed
+ * out user is never shown a page of zeroes. */
+
+export async function maybeIntegrityRun(): Promise<IntegrityRun | null> {
+  return softGet<IntegrityRun | null>("/audit/integrity", null);
+}
+
+export async function maybeAgentMetrics(tenantId?: string): Promise<AgentMetrics | null> {
+  return softGet<AgentMetrics | null>("/agents/metrics", null, { tenant: tenantId });
+}
+
+/** Detections and removals per day, for the dashboard sparkline.
+ *
+ * Aggregated server-side — the client would otherwise have to fetch every
+ * case to compute it. Days with no activity come back as zeroes, because a
+ * gap in a trend line reads as missing data rather than as a quiet day. */
+export async function detectionTrend(
+  tenantId?: string,
+  days = 30,
+): Promise<Array<{ date: string; detected: number; removed: number }>> {
+  return softGet<Array<{ date: string; detected: number; removed: number }>>(
+    "/cases/trend",
+    [],
+    { tenant: tenantId, days },
   );
 }
 
-export function listCcLists(tenantId?: string): CcList[] {
-  return tenantId ? CC_LISTS.filter((c) => c.tenantId === tenantId) : CC_LISTS;
+/** Per-source collection health, for the dashboard strip.
+ *
+ * The connector registry rather than the four adapter slots: an operator
+ * reading a dashboard wants "Certificate Transparency" and "RDAP", not
+ * "feeds" — and the registry already carries the localised name and what
+ * stops working when the source is down. The detail line prefers the
+ * adapter's own account of itself, which is where `synthetic` surfaces as
+ * "no live feed is configured". */
+export interface SourceHealthRow {
+  id: string;
+  label: string;
+  labelAr: string;
+  status: string;
+  detail: string;
+  detailAr: string;
 }
 
-export function listPlaybooks(): ProviderPlaybook[] {
-  return PLAYBOOKS;
+export async function sourceHealth(): Promise<SourceHealthRow[]> {
+  const registry = await softGet<{ items: Integration[] }>("/integrations", { items: [] });
+  return registry.items
+    .filter((i) => ["collection", "enrichment", "social"].includes(i.category))
+    .map((i) => ({
+      id: i.id,
+      label: i.name,
+      labelAr: i.nameAr,
+      status: i.status,
+      detail: i.lastError ?? i.dependency,
+      detailAr: i.lastErrorAr ?? i.dependencyAr,
+    }));
 }
 
-export function platformSettings(): PlatformSettings {
-  return PLATFORM_SETTINGS;
+/** Backup and restore posture (NFR-REL-02).
+ *
+ * `configured` false means no backup job has reported in — which the health
+ * screen states, rather than leaving the card looking merely empty. */
+export interface BackupPosture {
+  rpoHours: number;
+  rtoHours: number;
+  lastBackupAt: string | null;
+  lastRestoreTestAt: string | null;
+  configured: boolean;
+  engine: string;
+  sizeBytes: number | null;
+  note: string;
+  noteAr: string;
 }
+
+export async function backupPosture(): Promise<BackupPosture> {
+  return get<BackupPosture>("/platform/backup");
+}
+
+/** Quota positions for the integrations that have one.
+ *
+ * Derived from the integration registry rather than a separate endpoint:
+ * the quota belongs to the integration, and two lists would drift. */
+export async function rateLimits(): Promise<
+  Array<{
+    id: string;
+    label: string;
+    labelAr: string;
+    used: number;
+    limit: number;
+    window: string;
+    resetsAt: string;
+  }>
+> {
+  const { items } = await listIntegrations();
+  return items
+    .filter((i) => i.rateLimit !== null)
+    .map((i) => ({
+      id: i.id,
+      label: i.name,
+      labelAr: i.nameAr,
+      used: i.rateLimit!.used,
+      limit: i.rateLimit!.limit,
+      window: i.rateLimit!.window,
+      resetsAt: i.rateLimit!.resetsAt,
+    }));
+}
+
+/* ── Re-exports kept for the screens ────────────────────────────────────── */
+
+export { OPEN_STATES, SEVERITY_ORDER };

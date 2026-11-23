@@ -3,13 +3,14 @@ import { notFound } from "next/navigation";
 import { isLocale, makeT } from "@/i18n";
 import {
   caseCounts,
+  detectionTrend,
   listCases,
   listTenants,
   medianTimeToRemoval,
   reviewQueue,
   severityMix,
+  sourceHealth,
 } from "@/lib/data";
-import { SOURCE_HEALTH, TREND } from "@/lib/mock/ops";
 import { age, fmtNum, sevFill } from "@/lib/format";
 import {
   Card,
@@ -33,6 +34,11 @@ import {
 import { DetectionTrend, SeverityDistribution } from "@/components/domain/charts";
 import type { Severity } from "@/lib/types";
 
+/* Per-viewer and per-tenant: this reads the session cookie, so it is never
+   prerendered. Blocking rather than streamed, because a half-rendered
+   security screen invites a decision from incomplete information. */
+export const instant = false;
+
 export default async function DashboardPage({
   params,
 }: {
@@ -42,17 +48,27 @@ export default async function DashboardPage({
   if (!isLocale(locale)) notFound();
   const t = makeT(locale);
 
-  const counts = caseCounts();
-  const queue = reviewQueue();
-  const mix = severityMix();
-  const median = medianTimeToRemoval();
-  const tenants = listTenants();
+  const counts = await caseCounts();
+  const queue = await reviewQueue();
+  const mix = await severityMix();
+  const median = await medianTimeToRemoval();
+  const tenants = await listTenants();
+  /* Aggregated server-side: the trend over thirty days would otherwise mean
+     fetching every case to count it on the client. */
+  const trend = await detectionTrend();
+  const sources = await sourceHealth();
 
   /* "Needs attention first" is deliberately not just "newest". It is the
      highest severity that has waited longest, which is the order an
      analyst should actually work. */
-  const attention = listCases({ openOnly: true, sort: "severity" })
-    .filter((c) => c.severity === "critical" || c.severity === "high")
+  const attention = (
+    await listCases({
+      openOnly: true,
+      sort: "severity",
+      severities: ["critical", "high"],
+      limit: 200,
+    })
+  )
     .sort((a, b) => new Date(a.lastSeen).getTime() - new Date(b.lastSeen).getTime())
     .slice(0, 6);
 
@@ -119,7 +135,7 @@ export default async function DashboardPage({
           <CardHead title={t("dashboard.detectionTrend")} caption={t("dashboard.subtitle")} />
           <CardBody>
             <DetectionTrend
-              data={TREND}
+              data={trend}
               locale={locale}
               detectedLabel={t("cases.detected")}
               removedLabel={t("state.resolved_removed")}
@@ -219,7 +235,7 @@ export default async function DashboardPage({
             <CardHead title={t("dashboard.scanHealth")} dense />
             <CardBody className="px-4 py-3">
               <ul className="flex flex-col">
-                {SOURCE_HEALTH.map((s) => (
+                {sources.map((s) => (
                   <li
                     key={s.id}
                     className="flex items-center gap-2.5 border-b border-border py-2 last:border-0"
@@ -232,7 +248,9 @@ export default async function DashboardPage({
                           ? "bg-ok"
                           : s.status === "degraded"
                             ? "bg-med"
-                            : "bg-crit",
+                            : s.status === "not_configured"
+                              ? "bg-ink-3"
+                              : "bg-crit",
                       )}
                     />
                     <span className="min-w-0 flex-1">
@@ -250,10 +268,16 @@ export default async function DashboardPage({
                           ? "text-ok-ink"
                           : s.status === "degraded"
                             ? "text-med-ink"
-                            : "text-crit-ink",
+                            : s.status === "not_configured"
+                              ? "text-ink-3"
+                              : "text-crit-ink",
                       )}
                     >
-                      {t(`health.${s.status}`)}
+                      {t(
+                        s.status === "not_configured"
+                          ? "common.notConfigured"
+                          : `health.${s.status}`,
+                      )}
                     </span>
                   </li>
                 ))}

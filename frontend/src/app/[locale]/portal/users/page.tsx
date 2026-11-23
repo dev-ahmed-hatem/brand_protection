@@ -1,7 +1,6 @@
 import { notFound } from "next/navigation";
 import { isLocale, makeT } from "@/i18n";
-import { currentPortalUser, listUsers, portalTenantId } from "@/lib/data";
-import { tenantById } from "@/lib/mock/tenants";
+import { currentPortalUser, currentPrincipal, listUsers } from "@/lib/data";
 import { fmtDate, fmtNum, relative } from "@/lib/format";
 import {
   Button,
@@ -39,6 +38,11 @@ import { IconLock, IconPlus } from "@/components/chrome/icons";
 
 const STATUS_TONE = { active: "ok", invited: "warn", suspended: "idle" } as const;
 
+/* Per-viewer and per-tenant: this reads the session cookie, so it is never
+   prerendered. Blocking rather than streamed, because a half-rendered
+   security screen invites a decision from incomplete information. */
+export const instant = false;
+
 export default async function PortalUsersPage({
   params,
 }: {
@@ -48,11 +52,14 @@ export default async function PortalUsersPage({
   if (!isLocale(locale)) notFound();
   const t = makeT(locale);
 
-  const me = currentPortalUser();
-  const tenant = tenantById(portalTenantId);
+  const me = await currentPortalUser();
+  const tenant = (await currentPrincipal()).tenant;
+  if (!tenant) notFound();
   /* Scoped to this tenant. There is no route parameter and no filter a
      portal user could change to widen it (FR-POR-07). */
-  const users = listUsers({ scope: "tenant", tenantId: portalTenantId });
+  /* Scoped by the server to the session's tenant whatever is passed, so a
+     client administrator sees only their own portal users (FR-ADM-09). */
+  const users = await listUsers({ scope: "tenant", tenantId: tenant.id });
 
   const isAdmin = me.role === "client_admin";
   const noMfa = users.filter((u) => !u.mfaEnrolled).length;

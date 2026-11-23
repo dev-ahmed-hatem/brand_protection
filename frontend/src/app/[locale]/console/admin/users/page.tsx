@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { isLocale, makeT } from "@/i18n";
-import { currentUser, listTenants, listUsers } from "@/lib/data";
+import { NotPermitted } from "@/components/chrome/guard";
+import { can, currentUser, listTenants, listUsers } from "@/lib/data";
 import { makeHref, toggleInList, type RawParams } from "@/lib/tableState";
 import { fmtDate, fmtNum, lri, relative } from "@/lib/format";
 import type { PlatformUser, Role } from "@/lib/types";
@@ -338,6 +339,15 @@ export default async function UsersPage({
   if (!isLocale(locale)) notFound();
   const sp = await searchParams;
   const t = makeT(locale);
+
+  /* The endpoints behind this screen each call `require('users.manage')` and
+     refuse regardless of what is rendered — this only decides whether the
+     viewer gets the screen or a sentence saying their role does not include
+     it. Without it they would get a page of failed reads. */
+  if (!(await can("users.manage"))) {
+    return <NotPermitted capability="users.manage" locale={locale} t={t} />;
+  }
+
   const base = `/${locale}/console/admin/users`;
   const href = (patch: Record<string, string | number | null | undefined>) =>
     makeHref(base, sp, patch);
@@ -345,8 +355,8 @@ export default async function UsersPage({
   const statusFilter =
     (Array.isArray(sp.st) ? sp.st[0] : sp.st)?.split(",").filter(Boolean) ?? [];
 
-  const me = currentUser();
-  const tenants = listTenants();
+  const me = await currentUser();
+  const tenants = await listTenants();
 
   const narrow = (rows: PlatformUser[]) =>
     statusFilter.length ? rows.filter((u) => statusFilter.includes(u.status)) : rows;
@@ -358,9 +368,9 @@ export default async function UsersPage({
     na: t("users.notApplicable"),
   };
 
-  const operators = narrow(listUsers({ scope: "operator" }));
-  const tenantUsers = narrow(listUsers({ scope: "tenant" }));
-  const all = listUsers();
+  const operators = narrow(await listUsers({ scope: "operator" }));
+  const tenantUsers = narrow(await listUsers({ scope: "tenant" }));
+  const all = await listUsers();
 
   return (
     <div className="flex flex-col gap-5">
@@ -387,11 +397,11 @@ export default async function UsersPage({
         <CardBody className="grid grid-cols-2 gap-x-6 gap-y-6 px-5 py-5 sm:grid-cols-4 sm:gap-x-8">
           <StatTile
             caption={t("users.operatorStaff")}
-            value={fmtNum(listUsers({ scope: "operator" }).length, locale)}
+            value={fmtNum((await listUsers({ scope: "operator" })).length, locale)}
           />
           <StatTile
             caption={t("users.tenantUsers")}
-            value={fmtNum(listUsers({ scope: "tenant" }).length, locale)}
+            value={fmtNum((await listUsers({ scope: "tenant" })).length, locale)}
           />
           <StatTile
             caption={t("users.statuses.invited")}

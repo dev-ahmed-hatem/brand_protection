@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { isLocale, makeT } from "@/i18n";
-import { listApiKeys, listTenants } from "@/lib/data";
+import { NotPermitted } from "@/components/chrome/guard";
+import { can, listApiKeys, listTenants } from "@/lib/data";
 import { fmtDate, fmtNum, lri, relative } from "@/lib/format";
 import { API_SCOPES } from "@/lib/types";
 import {
@@ -46,6 +47,11 @@ import { IconKey, IconPlus } from "@/components/chrome/icons";
 
 const STATUS_TONE = { active: "ok", revoked: "bad", expired: "idle" } as const;
 
+/* Per-viewer and per-tenant: this reads the session cookie, so it is never
+   prerendered. Blocking rather than streamed, because a half-rendered
+   security screen invites a decision from incomplete information. */
+export const instant = false;
+
 export default async function ApiKeysPage({
   params,
 }: {
@@ -54,10 +60,19 @@ export default async function ApiKeysPage({
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
   const t = makeT(locale);
+
+  /* The endpoints behind this screen each call `require('integration.manage')` and
+     refuse regardless of what is rendered — this only decides whether the
+     viewer gets the screen or a sentence saying their role does not include
+     it. Without it they would get a page of failed reads. */
+  if (!(await can("integration.manage"))) {
+    return <NotPermitted capability="integration.manage" locale={locale} t={t} />;
+  }
+
   const ar = locale === "ar";
 
-  const keys = listApiKeys();
-  const tenants = listTenants();
+  const keys = await listApiKeys();
+  const tenants = await listTenants();
   const active = keys.filter((k) => k.status === "active");
 
   return (

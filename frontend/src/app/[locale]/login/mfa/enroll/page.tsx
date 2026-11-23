@@ -1,17 +1,15 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { isLocale, makeT } from "@/i18n";
-import { RECOVERY_CODES } from "@/lib/mock/people";
+import { pendingUser } from "@/lib/data";
+import { beginEnrolment, confirmEnrolmentAction } from "@/lib/auth";
 import {
   Button,
-  Card,
-  CardBody,
   FieldLabel,
   Input,
-  LinkButton,
   Note,
 } from "@/components/ui/primitives";
-import { AuthShell, AuthStep } from "@/components/chrome/authShell";
-import { IconDownload, IconKey } from "@/components/chrome/icons";
+import { AuthFootLink, AuthShell, AuthStep } from "@/components/chrome/authShell";
+import { IconKey } from "@/components/chrome/icons";
 
 /* MFA enrolment (NFR-SEC-04, AC-M0-05).
  *
@@ -20,80 +18,60 @@ import { IconDownload, IconKey } from "@/components/chrome/icons";
  * there is no "skip for now" — a mandatory control with a skip link is a
  * recommendation.
  *
- * The QR code is drawn as inline SVG from a fixed pattern rather than
- * generated. A real one encodes an `otpauth://` URI containing the setup
- * key, and no library is pulled in for a demo that cannot be scanned into a
- * working account anyway. It carries `aria-hidden` and the setup key sits
- * beside it as text, which is the accessible path in the real product too —
- * a QR code is unusable to a screen-reader user either way.
+ * The secret is real, minted by the server for the account part-way through
+ * signing in. Rendering the page begins enrolment, which the backend treats
+ * as resumable: reloading shows the same secret rather than invalidating the
+ * code the user has just typed in, and leaves no trail of half-enrolled
+ * devices.
  *
- * Recovery codes are shown once. The screen says so, because a user who
- * assumes they can come back for them later is a support ticket at best. */
+ * There is no QR code. Encoding one needs either a dependency this project
+ * does not carry or a hand-written encoder whose correctness nobody here can
+ * verify, and a QR that does not scan is worse than none. The two paths that
+ * do work are offered instead: the `otpauth://` link, which opens the
+ * authenticator directly on the device holding it, and the setup key, which
+ * every authenticator accepts by hand.
+ *
+ * Recovery codes are shown once, on the next screen, because they exist only
+ * in that one response — the server keeps keyed hashes. */
 
-/** A fixed 21×21 module pattern. Deterministic, so it renders identically
- *  on the server and the client, with the three finder squares a real code
- *  has — enough to read as a QR code without pretending to be scannable. */
-const QR_PATTERN = [
-  "111111101010101111111",
-  "100000100110101000001",
-  "101110101001101011101",
-  "101110100101101011101",
-  "101110101100101011101",
-  "100000101011001000001",
-  "111111101010101111111",
-  "000000001100100000000",
-  "110101110011011010110",
-  "001100010110100101001",
-  "111011001001110011011",
-  "010010110110001100100",
-  "101101011001011010011",
-  "000000001011010010110",
-  "111111101100110101001",
-  "100000100110001011011",
-  "101110101011010110100",
-  "101110100100101001011",
-  "101110101101011010110",
-  "100000100011100101001",
-  "111111101010011011010",
-];
+export const instant = false;
 
-function SetupQr({ label }: { label: string }) {
-  const n = QR_PATTERN.length;
-  return (
-    <div className="shrink-0 rounded-sm border border-border bg-surface p-2.5">
-      <svg
-        viewBox={`0 0 ${n} ${n}`}
-        role="img"
-        aria-label={label}
-        className="block size-[132px]"
-        /* The code itself must stay LTR-oriented: a mirrored QR code does
-           not scan, and `direction: rtl` on an ancestor does not flip an
-           SVG's coordinate system — but a future `scale-x-[-1]` utility
-           applied for RTL would. Pinned so that cannot happen by accident. */
-        style={{ direction: "ltr" }}
-        shapeRendering="crispEdges"
-      >
-        <rect width={n} height={n} fill="#ffffff" />
-        {QR_PATTERN.flatMap((row, y) =>
-          row.split("").map((cell, x) =>
-            cell === "1" ? (
-              <rect key={`${x}-${y}`} x={x} y={y} width="1" height="1" fill="#0f172a" />
-            ) : null,
-          ),
-        )}
-      </svg>
-    </div>
-  );
+/** Grouped in fours. A 32-character base32 secret typed by hand from an
+ *  unbroken run is where transcription errors come from. */
+function grouped(secret: string): string {
+  return (secret.match(/.{1,4}/g) ?? []).join(" ");
 }
 
 export default async function MfaEnrollPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ locale: string }>;
+  searchParams: Promise<{ error?: string; m?: string; mAr?: string }>;
 }) {
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
+  const { error, m, mAr } = await searchParams;
   const t = makeT(locale);
+
+  const user = await pendingUser();
+  if (!user) redirect(`/${locale}/login`);
+
+  const enrolment = await beginEnrolment();
+  const message = locale === "ar" ? mAr || m : m;
+
+  if (!enrolment) {
+    return (
+      <AuthShell
+        locale={locale}
+        t={t}
+        title={t("auth.enrollTitle")}
+        subtitle={t("auth.enrolStartFailed")}
+      >
+        <AuthFootLink href={`/${locale}/login`}>{t("auth.backToSignIn")}</AuthFootLink>
+      </AuthShell>
+    );
+  }
 
   return (
     <AuthShell
@@ -103,71 +81,71 @@ export default async function MfaEnrollPage({
       title={t("auth.enrollTitle")}
       subtitle={t("auth.enrollSubtitle")}
     >
+      {error ? <Note tone="bad">{message || t("auth.signInFailed")}</Note> : null}
+
       <AuthStep n={1} title={t("auth.enrollStepApp")} hint={t("auth.enrollStepAppHint")}>
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
-          <SetupQr label={t("auth.enrollStepApp")} />
-          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-            <FieldLabel>{t("auth.enrollSecret")}</FieldLabel>
-            {/* Grouped in fours. A 32-character base32 secret typed by hand
-                from an unbroken run is where transcription errors come from. */}
-            <code className="ident block break-all rounded-xs border border-border bg-sunken px-2.5 py-2 text-ui leading-relaxed text-ink">
-              JBSW Y3DP EHPK 3PXP K5QW K3DF MR2W
-            </code>
-            <Button size="sm" className="self-start">
-              {t("common.copy")}
-            </Button>
-          </div>
+        <div className="flex min-w-0 flex-col gap-2.5">
+          <FieldLabel>{t("auth.enrollSecret")}</FieldLabel>
+          <code
+            className="ident block break-all rounded-xs border border-border bg-sunken px-2.5 py-2 text-ui leading-relaxed text-ink"
+            /* The key is an identifier, not prose: it stays LTR even on the
+               Arabic side, where a bidi reorder would make it unreadable. */
+            dir="ltr"
+          >
+            {grouped(enrolment.secret)}
+          </code>
+
+          {/* On the device holding the screen, this hands the account
+              straight to the authenticator. On a desktop the key above is
+              the path, which is why both are here. */}
+          <a
+            href={enrolment.uri}
+            className="self-start text-ui font-medium text-accent-text hover:underline"
+            dir="ltr"
+          >
+            {t("auth.enrollStepApp")} →
+          </a>
         </div>
       </AuthStep>
 
-      <AuthStep n={2} title={t("auth.enrollStepVerify")}>
-        <label className="flex max-w-[260px] flex-col gap-1.5">
-          <FieldLabel>{t("auth.mfaCode")}</FieldLabel>
-          <Input placeholder="000 000" mono className="h-10 text-center text-subhead tracking-[0.3em]" />
-        </label>
-      </AuthStep>
+      <form action={confirmEnrolmentAction} className="flex flex-col gap-5">
+        <input type="hidden" name="locale" value={locale} />
+        <input type="hidden" name="deviceId" value={enrolment.deviceId} />
 
-      <AuthStep n={3} title={t("auth.enrollStepCodes")} hint={t("auth.enrollCodesHint")}>
-        <Card tone="flush">
-          <CardBody className="px-3 py-3">
-            <ul className="grid grid-cols-2 gap-x-4 gap-y-1.5 sm:grid-cols-4">
-              {RECOVERY_CODES.map((code) => (
-                <li key={code} className="ident text-body text-ink-2">
-                  {code}
-                </li>
-              ))}
-            </ul>
-          </CardBody>
-        </Card>
-        <div className="flex flex-wrap gap-2">
-          <Button size="sm">
-            <IconDownload className="size-4" />
-            {t("auth.downloadCodes")}
+        <AuthStep n={2} title={t("auth.enrollStepVerify")}>
+          <label className="flex max-w-[260px] flex-col gap-1.5">
+            <FieldLabel>{t("auth.mfaCode")}</FieldLabel>
+            <Input
+              name="code"
+              autoComplete="one-time-code"
+              inputMode="numeric"
+              required
+              maxLength={9}
+              placeholder="000 000"
+              mono
+              className="h-10 text-center text-subhead tracking-[0.3em]"
+            />
+          </label>
+        </AuthStep>
+
+        <AuthStep n={3} title={t("auth.enrollStepCodes")} hint={t("auth.enrollCodesHint")}>
+          <Button type="submit" variant="primary" size="lg" className="w-full justify-center">
+            {t("auth.finishEnrolment")}
           </Button>
-          <Button size="sm" variant="quiet">
-            {t("common.copy")}
-          </Button>
-        </div>
-      </AuthStep>
+        </AuthStep>
+      </form>
 
       <div className="flex flex-col gap-3 border-t border-border-subtle pt-4">
         <Note tone="accent">
           <span className="font-medium">{t("auth.preferKey")}</span> — {t("auth.preferKeyHint")}
         </Note>
-        <Button size="md" className="self-start">
+        {/* Disabled rather than absent: a security key is the better factor
+            and this deployment does not implement WebAuthn. */}
+        <Button disabled size="md" className="self-start" title={t("auth.ssoNotConfigured")}>
           <IconKey className="size-4" />
           {t("auth.preferKey")}
         </Button>
       </div>
-
-      <LinkButton
-        href={`/${locale}/console`}
-        variant="primary"
-        size="lg"
-        className="w-full justify-center"
-      >
-        {t("auth.finishEnrolment")}
-      </LinkButton>
     </AuthShell>
   );
 }

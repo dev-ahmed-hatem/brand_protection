@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { Locale, T } from "@/i18n";
-import { OPERATOR } from "@/lib/mock/tenants";
+import { OPERATOR } from "@/lib/brand";
 import { Card, CardBody, cn } from "@/components/ui/primitives";
 import { LocaleToggle } from "./interactive";
 import { Wordmark } from "./shell";

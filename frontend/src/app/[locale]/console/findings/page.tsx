@@ -67,9 +67,9 @@ export default async function FindingsPage({
   const href = (patch: Record<string, string | number | null | undefined>) =>
     makeHref(base, sp, patch);
 
-  const counts = caseCounts();
-  const tenants = listTenants();
-  const all = listCases();
+  const counts = await caseCounts();
+  const tenants = await listTenants();
+  const all = await listCases();
 
   const filtered = all
     .filter((c) => !state.lists.sev.length || state.lists.sev.includes(c.severity))

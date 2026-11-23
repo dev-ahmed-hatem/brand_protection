@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { isLocale, makeT } from "@/i18n";
-import { listPlaybooks } from "@/lib/data";
+import { NotPermitted } from "@/components/chrome/guard";
+import { can, listPlaybooks } from "@/lib/data";
 import { fmtDate, fmtNum, fmtPct, lri } from "@/lib/format";
 import {
   Button,
@@ -46,6 +47,11 @@ import { IconAlert, IconLock, IconMail, IconPlaybook, IconPlus } from "@/compone
 
 const CHANNEL_ICON = { email: IconMail, api: IconPlaybook, web_form_manual: IconAlert } as const;
 
+/* Per-viewer and per-tenant: this reads the session cookie, so it is never
+   prerendered. Blocking rather than streamed, because a half-rendered
+   security screen invites a decision from incomplete information. */
+export const instant = false;
+
 export default async function PlaybooksPage({
   params,
 }: {
@@ -54,9 +60,18 @@ export default async function PlaybooksPage({
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
   const t = makeT(locale);
+
+  /* The endpoints behind this screen each call `require('playbook.manage')` and
+     refuse regardless of what is rendered — this only decides whether the
+     viewer gets the screen or a sentence saying their role does not include
+     it. Without it they would get a page of failed reads. */
+  if (!(await can("playbook.manage"))) {
+    return <NotPermitted capability="playbook.manage" locale={locale} t={t} />;
+  }
+
   const ar = locale === "ar";
 
-  const playbooks = listPlaybooks();
+  const playbooks = await listPlaybooks();
   const submitted = playbooks.reduce((s, p) => s + p.submitted90d, 0);
   const removed = playbooks.reduce((s, p) => s + p.removed90d, 0);
   const weakest = playbooks.reduce((worst, p) =>

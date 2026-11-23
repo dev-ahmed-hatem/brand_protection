@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { Locale } from "@/i18n";
 import { LOCALES } from "@/i18n";
+import { signOutAction } from "@/lib/auth";
 import { Chevron, TenantMark, cn } from "@/components/ui/primitives";
 import {
   IconAssets,
@@ -34,6 +35,41 @@ const NAV_LINK_ICONS = {
 } as const;
 
 export type NavLinkIcon = keyof typeof NAV_LINK_ICONS;
+
+/**
+ * Sign out.
+ *
+ * A form rather than an onClick: ending a session is a state change on the
+ * server, and the server action is what clears the session cookie — which a
+ * click handler could not do. It also means sign-out works with scripting
+ * off, which matters more here than anywhere else on the page.
+ *
+ * The locale comes from the path because both call sites sit inside client
+ * components that are not given one, and the redirect afterwards has to land
+ * on the sign-in screen in the language the user was reading.
+ */
+function SignOutForm({
+  label,
+  className,
+  iconClassName,
+}: {
+  label: string;
+  className: string;
+  iconClassName: string;
+}) {
+  const pathname = usePathname();
+  const locale = pathname.split("/")[1] || "en";
+
+  return (
+    <form action={signOutAction} className="contents">
+      <input type="hidden" name="locale" value={locale} />
+      <button type="submit" role="menuitem" className={className}>
+        <IconSignOut className={iconClassName} />
+        <span className="min-w-0 truncate">{label}</span>
+      </button>
+    </form>
+  );
+}
 
 /** Icons for the account menu's own entries. Separate from the nav set
  *  because these are account destinations, not navigation. */
@@ -390,8 +426,11 @@ export function AccountMenu({
    *  Icons arrive as string keys because a function cannot cross the
    *  server/client boundary. */
   links?: AccountLink[];
-  switchHref: string;
-  switchLabel: string;
+  /** Null for a user who has only one of the two faces of the product: an
+   *  operator has no portal of their own, and a tenant user has no console.
+   *  Offering the other one leads to a screen with nothing on it. */
+  switchHref?: string | null;
+  switchLabel?: string;
 }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement | null>(null);
@@ -487,27 +526,26 @@ export function AccountMenu({
 
             {/* Switching surface is a different kind of action from the
                 account links above it, so it gets the rule. */}
-            <Link
-              href={switchHref}
-              role="menuitem"
-              onClick={() => setOpen(false)}
-              className={cn(
-                "tap t-fast flex items-center gap-2.5 px-3 py-2.5 text-ui text-ink-2 hover:bg-sunken hover:text-ink",
-                links.length > 0 && "border-t border-border",
-              )}
-            >
-              <IconExternal className="size-[16px] shrink-0 text-ink-3" />
-              <span className="min-w-0 truncate">{switchLabel}</span>
-            </Link>
+            {switchHref ? (
+              <Link
+                href={switchHref}
+                role="menuitem"
+                onClick={() => setOpen(false)}
+                className={cn(
+                  "tap t-fast flex items-center gap-2.5 px-3 py-2.5 text-ui text-ink-2 hover:bg-sunken hover:text-ink",
+                  links.length > 0 && "border-t border-border",
+                )}
+              >
+                <IconExternal className="size-[16px] shrink-0 text-ink-3" />
+                <span className="min-w-0 truncate">{switchLabel}</span>
+              </Link>
+            ) : null}
 
-            <button
-              type="button"
-              role="menuitem"
+            <SignOutForm
+              label={labels.signOut}
               className="tap t-fast flex w-full items-center gap-2.5 border-t border-border px-3 py-2.5 text-start text-ui text-ink-2 hover:bg-sunken hover:text-ink"
-            >
-              <IconSignOut className="size-[16px] shrink-0 text-ink-3" />
-              <span className="min-w-0 truncate">{labels.signOut}</span>
-            </button>
+              iconClassName="size-[16px] shrink-0 text-ink-3"
+            />
           </div>
         </>
       ) : null}
@@ -609,13 +647,11 @@ export function DrawerAccount({
         );
       })}
 
-      <button
-        type="button"
+      <SignOutForm
+        label={labels.signOut}
         className="tap t-fast flex w-full items-center gap-2.5 rounded-sm px-1 py-2 text-start text-ui text-ink-2 hover:bg-sunken hover:text-ink"
-      >
-        <IconSignOut className="size-[17px] shrink-0 text-ink-3" />
-        {labels.signOut}
-      </button>
+        iconClassName="size-[17px] shrink-0 text-ink-3"
+      />
     </div>
   );
 }

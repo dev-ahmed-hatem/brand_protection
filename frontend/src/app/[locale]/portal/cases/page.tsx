@@ -52,7 +52,7 @@ export default async function PortalCasesPage({
   const href = (patch: Record<string, string | number | null | undefined>) =>
     makeHref(base, sp, patch);
 
-  const all = portalCases();
+  const all = await portalCases();
   const openCount = all.filter((c) => OPEN_STATES.includes(c.state)).length;
   const closedCount = all.length - openCount;
 

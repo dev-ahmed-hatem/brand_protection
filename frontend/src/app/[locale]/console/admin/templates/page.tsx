@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { isLocale, makeT } from "@/i18n";
-import { listCcLists, listReportTemplates, listTenants } from "@/lib/data";
+import { NotPermitted } from "@/components/chrome/guard";
+import { can, listCcLists, listReportTemplates, listTenants } from "@/lib/data";
 import { fmtDate, lri } from "@/lib/format";
 import {
   Button,
@@ -46,6 +47,11 @@ import { IconLock, IconMail, IconPlus, IconTemplate } from "@/components/chrome/
 
 const REPORT_TYPES = ["monthly", "quarterly", "incident", "takedown_update"] as const;
 
+/* Per-viewer and per-tenant: this reads the session cookie, so it is never
+   prerendered. Blocking rather than streamed, because a half-rendered
+   security screen invites a decision from incomplete information. */
+export const instant = false;
+
 export default async function TemplatesPage({
   params,
 }: {
@@ -54,11 +60,20 @@ export default async function TemplatesPage({
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
   const t = makeT(locale);
+
+  /* The endpoints behind this screen each call `require('report_template.edit')` and
+     refuse regardless of what is rendered — this only decides whether the
+     viewer gets the screen or a sentence saying their role does not include
+     it. Without it they would get a page of failed reads. */
+  if (!(await can("report_template.edit"))) {
+    return <NotPermitted capability="report_template.edit" locale={locale} t={t} />;
+  }
+
   const ar = locale === "ar";
 
-  const templates = listReportTemplates();
-  const ccLists = listCcLists();
-  const tenants = listTenants();
+  const templates = await listReportTemplates();
+  const ccLists = await listCcLists();
+  const tenants = await listTenants();
 
   return (
     <div className="flex flex-col gap-5">

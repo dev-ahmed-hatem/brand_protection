@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { isLocale, makeT } from "@/i18n";
-import { listReportTemplates } from "@/lib/data";
+import { NotPermitted } from "@/components/chrome/guard";
+import { can, listReportTemplates } from "@/lib/data";
 import { fmtNum } from "@/lib/format";
 import {
   Button,
@@ -98,6 +99,11 @@ function Section({
   );
 }
 
+/* Per-viewer and per-tenant: this reads the session cookie, so it is never
+   prerendered. Blocking rather than streamed, because a half-rendered
+   security screen invites a decision from incomplete information. */
+export const instant = false;
+
 export default async function OnboardTenantPage({
   params,
 }: {
@@ -106,9 +112,18 @@ export default async function OnboardTenantPage({
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
   const t = makeT(locale);
+
+  /* The endpoints behind this screen each call `require('tenant.manage')` and
+     refuse regardless of what is rendered — this only decides whether the
+     viewer gets the screen or a sentence saying their role does not include
+     it. Without it they would get a page of failed reads. */
+  if (!(await can("tenant.manage"))) {
+    return <NotPermitted capability="tenant.manage" locale={locale} t={t} />;
+  }
+
   const ar = locale === "ar";
   const req = t("onboarding.required");
-  const templates = listReportTemplates().filter((x) => x.status === "published");
+  const templates = (await listReportTemplates()).filter((x) => x.status === "published");
 
   const idx = (key: (typeof SECTIONS)[number]) => SECTIONS.indexOf(key) + 1;
 

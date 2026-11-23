@@ -1,8 +1,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { isLocale, makeT } from "@/i18n";
-import { currentPortalUser, listCcLists, notifyPrefs, portalTenantId } from "@/lib/data";
-import { tenantById } from "@/lib/mock/tenants";
+import {
+  currentPortalUser,
+  currentPrincipal,
+  portalCcLists,
+  notifyPrefs,
+} from "@/lib/data";
 import { fmtDate } from "@/lib/format";
 import {
   Button,
@@ -44,6 +48,11 @@ import { IconLock, IconMail, IconPlus } from "@/components/chrome/icons";
 
 const REPORT_TYPES = ["monthly", "quarterly", "incident", "takedown_update"] as const;
 
+/* Per-viewer and per-tenant: this reads the session cookie, so it is never
+   prerendered. Blocking rather than streamed, because a half-rendered
+   security screen invites a decision from incomplete information. */
+export const instant = false;
+
 export default async function PortalSettingsPage({
   params,
 }: {
@@ -54,10 +63,11 @@ export default async function PortalSettingsPage({
   const t = makeT(locale);
   const ar = locale === "ar";
 
-  const user = currentPortalUser();
-  const tenant = tenantById(portalTenantId);
-  const prefs = notifyPrefs("tenant");
-  const lists = listCcLists(portalTenantId);
+  const user = await currentPortalUser();
+  const tenant = (await currentPrincipal()).tenant;
+  if (!tenant) notFound();
+  const prefs = await notifyPrefs();
+  const lists = await portalCcLists();
 
   return (
     <div className="flex flex-col gap-5">
@@ -93,7 +103,7 @@ export default async function PortalSettingsPage({
             </SettingRow>
             <SettingRow label={t("profile.timezone")} hint={t("profile.timezoneHint")}>
               <Select
-                value={tenant.id === portalTenantId ? "Asia/Riyadh" : "UTC"}
+                value={tenant.timezone}
                 className="w-[180px]"
                 options={[
                   { value: "Asia/Riyadh", label: "Asia/Riyadh (UTC+3)" },

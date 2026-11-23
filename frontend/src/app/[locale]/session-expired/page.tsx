@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { isLocale, makeT } from "@/i18n";
-import { platformSettings } from "@/lib/data";
+import { signInPolicy } from "@/lib/data";
 import { fmtNum } from "@/lib/format";
 import { DataRow, LinkButton, Note, Num } from "@/components/ui/primitives";
 import { AuthShell } from "@/components/chrome/authShell";
@@ -31,7 +31,7 @@ export default async function SessionExpiredPage({
   if (!isLocale(locale)) notFound();
   const { reason } = await searchParams;
   const t = makeT(locale);
-  const { session } = platformSettings();
+  const { session } = await signInPolicy();
   const absolute = reason === "absolute";
 
   return (

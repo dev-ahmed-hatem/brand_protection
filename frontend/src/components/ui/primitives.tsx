@@ -727,6 +727,14 @@ export function Button({
   disabled,
   title,
   className,
+  /* Defaults to `button`. A button inside a form submits it unless told
+     otherwise, and most of these sit inside cards rather than forms, so the
+     inert default is the safe one and submitting is opted into. */
+  type = "button",
+  name,
+  value,
+  formAction,
+  ariaLabel,
 }: {
   children: ReactNode;
   variant?: keyof typeof BTN_VARIANT;
@@ -734,12 +742,21 @@ export function Button({
   disabled?: boolean;
   title?: string;
   className?: string;
+  type?: "button" | "submit" | "reset";
+  name?: string;
+  value?: string;
+  formAction?: (formData: FormData) => void | Promise<void>;
+  ariaLabel?: string;
 }) {
   return (
     <button
-      type="button"
+      type={type}
       disabled={disabled}
       title={title}
+      name={name}
+      value={value}
+      formAction={formAction}
+      aria-label={ariaLabel}
       className={cn(BTN_BASE, BTN_VARIANT[variant], BTN_SIZE[size], className)}
     >
       {children}
@@ -830,15 +847,48 @@ export function Input({
   placeholder,
   mono,
   className,
+  /* A field with no `name` submits nothing. The props below are the ones a
+     form actually needs — type for password masking, autoComplete so a
+     password manager can fill it, inputMode so a phone offers the right
+     keyboard for a six-digit code. */
+  name,
+  type = "text",
+  required,
+  autoComplete,
+  inputMode,
+  maxLength,
+  pattern,
+  readOnly,
+  id,
+  ariaDescribedBy,
 }: {
   value?: string;
   placeholder?: string;
   mono?: boolean;
   className?: string;
+  name?: string;
+  type?: "text" | "password" | "email" | "tel" | "url" | "search";
+  required?: boolean;
+  autoComplete?: string;
+  inputMode?: "text" | "numeric" | "email" | "tel" | "url" | "search";
+  maxLength?: number;
+  pattern?: string;
+  readOnly?: boolean;
+  id?: string;
+  ariaDescribedBy?: string;
 }) {
   return (
     <input
-      type="text"
+      type={type}
+      name={name}
+      id={id}
+      required={required}
+      autoComplete={autoComplete}
+      inputMode={inputMode}
+      maxLength={maxLength}
+      pattern={pattern}
+      readOnly={readOnly}
+      aria-describedby={ariaDescribedBy}
       defaultValue={value}
       placeholder={placeholder}
       className={cn(
@@ -945,13 +995,17 @@ export function Note({
   tone = "neutral",
 }: {
   children: ReactNode;
-  tone?: "neutral" | "accent" | "warn" | "good";
+  tone?: "neutral" | "accent" | "warn" | "good" | "bad";
 }) {
   const toneClass = {
     neutral: "border-s-border-strong bg-sunken/60 text-ink-2",
     accent: "border-s-accent bg-accent-subtle/60 text-accent-text",
     warn: "border-s-med bg-med-subtle/60 text-ink-2",
     good: "border-s-ok bg-ok-subtle/60 text-ink-2",
+    /* Something went wrong, as opposed to something to be careful about.
+       Keeps the rule and the ground from the shared critical palette so it
+       reads as the same severity the rest of the product uses. */
+    bad: "border-s-crit bg-crit-subtle/60 text-ink-2",
   }[tone];
   return (
     <p

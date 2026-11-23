@@ -72,9 +72,9 @@ export default async function NotificationsPage({
   const kindFilter = (Array.isArray(sp.kind) ? sp.kind[0] : sp.kind)?.split(",").filter(Boolean) ?? [];
   const unreadOnly = sp.unread !== undefined;
 
-  const tenants = listTenants();
-  const unread = unreadNotificationCount();
-  const all = listNotifications({ unreadOnly });
+  const tenants = await listTenants();
+  const unread = await unreadNotificationCount();
+  const all = await listNotifications({ unreadOnly });
   const rows = kindFilter.length ? all.filter((n) => kindFilter.includes(n.kind)) : all;
 
   return (

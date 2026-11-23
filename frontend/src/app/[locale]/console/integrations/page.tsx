@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { isLocale, makeT } from "@/i18n";
-import { integrationHealth, listIntegrations } from "@/lib/data";
+import { NotPermitted } from "@/components/chrome/guard";
+import { can, listIntegrations } from "@/lib/data";
 import { makeHref, toggleInList, type RawParams } from "@/lib/tableState";
 import { fmtDateTime, fmtNum, fmtPct, relative } from "@/lib/format";
 import type { Integration } from "@/lib/types";
@@ -110,6 +111,15 @@ export default async function IntegrationsPage({
   if (!isLocale(locale)) notFound();
   const sp = await searchParams;
   const t = makeT(locale);
+
+  /* The endpoints behind this screen each call `require('integration.manage')` and
+     refuse regardless of what is rendered — this only decides whether the
+     viewer gets the screen or a sentence saying their role does not include
+     it. Without it they would get a page of failed reads. */
+  if (!(await can("integration.manage"))) {
+    return <NotPermitted capability="integration.manage" locale={locale} t={t} />;
+  }
+
   const ar = locale === "ar";
   const base = `/${locale}/console/integrations`;
   const href = (patch: Record<string, string | number | null | undefined>) =>
@@ -118,9 +128,10 @@ export default async function IntegrationsPage({
   const catFilter =
     (Array.isArray(sp.cat) ? sp.cat[0] : sp.cat)?.split(",").filter(Boolean) ?? [];
 
-  const all = listIntegrations();
-  const rows = catFilter.length ? all.filter((i) => catFilter.includes(i.category)) : all;
-  const health = integrationHealth();
+  const { items, summary: health } = await listIntegrations();
+  const rows = catFilter.length
+    ? items.filter((i) => catFilter.includes(i.category))
+    : items;
 
   return (
     <div className="flex flex-col gap-5">
@@ -239,6 +250,12 @@ export default async function IntegrationsPage({
                     <MilestoneTag milestone={i.milestone} />
                     <Tag>{t(`integrations.categories.${i.category}`)}</Tag>
                     {i.perTenant ? <Tag tone="accent">{t("integrations.perTenant")}</Tag> : null}
+                    {/* Named, not implied. A connector answered by a mock says
+                        so here — because the one thing this screen must never
+                        do is let synthetic data pass for a live integration. */}
+                    {i.adapter?.includes(".mock.") ? (
+                      <Tag tone="warn">{t("integrations.syntheticAdapter")}</Tag>
+                    ) : null}
                   </div>
 
                   {/* The load-bearing sentence on this screen. */}

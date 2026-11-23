@@ -4,10 +4,9 @@ import {
   currentPortalUser,
   listMfaDevices,
   listSessions,
-  platformSettings,
+  portalPolicy,
 } from "@/lib/data";
-import { tenantById } from "@/lib/mock/tenants";
-import { portalTenantId } from "@/lib/data";
+import { currentPrincipal } from "@/lib/data";
 import { fmtDate, fmtDateTime, fmtNum, relative } from "@/lib/format";
 import {
   Button,
@@ -47,6 +46,11 @@ import { IconDevice, IconLock } from "@/components/chrome/icons";
  * the reports and evidence reachable from this account.
  */
 
+/* Per-viewer and per-tenant: this reads the session cookie, so it is never
+   prerendered. Blocking rather than streamed, because a half-rendered
+   security screen invites a decision from incomplete information. */
+export const instant = false;
+
 export default async function PortalProfilePage({
   params,
 }: {
@@ -56,11 +60,15 @@ export default async function PortalProfilePage({
   if (!isLocale(locale)) notFound();
   const t = makeT(locale);
 
-  const user = currentPortalUser();
-  const tenant = tenantById(portalTenantId);
-  const sessions = listSessions(user.id);
-  const devices = listMfaDevices(user.id);
-  const { session } = platformSettings();
+  const user = await currentPortalUser();
+  const tenant = (await currentPrincipal()).tenant;
+  /* The portal exists only inside a tenant. An operator who reaches this URL
+     has no tenant of their own, so there is no profile to render — the console
+     is where their own account lives. */
+  if (!tenant) notFound();
+  const sessions = await listSessions();
+  const devices = await listMfaDevices();
+  const { session } = await portalPolicy();
 
   return (
     <div className="flex flex-col gap-5">

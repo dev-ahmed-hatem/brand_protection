@@ -2,15 +2,13 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { isLocale, makeT } from "@/i18n";
 import {
-  caseCounts,
-  listDiscoveredAssets,
-  listReports,
+  currentPrincipal,
+  detectionTrend,
+  portalAssets,
   portalCases,
-  portalTenantId,
-  severityMix,
+  portalDashboard,
+  portalReports,
 } from "@/lib/data";
-import { TREND } from "@/lib/mock/ops";
-import { tenantById } from "@/lib/mock/tenants";
 import { age, fmtDate, fmtNum, fsi } from "@/lib/format";
 import {
   Card,
@@ -52,6 +50,11 @@ import { OPEN_STATES, type Severity } from "@/lib/types";
  * first thing the reader has to interpret.
  */
 
+/* Per-viewer and per-tenant: this reads the session cookie, so it is never
+   prerendered. Blocking rather than streamed, because a half-rendered
+   security screen invites a decision from incomplete information. */
+export const instant = false;
+
 export default async function PortalDashboard({
   params,
 }: {
@@ -61,20 +64,36 @@ export default async function PortalDashboard({
   if (!isLocale(locale)) notFound();
   const t = makeT(locale);
 
-  const tenant = tenantById(portalTenantId);
-  const counts = caseCounts(portalTenantId);
-  const mix = severityMix(portalTenantId);
-  const open = portalCases({ openOnly: true, sort: "severity" }).slice(0, 6);
-  const reports = listReports(portalTenantId).filter((r) => r.status === "issued");
-  const latest = reports[0];
+  /* Everything this screen needs, resolved together so the page does not
+     assemble itself a tile at a time. None of these calls passes a tenant
+     id: the portal endpoints read the tenant from the session and take none
+     (FR-POR-02). */
+  const [principal, dash, openCases, allCases, reports, assets, trend] =
+    await Promise.all([
+      currentPrincipal(),
+      portalDashboard(),
+      portalCases({ openOnly: true, sort: "severity", limit: 6 }),
+      portalCases({ limit: 400 }),
+      portalReports(),
+      portalAssets(),
+      detectionTrend(),
+    ]);
 
-  const unclassified = listDiscoveredAssets(portalTenantId).filter(
+  const tenant = principal.tenant;
+  if (!tenant) notFound();
+
+  const counts = dash.counts;
+  const mix = dash.severityMix;
+  const open = openCases.slice(0, 6);
+  const latest = reports.filter((r) => r.status === "issued")[0];
+
+  const unclassified = assets.discovered.filter(
     (a) => a.classification === "owned_unconfirmed",
   ).length;
 
   // "In progress" is everything we have already acted on and are now
   // waiting out — past triage, not yet resolved.
-  const inFlight = portalCases().filter(
+  const inFlight = allCases.filter(
     (c) => OPEN_STATES.includes(c.state) && c.state !== "new" && c.state !== "triaged",
   ).length;
 
@@ -190,7 +209,7 @@ export default async function PortalDashboard({
           <CardHead title={t("dashboard.detectionTrend")} caption={t("portal.openCasesHint")} />
           <CardBody>
             <DetectionTrend
-              data={TREND}
+              data={trend}
               locale={locale}
               detectedLabel={t("cases.detected")}
               removedLabel={t("state.resolved_removed")}

@@ -2,13 +2,12 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { isLocale, makeT } from "@/i18n";
 import {
-  currentUser,
+  currentPrincipal,
   listMfaDevices,
   listSessions,
   notifyPrefs,
   platformSettings,
 } from "@/lib/data";
-import { RECOVERY_CODES } from "@/lib/mock/people";
 import { fmtDate, fmtDateTime, fmtNum, lri, relative } from "@/lib/format";
 import {
   Button,
@@ -51,6 +50,11 @@ import { IconDevice, IconKey, IconLock, IconUser } from "@/components/chrome/ico
  * why: keys are issued per tenant, not per person, so revoking a departing
  * analyst's access is one action in one place rather than a hunt. */
 
+/* Per-viewer and per-tenant: this reads the session cookie, so it is never
+   prerendered. Blocking rather than streamed, because a half-rendered
+   security screen invites a decision from incomplete information. */
+export const instant = false;
+
 export default async function ProfilePage({
   params,
 }: {
@@ -60,12 +64,13 @@ export default async function ProfilePage({
   if (!isLocale(locale)) notFound();
   const t = makeT(locale);
 
-  const user = currentUser();
-  const sessions = listSessions(user.id);
-  const devices = listMfaDevices(user.id);
-  const prefs = notifyPrefs("operator");
-  const { session, locale: localeDefaults } = platformSettings();
-  const unusedCodes = RECOVERY_CODES.length - 2;
+  const principal = await currentPrincipal();
+  const user = principal.user;
+  const sessions = await listSessions();
+  const devices = await listMfaDevices();
+  const prefs = await notifyPrefs();
+  const { session, locale: localeDefaults } = await platformSettings();
+  const unusedCodes = principal.recoveryCodesRemaining;
 
   return (
     <div className="flex flex-col gap-5">

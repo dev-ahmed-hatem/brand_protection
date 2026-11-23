@@ -2,7 +2,6 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { isLocale, makeT } from "@/i18n";
 import { listTakedowns, listTenants, takedownPipeline } from "@/lib/data";
-import { CURRENT_USER } from "@/lib/mock/tenants";
 import { age, fmtNum } from "@/lib/format";
 import {
   makeHref,
@@ -115,9 +114,9 @@ export default async function TakedownsPage({
   const href = (patch: Record<string, string | number | null | undefined>) =>
     makeHref(base, sp, patch);
 
-  const all = listTakedowns();
-  const pipeline = takedownPipeline();
-  const tenants = listTenants();
+  const all = await listTakedowns();
+  const pipeline = await takedownPipeline();
+  const tenants = await listTenants();
 
   const submitted = all.filter((r) =>
     ["submitted", "acknowledged", "under_review"].includes(r.takedown.state),
@@ -247,8 +246,8 @@ export default async function TakedownsPage({
           <Button
             variant="primary"
             size="sm"
-            disabled={td.draftedBy === CURRENT_USER.name}
-            title={td.draftedBy === CURRENT_USER.name ? t("review.cannotApproveOwn") : undefined}
+            disabled={!td.canApprove}
+            title={td.canApprove ? undefined : t("review.cannotApproveOwn")}
           >
             {t("review.approve")}
           </Button>

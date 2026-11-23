@@ -1,8 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { isLocale, makeT } from "@/i18n";
-import { portalCase, portalTenantId } from "@/lib/data";
-import { ALL_CASES } from "@/lib/mock/cases";
+import { portalCase } from "@/lib/data";
 import { fmtDate, fmtDateTime, fmtNum } from "@/lib/format";
 import {
   Button,
@@ -24,16 +23,23 @@ import {
 } from "@/components/ui/primitives";
 import { CapturedPageMock } from "@/components/domain/evidence";
 
-export async function generateStaticParams() {
-  return ALL_CASES.filter((c) => c.tenantId === portalTenantId).map((c) => ({ id: c.id }));
-}
+/* No `generateStaticParams`: nothing on this route is prerendered. The ids
+   are per-tenant data behind an authenticated endpoint, so there is no
+   build-time answer to "which ones?" — and guessing one would bake a client
+   into the build. Cache Components rejects an empty list outright, which is
+   the same conclusion stated by the framework. */
 
 /* Tenant case view.
  *
  * Same case, deliberately less of it. Evidence and status yes; agent audit
  * internals, provider correspondence and internal comments no — the
- * stripping happens in portalCase() so a screen cannot leak by forgetting.
+ * stripping happens in await portalCase() so a screen cannot leak by forgetting.
  * The one action a tenant user has here is confirming remediation. */
+
+/* Per-viewer and per-tenant: this reads the session cookie, so it is never
+   prerendered. Blocking rather than streamed, because a half-rendered
+   security screen invites a decision from incomplete information. */
+export const instant = false;
 
 export default async function PortalCaseDetail({
   params,
@@ -42,7 +48,7 @@ export default async function PortalCaseDetail({
 }) {
   const { locale, id } = await params;
   if (!isLocale(locale)) notFound();
-  const kase = portalCase(id);
+  const kase = await portalCase(id);
   if (!kase) notFound();
 
   const t = makeT(locale);

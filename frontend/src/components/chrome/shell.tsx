@@ -1,14 +1,14 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { Locale, T } from "@/i18n";
-import { OPERATOR, CURRENT_USER, TENANTS } from "@/lib/mock/tenants";
+import { OPERATOR } from "@/lib/brand";
 import {
-  caseCounts,
+  currentPrincipal,
   integrationHealth,
-  listDiscoveredAssets,
-  portalTenantId,
+  listTenants,
+  portalDashboard,
+  portalAssets,
   reviewQueue,
-  unreadNotificationCount,
 } from "@/lib/data";
 import { Chevron, TenantMark } from "@/components/ui/primitives";
 import {
@@ -67,7 +67,7 @@ export function Wordmark({ locale, subtitle }: { locale: Locale; subtitle?: stri
   );
 }
 
-export function ConsoleShell({
+export async function ConsoleShell({
   locale,
   t,
   children,
@@ -77,8 +77,9 @@ export function ConsoleShell({
   children: ReactNode;
 }) {
   const base = `/${locale}/console`;
-  const queue = reviewQueue();
-  const health = integrationHealth();
+  const principal = await currentPrincipal();
+  const queue = await reviewQueue();
+  const health = await integrationHealth();
   const faults = health.degraded + health.unavailable;
 
   const sections: NavSection[] = [
@@ -113,11 +114,26 @@ export function ConsoleShell({
     {
       title: t("nav.sections.configure"),
       items: [
-        { href: `${base}/admin`, label: t("nav.tenants"), icon: "tenants" },
-        { href: `${base}/admin/users`, label: t("nav.users"), icon: "users" },
-        { href: `${base}/admin/templates`, label: t("nav.templates"), icon: "templates" },
-        { href: `${base}/admin/playbooks`, label: t("nav.playbooks"), icon: "playbooks" },
-        { href: `${base}/admin/scoring`, label: t("nav.scoring"), icon: "scoring" },
+        { href: `${base}/admin`, label: t("nav.tenants"), icon: "tenants", need: "tenant.manage" },
+        { href: `${base}/admin/users`, label: t("nav.users"), icon: "users", need: "users.manage" },
+        {
+          href: `${base}/admin/templates`,
+          label: t("nav.templates"),
+          icon: "templates",
+          need: "report_template.edit",
+        },
+        {
+          href: `${base}/admin/playbooks`,
+          label: t("nav.playbooks"),
+          icon: "playbooks",
+          need: "playbook.manage",
+        },
+        {
+          href: `${base}/admin/scoring`,
+          label: t("nav.scoring"),
+          icon: "scoring",
+          need: "scoring_rule.manage",
+        },
       ],
     },
     {
@@ -126,21 +142,46 @@ export function ConsoleShell({
          you find out the platform itself has stopped doing its job. */
       title: t("nav.sections.platform"),
       items: [
-        { href: `${base}/operations`, label: t("nav.operations"), icon: "operations" },
+        {
+          href: `${base}/operations`,
+          label: t("nav.operations"),
+          icon: "operations",
+          need: "operations.view",
+        },
         {
           href: `${base}/integrations`,
           label: t("nav.integrations"),
           icon: "integrations",
+          need: "integration.manage",
           /* A connector that is down is the one nav count that is not a
              workload — it is a fault, so it reads crit rather than accent. */
           count: faults || undefined,
           countTone: "crit",
         },
-        { href: `${base}/admin/health`, label: t("nav.health"), icon: "health" },
-        { href: `${base}/audit`, label: t("nav.audit"), icon: "audit" },
+        {
+          href: `${base}/admin/health`,
+          label: t("nav.health"),
+          icon: "health",
+          need: "operations.view",
+        },
+        { href: `${base}/audit`, label: t("nav.audit"), icon: "audit", need: "audit.view" },
       ],
     },
   ];
+
+  /* A destination this principal's role cannot use is not shown.
+     FR-RBAC-02 is explicit that hiding a control is never the control — the
+     server refuses the call regardless — but a rail full of links that lead
+     to refusals is a rail that teaches nothing about the product, and the
+     capability list is the same one the server decides with. */
+  const permitted = sections
+    .map((section) => ({
+      ...section,
+      items: section.items.filter(
+        (item) => !item.need || principal.capabilities.includes(item.need),
+      ),
+    }))
+    .filter((section) => section.items.length > 0);
 
   return (
     <NavDrawerProvider>
@@ -149,7 +190,7 @@ export function ConsoleShell({
 
         <NavRail
           locale={locale}
-          sections={sections}
+          sections={permitted}
           brand={locale === "ar" ? OPERATOR.nameAr : OPERATOR.name}
           subtitle={t("app.operator")}
           labels={{
@@ -157,14 +198,19 @@ export function ConsoleShell({
             expand: t("common.expandMenu"),
             close: t("common.close"),
           }}
+          /* Only somebody who actually has a portal is offered one. An
+             operator belongs to no tenant, so the link would lead to a
+             screen that has nothing to show them. */
           footer={
-            <Link
-              href={`/${locale}/portal`}
-              className="t-fast flex items-center gap-2 text-body text-nav-dim hover:text-nav-text"
-            >
-              <IconExternal className="size-[15px] shrink-0" />
-              <span className="min-w-0 truncate">{t("common.switchToPortal")}</span>
-            </Link>
+            principal.tenant ? (
+              <Link
+                href={`/${locale}/portal`}
+                className="t-fast flex items-center gap-2 text-body text-nav-dim hover:text-nav-text"
+              >
+                <IconExternal className="size-[15px] shrink-0" />
+                <span className="min-w-0 truncate">{t("common.switchToPortal")}</span>
+              </Link>
+            ) : null
           }
         />
 
@@ -173,14 +219,27 @@ export function ConsoleShell({
           <main id="main" className="min-w-0 flex-1 px-4 py-6 sm:px-6">
             <div className="mx-auto flex max-w-[1500px] flex-col gap-6">{children}</div>
           </main>
-          <Footer locale={locale} t={t} />
+          <Footer
+            locale={locale}
+            t={t}
+            switchHref={principal.tenant ? `/${locale}/portal` : null}
+          />
         </div>
       </div>
     </NavDrawerProvider>
   );
 }
 
-function ConsoleTopbar({ locale, t }: { locale: Locale; t: T }) {
+async function ConsoleTopbar({ locale, t }: { locale: Locale; t: T }) {
+  /* Three reads, resolved together. The tenant switcher, the bell and the
+     account menu are all on one row, so a sequential fetch would show the
+     bar assembling itself a piece at a time. */
+  const [principal, tenants] = await Promise.all([
+    currentPrincipal(),
+    listTenants(),
+  ]);
+  const user = principal.user;
+
   return (
     <header className="no-print sticky top-0 z-30 flex flex-wrap items-center gap-x-2 gap-y-2 border-b border-border bg-page/90 px-3 py-2 backdrop-blur-md sm:gap-x-3 sm:px-6 sm:py-2.5">
       {/* Below `lg` the rail is gone, so the bar carries the menu and the
@@ -199,7 +258,7 @@ function ConsoleTopbar({ locale, t }: { locale: Locale; t: T }) {
         locale={locale}
         allLabel={t("common.all")}
         tenantLabel={t("cases.tenant")}
-        tenants={TENANTS.map((x) => ({
+        tenants={tenants.map((x) => ({
           id: x.id,
           name: locale === "ar" ? x.nameAr : x.name,
           mark: x.mark,
@@ -222,20 +281,20 @@ function ConsoleTopbar({ locale, t }: { locale: Locale; t: T }) {
             a worse version of the page it links to. */}
         <NotificationBell
           href={`/${locale}/console/notifications`}
-          count={unreadNotificationCount()}
+          count={principal.unreadNotifications}
           label={t("nav.notifications")}
         />
         <LocaleToggle locale={locale} label={t("common.language")} />
         <AccountMenu
-          name={locale === "ar" ? CURRENT_USER.nameAr : CURRENT_USER.name}
-          role={t(`roles.${CURRENT_USER.role}`)}
-          initials={CURRENT_USER.initials}
+          name={locale === "ar" && user.nameAr ? user.nameAr : user.name}
+          role={t(`roles.${user.role}`)}
+          initials={user.initials}
           labels={{ account: t("common.account"), signOut: t("common.signOut") }}
           links={[
             { href: `/${locale}/console/profile`, label: t("nav.profile"), icon: "user" },
             { href: `/${locale}/console/settings`, label: t("nav.settings"), icon: "settings" },
           ]}
-          switchHref={`/${locale}/portal`}
+          switchHref={principal.tenant ? `/${locale}/portal` : null}
           switchLabel={t("common.switchToPortal")}
         />
       </div>
@@ -271,7 +330,7 @@ function ConsoleTopbar({ locale, t }: { locale: Locale; t: T }) {
  *     distinguishable at a glance; not enough to become a second palette.
  * ------------------------------------------------------------------------- */
 
-export function PortalShell({
+export async function PortalShell({
   locale,
   t,
   tenantName,
@@ -291,8 +350,19 @@ export function PortalShell({
   children: ReactNode;
 }) {
   const base = `/${locale}/portal`;
-  const counts = caseCounts(portalTenantId);
-  const unclassified = listDiscoveredAssets(portalTenantId).filter(
+
+  /* No tenant id is passed. The portal endpoints read the tenant from the
+     session and never from the request, which is what makes pointing the
+     portal at another client impossible rather than merely checked
+     (FR-POR-02). */
+  const [principal, dash, assets] = await Promise.all([
+    currentPrincipal(),
+    portalDashboard(),
+    portalAssets(),
+  ]);
+  const userScope = principal.user.scope;
+  const counts = dash.counts;
+  const unclassified = assets.discovered.filter(
     (a) => a.classification === "owned_unconfirmed",
   ).length;
 
@@ -353,7 +423,10 @@ export function PortalShell({
                   { href: `${base}/users`, label: t("portal.usersTitle"), icon: "users" },
                   { href: `${base}/settings`, label: t("portal.settingsTitle"), icon: "settings" },
                 ]}
-                switchHref={`/${locale}/console`}
+                /* A tenant user has no console. The link is here for an
+                   operator looking at a tenant's portal, which is the only
+                   direction that leads anywhere. */
+                switchHref={userScope === "operator" ? `/${locale}/console` : null}
                 switchLabel={t("common.switchToConsole")}
               />
             </div>
@@ -422,7 +495,12 @@ export function PortalShell({
         </main>
 
         <div className="mx-auto w-full max-w-[1240px] px-4 sm:px-6">
-          <Footer locale={locale} t={t} console={false} />
+          <Footer
+            locale={locale}
+            t={t}
+            console={false}
+            switchHref={userScope === "operator" ? `/${locale}/console` : null}
+          />
         </div>
       </div>
     </NavDrawerProvider>
@@ -445,7 +523,18 @@ function PortalSearch({ placeholder, label }: { placeholder: string; label: stri
   );
 }
 
-function Footer({ locale, t, console = true }: { locale: Locale; t: T; console?: boolean }) {
+function Footer({
+  locale,
+  t,
+  console = true,
+  switchHref = null,
+}: {
+  locale: Locale;
+  t: T;
+  console?: boolean;
+  /** Null when this user has no other surface to switch to. */
+  switchHref?: string | null;
+}) {
   return (
     <footer className="no-print mt-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-border px-4 py-4 text-meta text-ink-3 sm:px-6">
       <span>
@@ -457,13 +546,15 @@ function Footer({ locale, t, console = true }: { locale: Locale; t: T; console?:
           <span aria-hidden className="inline-block size-1.5 rounded-full bg-med" />
           {t("common.demoData")}
         </span>
-        <Link
-          href={console ? `/${locale}/portal` : `/${locale}/console`}
-          className="t-fast flex items-center gap-1 text-accent-text hover:underline"
-        >
-          {console ? t("common.switchToPortal") : t("common.switchToConsole")}
-          <Chevron size={10} />
-        </Link>
+        {switchHref ? (
+          <Link
+            href={switchHref}
+            className="t-fast flex items-center gap-1 text-accent-text hover:underline"
+          >
+            {console ? t("common.switchToPortal") : t("common.switchToConsole")}
+            <Chevron size={10} />
+          </Link>
+        ) : null}
       </span>
     </footer>
   );

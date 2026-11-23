@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { isLocale, makeT } from "@/i18n";
-import { integrityRun, listAuditEntries, listTenants } from "@/lib/data";
+import { NotPermitted } from "@/components/chrome/guard";
+import { can, integrityRun, listAuditEntries, listTenants } from "@/lib/data";
 import {
   makeHref,
   paginate,
@@ -87,6 +88,15 @@ export default async function AuditPage({
   if (!isLocale(locale)) notFound();
   const sp = await searchParams;
   const t = makeT(locale);
+
+  /* The endpoints behind this screen each call `require('audit.view')` and
+     refuse regardless of what is rendered — this only decides whether the
+     viewer gets the screen or a sentence saying their role does not include
+     it. Without it they would get a page of failed reads. */
+  if (!(await can("audit.view"))) {
+    return <NotPermitted capability="audit.view" locale={locale} t={t} />;
+  }
+
   const ar = locale === "ar";
   const base = `/${locale}/console/audit`;
 
@@ -94,10 +104,10 @@ export default async function AuditPage({
   const href = (patch: Record<string, string | number | null | undefined>) =>
     makeHref(base, sp, patch);
 
-  const tenants = listTenants();
-  const integrity = integrityRun();
+  const tenants = await listTenants();
+  const integrity = await integrityRun();
 
-  const all = listAuditEntries({
+  const all = await listAuditEntries({
     categories: state.lists.cat.length
       ? (state.lists.cat as Array<AuditEntry["category"]>)
       : undefined,
@@ -272,6 +282,9 @@ export default async function AuditPage({
       />
 
       {/* ── Integrity (FR-AUD-04/06) ──────────────────────────────────── */}
+      {/* A deployment that has never run the sweep has nothing to report, and
+          saying so beats rendering zeroes that read as a clean verification. */}
+      {integrity ? (
       <Card>
         <CardHead
           title={t("audit.integrity")}
@@ -313,7 +326,9 @@ export default async function AuditPage({
           <div className="flex flex-col gap-3">
             <dl className="flex flex-col">
               <DataRow label={t("audit.integrityNext")}>
-                <DateText>{fmtDate(integrity.nextDueAt, locale)}</DateText>
+                <DateText>
+                  {integrity.nextDueAt ? fmtDate(integrity.nextDueAt, locale) : "—"}
+                </DateText>
               </DataRow>
               <DataRow label={t("audit.signedReport")}>
                 <Hash sha={integrity.signedReportSha} verified />
@@ -330,6 +345,14 @@ export default async function AuditPage({
           </div>
         </CardBody>
       </Card>
+      ) : (
+        <Card>
+          <CardHead title={t("audit.integrity")} dense />
+          <CardBody className="px-5 py-4">
+            <Note tone="accent">{t("audit.integrityHint")}</Note>
+          </CardBody>
+        </Card>
+      )}
 
       {/* ── The log ──────────────────────────────────────────────────── */}
       <Card>

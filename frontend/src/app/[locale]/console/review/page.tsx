@@ -1,8 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { isLocale, makeT, type Locale } from "@/i18n";
-import { listTenants, reviewQueue } from "@/lib/data";
-import { CURRENT_USER } from "@/lib/mock/tenants";
+import { currentPrincipal, listTenants, reviewQueue } from "@/lib/data";
 import { age, fmtDateTime, fmtNum, fsi } from "@/lib/format";
 import {
   Button,
@@ -30,6 +29,11 @@ import {
  * an expired hold says plainly that nothing has happened — because under the
  * default policy, nothing has. */
 
+/* Per-viewer and per-tenant: this reads the session cookie, so it is never
+   prerendered. Blocking rather than streamed, because a half-rendered
+   security screen invites a decision from incomplete information. */
+export const instant = false;
+
 export default async function ReviewPage({
   params,
 }: {
@@ -38,8 +42,9 @@ export default async function ReviewPage({
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
   const t = makeT(locale);
-  const q = reviewQueue();
-  const tenants = listTenants();
+  const q = await reviewQueue();
+  const tenants = await listTenants();
+  const me = (await currentPrincipal()).user;
   const tenantOf = (id: string) => tenants.find((x) => x.id === id)!;
 
   if (q.total === 0) {
@@ -192,7 +197,20 @@ export default async function ReviewPage({
           <Card>
             <CardBody className="flex flex-col gap-0 px-5 py-1">
               {q.approvals.map((c) => {
-                const isOwn = c.takedown?.draftedBy === CURRENT_USER.name;
+                /* Whether this reviewer may approve this draft is the
+                   server's answer rather than a name comparison here: it
+                   folds in the role, four-eyes where the tenant requires it,
+                   and the last editor as well as the drafter. The name
+                   comparison is only used to say *why*. */
+                const canApprove = c.takedown?.canApprove ?? false;
+                const isOwn = c.takedown?.draftedBy === me.name;
+                /* A case stays in `pending_approval` from the moment a draft
+                   is raised until it is dispatched, so this group contains
+                   two different outstanding actions. A row whose draft is
+                   already approved is waiting to be submitted, and offering
+                   "Approve" there — disabled, with a four-eyes note — would
+                   describe a decision nobody is being asked for. */
+                const awaitingSubmission = c.takedown?.state === "approved";
                 const tenant = tenantOf(c.tenantId);
                 return (
                   <div
@@ -217,27 +235,38 @@ export default async function ReviewPage({
                           {t("caseDetail.actor")}: {c.takedown?.draftedBy}
                         </span>
                         <span aria-hidden>·</span>
-                        <Num>{age(c.takedown!.draftedAt)}</Num>
+                        {c.takedown ? <Num>{age(c.takedown.draftedAt)}</Num> : null}
                       </p>
                     </div>
 
                     <div className="flex shrink-0 flex-col items-end gap-1">
-                      <div className="flex gap-1.5">
-                        <Button
-                          variant="primary"
-                          size="sm"
-                          disabled={isOwn}
-                          title={isOwn ? t("review.cannotApproveOwn") : undefined}
-                        >
-                          {t("review.approve")}
+                      {awaitingSubmission ? (
+                        <Button variant="primary" size="sm">
+                          {t("review.submitDraft")}
                         </Button>
-                        <Button variant="danger" size="sm">
-                          {t("review.reject")}
-                        </Button>
-                      </div>
-                      {isOwn ? (
+                      ) : (
+                        <div className="flex gap-1.5">
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            disabled={!canApprove}
+                            title={canApprove ? undefined : t("review.cannotApproveOwn")}
+                          >
+                            {t("review.approve")}
+                          </Button>
+                          <Button variant="danger" size="sm">
+                            {t("review.reject")}
+                          </Button>
+                        </div>
+                      )}
+                      {awaitingSubmission ? (
+                        <span className="text-meta text-ink-3">
+                          {t("review.awaitingSubmission")}
+                        </span>
+                      ) : null}
+                      {!canApprove && !awaitingSubmission ? (
                         <span className="text-meta font-medium text-crit-ink">
-                          {t("review.authoredByYou")}
+                          {t(isOwn ? "review.authoredByYou" : "review.cannotApproveOwn")}
                         </span>
                       ) : null}
                     </div>

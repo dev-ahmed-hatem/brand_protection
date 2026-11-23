@@ -113,7 +113,10 @@
     "expired": "Expired",
     "revoked": "Revoked",
     "continue": "Continue",
-    "unsavedHint": "This is a demonstration build. Controls are focusable but inert — nothing here saves."
+    "unsavedHint": "This is a demonstration build. Controls are focusable but inert — nothing here saves.",
+    "notPermitted": "Not available to your role",
+    "notPermittedHint": "This screen needs a permission your account does not hold.",
+    "notPermittedBody": "Your role does not include the permission this screen reads. Ask an operator administrator if you need it — the permission is named below."
   },
   "severity": {
     "label": "Severity",
@@ -208,7 +211,9 @@
     "authoredByYou": "You authored this draft",
     "cannotApproveOwn": "Four-eyes: another approver must accept this.",
     "allClear": "Nothing is waiting on a decision.",
-    "allClearHint": "New escalations and pending approvals will appear here."
+    "allClearHint": "New escalations and pending approvals will appear here.",
+    "submitDraft": "Submit",
+    "awaitingSubmission": "Approved — awaiting submission"
   },
   "cases": {
     "title": "Cases",
@@ -557,7 +562,7 @@
     "mfaHint": "Six-digit code from your authenticator app.",
     "mfaRequired": "Multi-factor authentication is required for all operator accounts.",
     "continue": "Continue",
-    "demoNotice": "Demonstration build — any credentials will continue."
+    "demoNotice": "Demonstration deployment. Accounts are real and credentials are verified; the collection, capture, model and mail connectors are synthetic."
   },
   "roles": {
     "super_admin": "Super administrator",
@@ -626,7 +631,16 @@
     "ssoButton": "Continue with your organisation",
     "ssoNotConfigured": "Single sign-on is available but not yet configured for this deployment. Accounts are local, with mandatory MFA.",
     "orDivider": "or",
-    "portalSignIn": "Client portal sign-in"
+    "portalSignIn": "Client portal sign-in",
+    "signInFailed": "Could not sign you in. Check the address and password and try again.",
+    "resetDone": "Your password has been changed. Sign in with the new one.",
+    "recoveryTitle": "Save your recovery codes",
+    "recoverySubtitle": "Each code works once, if you lose your authenticator. This is the only time they are shown.",
+    "recoverySaved": "I have saved them — continue",
+    "recoveryGone": "There are no codes to show. They are displayed once, at enrolment, and are not recoverable afterwards.",
+    "enrolStartFailed": "Enrolment could not be started. Sign in again to begin.",
+    "mfaPendingMissing": "Sign in again to continue.",
+    "codesRemaining": "unused recovery codes"
   },
   "profile": {
     "title": "Your profile",
@@ -908,7 +922,8 @@
     "siemTitle": "SIEM output",
     "siemHint": "Syslog in CEF format, configurable per tenant. Together with webhooks this is the contracted SIEM and ticketing connector.",
     "ssoTitle": "Single sign-on",
-    "ssoHint": "OIDC bearer tokens for API access and staff sign-in. Until it is configured, operator accounts are local with mandatory MFA."
+    "ssoHint": "OIDC bearer tokens for API access and staff sign-in. Until it is configured, operator accounts are local with mandatory MFA.",
+    "syntheticAdapter": "Synthetic"
   },
   "users": {
     "title": "Users and roles",
