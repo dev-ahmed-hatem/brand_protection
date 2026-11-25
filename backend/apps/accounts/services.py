@@ -116,10 +116,68 @@ def _record_attempt(
     )
 
 
-def mfa_required_for(user: User) -> bool:
+# ── MFA policy ────────────────────────────────────────────────────────────
+#
+# Two questions that used to be one, and conflating them is what made the
+# second factor all-or-nothing by deploy-time settings:
+#
+#   policy_requires_mfa(user)  — is the user COMPELLED to hold one?
+#   mfa_required_for(user)     — does THIS sign-in need a code?
+#
+# The first is a floor set by somebody else: the deployment for operators
+# (NFR-SEC-04), the deployment or the client's own policy for tenant users.
+# The second is the floor OR the user's own choice, because a user who has
+# enrolled a factor has asked to be challenged for it.
+#
+# Keeping them apart is what lets a portal user turn a second factor on for
+# themselves — previously impossible, since MFA_TENANT_REQUIRED defaults to
+# False and nothing else consulted the user — while still refusing to let an
+# operator turn theirs off.
+#
+# There is deliberately no `mfa_opt_in` column. A confirmed device IS the
+# opt-in: it is the same fact, it cannot drift out of step with the devices
+# table the way a second flag would, and "turn it off" has an unambiguous
+# meaning — remove the factor — rather than leaving a disabled secret on the
+# account.
+
+
+def policy_requires_mfa(user: User) -> bool:
+    """Whether a second factor is compelled for this account.
+
+    The floor only. A user may hold one without being compelled to.
+    """
     if user.is_operator:
         return bool(settings.MFA_OPERATOR_REQUIRED)
-    return bool(settings.MFA_TENANT_REQUIRED)
+    if settings.MFA_TENANT_REQUIRED:
+        return True
+    return bool(user.tenant_id and user.tenant.mfa_required)
+
+
+def mfa_enforced_by(user: User) -> str | None:
+    """Which rule compels it, for a screen that has to explain the lock.
+
+    ``role`` — operator accounts, mandatory platform-wide.
+    ``deployment`` — this deployment compels it of every tenant user.
+    ``tenant`` — this client compels it of its own users.
+    ``None`` — nobody; the user decides.
+    """
+    if user.is_operator:
+        return "role" if settings.MFA_OPERATOR_REQUIRED else None
+    if settings.MFA_TENANT_REQUIRED:
+        return "deployment"
+    if user.tenant_id and user.tenant.mfa_required:
+        return "tenant"
+    return None
+
+
+def mfa_required_for(user: User) -> bool:
+    """Whether this sign-in has to clear a second factor.
+
+    Policy, or the user's own standing choice. Enrolling IS the choice, so
+    anyone holding a confirmed factor is challenged for it even where no
+    policy compels them to hold one.
+    """
+    return policy_requires_mfa(user) or user.mfa_enrolled
 
 
 def begin_sign_in(request: HttpRequest, *, email: str, password: str) -> SignInResult:
@@ -303,6 +361,71 @@ def confirm_totp_enrolment(
 
     _audit_auth("auth.mfa_enrolled", "تسجيل التحقق بخطوتين", user=user, request=request)
     return codes
+
+
+@transaction.atomic
+def disable_mfa(request: HttpRequest, user: User, *, password: str) -> None:
+    """Turn the second factor off for a user who was never compelled to hold one.
+
+    Three things are deliberate here, and all three are what separate a
+    security setting from a checkbox:
+
+      · The floor is checked first, and the refusal names it. An operator —
+        or a portal user whose client has raised its own floor — cannot opt
+        out of a control somebody else set for them, so the request is
+        refused rather than quietly ignored.
+      · The current password is re-verified. Everything else on a settings
+        screen can be undone; removing the second factor is the one action
+        that permanently lowers the account's own defences, and an unlocked
+        laptop should not be enough to do it.
+      · Every other session is revoked. If this was done by somebody who had
+        walked up to a signed-in browser, the sessions they might also hold
+        go with it, and the account's owner is signed out somewhere they will
+        notice.
+
+    The devices and the unused recovery codes go together. A disabled factor
+    that leaves a usable secret behind is not disabled, it is hidden.
+    """
+    if policy_requires_mfa(user):
+        raise ValidationFailed(
+            "Two-factor sign-in is required for this account and cannot be "
+            "turned off here.",
+            message_ar="التحقق بخطوتين إلزامي لهذا الحساب ولا يمكن إيقافه من هنا.",
+            field="enabled",
+        )
+
+    if not user.mfa_enrolled:
+        raise Conflict("Two-factor sign-in is already off")
+
+    if not user.check_password(password):
+        # ValidationFailed, not AuthenticationRequired. The session is valid
+        # and stays valid; it is the re-authentication that failed. A 401
+        # here is indistinguishable from "your session expired" to every
+        # client guard that reads the status code, which would sign the user
+        # out of a screen they are entitled to be on. Same choice, and the
+        # same reasoning, as `change_password` below.
+        raise ValidationFailed(
+            "That password is not correct.",
+            message_ar="كلمة المرور غير صحيحة.",
+            field="password",
+        )
+
+    user.mfa_devices.all().delete()
+    user.recovery_codes.all().delete()
+    user.mfa_enrolled = False
+    user.save(update_fields=["mfa_enrolled", "updated_at"])
+
+    revoked = revoke_all_sessions(
+        user, reason="mfa_disabled", except_key=request.session.session_key
+    )
+
+    _audit_auth(
+        "auth.mfa_disabled",
+        "إيقاف التحقق بخطوتين",
+        user=user,
+        request=request,
+        detail={"sessionsRevoked": revoked},
+    )
 
 
 def _mint_recovery_codes(user: User, *, count: int = 8) -> list[str]:
@@ -796,7 +919,7 @@ def assert_admin_access(user: User) -> None:
     """
     if user.scope != "operator" or user.role not in {Role.SUPER_ADMIN, Role.OPERATOR_ADMIN}:
         raise PermissionDenied("The back office is restricted to operator administrators")
-    if mfa_required_for(user) and not user.mfa_enrolled:
+    if policy_requires_mfa(user) and not user.mfa_enrolled:
         raise PermissionDenied("Enrol a second factor before using the back office")
 
 

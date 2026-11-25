@@ -80,6 +80,17 @@ class ChangePasswordIn(CamelSchema):
     new_password: str
 
 
+class DisableMfaIn(CamelSchema):
+    """Turning the second factor off takes the current password.
+
+    Not theatre: this is the one settings action that permanently lowers the
+    account's own defences, and it is the action an attacker at an unlocked
+    laptop would reach for first.
+    """
+
+    password: str
+
+
 class UserOut(CamelSchema):
     """Mirrors PlatformUser in frontend/src/lib/types.ts."""
 
@@ -112,6 +123,12 @@ class MeOut(CamelSchema):
     #: shown once at enrolment and stored only as keyed hashes, so a count is
     #: the most a security screen can honestly offer.
     recovery_codes_remaining: int = 0
+    #: The second-factor policy as it applies to THIS account:
+    #: ``{enrolled, required, enforcedBy, canDisable}``. A security screen
+    #: needs all four to render one row honestly — whether the factor is on,
+    #: whether anything compels it, who set that rule so the lock can be
+    #: explained, and whether this user is allowed to turn it off.
+    mfa: dict[str, Any] = {}
 
 
 class SessionOut(CamelSchema):
@@ -155,6 +172,22 @@ class ProfileIn(CamelSchema):
     name_ar: str | None = None
     locale: str | None = None
     timezone: str | None = None
+
+
+def mfa_state(user: User) -> dict[str, Any]:
+    """The second-factor policy as it lands on one account.
+
+    ``enforcedBy`` is what lets the settings screen say *why* a control is
+    locked rather than just greying it out. A row that reads "on, and your
+    organisation requires it" is a different message from "on, and we will
+    not tell you why you cannot change it".
+    """
+    return {
+        "enrolled": user.mfa_enrolled,
+        "required": services.policy_requires_mfa(user),
+        "enforcedBy": services.mfa_enforced_by(user),
+        "canDisable": user.mfa_enrolled and not services.policy_requires_mfa(user),
+    }
 
 
 def user_out(user: User) -> dict[str, Any]:
@@ -376,6 +409,7 @@ def me(request: HttpRequest):  # type: ignore[no-untyped-def]
         "recoveryCodesRemaining": user.recovery_codes.filter(
             used_at__isnull=True
         ).count(),
+        "mfa": mfa_state(user),
     }
 
 
@@ -496,10 +530,18 @@ def confirm_mfa_device(request: HttpRequest, payload: EnrolConfirmIn):  # type: 
 
 @me_router.delete("/mfa-devices/{device_id}", response=Ok)
 def remove_mfa_device(request: HttpRequest, device_id: str):  # type: ignore[no-untyped-def]
-    """Remove a second factor, refusing to leave a mandatory account bare.
+    """Remove a second factor, refusing to leave a compelled account bare.
 
-    An operator user must hold MFA (NFR-SEC-04), so removing the last device
-    is refused rather than silently leaving the account non-compliant.
+    An operator user must hold MFA (NFR-SEC-04), and a tenant user whose
+    client has raised its own floor must too, so removing the LAST device is
+    refused for them rather than silently leaving the account
+    non-compliant.
+
+    The question asked here is `policy_requires_mfa`, not `mfa_required_for`.
+    The second is true of anyone who holds a factor at all — asking it would
+    make the last device unremovable for everybody, including the users who
+    chose to add one and are free to change their mind. Those users turn it
+    off through POST /me/mfa/disable, which re-verifies their password.
     """
     user = current_user(request)
     device = user.mfa_devices.filter(pk=device_id).first()
@@ -510,7 +552,7 @@ def remove_mfa_device(request: HttpRequest, device_id: str):  # type: ignore[no-
         pk=device_id
     ).count()
 
-    if remaining == 0 and services.mfa_required_for(user):
+    if remaining == 0 and services.policy_requires_mfa(user):
         raise ValidationFailed(
             "Multi-factor authentication is required for your role. Add "
             "another device before removing this one.",
@@ -539,6 +581,22 @@ def remove_mfa_device(request: HttpRequest, device_id: str):  # type: ignore[no-
         tenant_id=str(user.tenant_id) if user.tenant_id else None,
     )
     return {"ok": True}
+
+
+@me_router.post("/mfa/disable", response=dict)
+def disable_my_mfa(request: HttpRequest, payload: DisableMfaIn):  # type: ignore[no-untyped-def]
+    """Turn the second factor off, where the account is free to.
+
+    Distinct from DELETE /me/mfa-devices/{id}, which replaces one device
+    among several. This removes the factor itself — every device and every
+    unused recovery code — and is refused outright for an account that is
+    compelled to hold one. The service re-verifies the password and revokes
+    the user's other sessions; see accounts.services.disable_mfa.
+    """
+    user = current_user(request)
+    services.disable_mfa(request, user, password=payload.password)
+    user.refresh_from_db()
+    return mfa_state(user)
 
 
 @me_router.get("/notification-preferences", response=list[dict])

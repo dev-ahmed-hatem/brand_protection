@@ -538,6 +538,179 @@ html[dir="rtl"] .spine { box-shadow: inset -3px 0 0 0 currentColor; }
 html[dir="rtl"] .drawer-in { animation-name: drawer-in-rtl; }
 .scrim-in { animation: scrim-in var(--dur) var(--ease-out); }
 
+/* ── Auth panel scope ─────────────────────────────────────────────────────
+   The sign-in split puts the form on dark chrome and the editorial half on
+   light. Rather than fork Input, Button, Note, Select and FieldLabel into
+   dark variants — five components, each growing a second code path that
+   then drifts — this scope REDEFINES the semantic surface tokens those
+   components already read. `bg-surface` is still `bg-surface` at the call
+   site; inside this subtree it just resolves to a raised dark fill.
+
+   Same mechanism as `.portal-scope` below, and the same reason: the token
+   NAMES are the contract and the values are the theme. It is also the first
+   real proof of the claim in this file's header — that a dark theme means
+   redefining values and changing no components.
+
+   Only surface, border, text and accent move. Severity keeps its own
+   palette, because a critical mark has to read as the same red everywhere;
+   the `-subtle` fills and `-ink` steps are re-derived against the dark
+   ground rather than dropped, so a `<Note tone="bad">` keeps its tinted
+   panel and stays above 4.5:1.
+   ──────────────────────────────────────────────────────────────────────── */
+.auth-dark {
+  --color-page:    #0b0f19;
+  --color-surface: #121829;
+  --color-sunken:  #171f33;
+  --color-inset:   #1d2740;
+
+  --color-border-subtle: #1b2437;
+  --color-border:        #273250;
+  --color-border-strong: #3a4a6b;
+
+  --color-ink:   #eef2f9;
+  --color-ink-2: #c3cddf;
+  --color-ink-3: #94a1b9;
+  --color-muted: #7d8ba5;
+
+  /* The accent FILL is lifted two steps. #2563eb carries white at 5.17:1
+     over a light page, but as a button on a #121829 panel it is darker than
+     the surface it sits on, which reads as disabled rather than primary.
+     `accent-text` moves further still: it is link text on near-black. */
+  --color-accent:        #3b82f6;
+  --color-accent-hover:  #60a5fa;
+  --color-accent-text:   #93c5fd;
+  --color-accent-subtle: #16213c;
+  --color-accent-border: #2b4374;
+
+  --color-crit-subtle: #2b1316;
+  --color-high-subtle: #2a1a0c;
+  --color-med-subtle:  #251f0b;
+  --color-low-subtle:  #16213c;
+  --color-info-subtle: #1a2234;
+  --color-ok-subtle:   #0e2619;
+
+  --color-crit-ink: #fca5a5;
+  --color-high-ink: #fdba74;
+  --color-med-ink:  #fbd34d;
+  --color-low-ink:  #93c5fd;
+  --color-info-ink: #aab6cb;
+  --color-ok-ink:   #86efac;
+
+  background: var(--color-page);
+  color: var(--color-ink);
+}
+
+/* The editorial half. A hair cooler and lighter than the console ground so
+   the two panels separate without a divider doing the work. */
+.auth-aside {
+  background: #eef1f7;
+  color: var(--color-ink);
+}
+
+/* ── One-time-code field ──────────────────────────────────────────────────
+   Six boxes, ONE input.
+
+   Six separate <input>s is the usual way and it is the wrong one here:
+
+     · it needs JavaScript to advance the caret, so the second factor stops
+       working with scripting off while the rest of auth keeps working;
+     · a password manager filling `one-time-code` targets a single field and
+       drops all six digits into the first box;
+     · a screen reader announces six unlabelled text fields in place of one
+       labelled code.
+
+   So the boxes are drawn BEHIND one real input and the digits are spaced to
+   land in them. The arithmetic is in `ch`, which on a monospace face is
+   exactly one character's advance — so it survives a font swap, and it
+   recomputes itself when the coarse-pointer rule further down pushes the
+   field to 16px to stop iOS zooming the page.
+
+     advance per digit  = 1ch + letter-spacing  ≡  --otp-pitch
+     lead to centre #1  = (--otp-pitch - 1ch) / 2
+
+   Alignment is `start`, never `center`: centred text re-centres itself on
+   every keystroke, so a half-typed code floats in the middle of the row
+   instead of filling the boxes from the first one.
+   ──────────────────────────────────────────────────────────────────────── */
+.otp {
+  /* Responsive rather than clamped. `max-inline-size: 100%` would shrink the
+     boxes while the digit pitch stayed at 44px, which is precisely the
+     misalignment this whole block exists to avoid — so the pitch itself
+     gives way on a narrow screen and everything stays derived from it. */
+  --otp-pitch: min(44px, calc((100vw - 5rem) / 6));
+  position: relative;
+  inline-size: calc(6 * var(--otp-pitch));
+  block-size: 52px;
+}
+
+.otp-boxes {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  pointer-events: none;
+}
+
+.otp-boxes > i {
+  margin-inline: 3px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  transition: border-color var(--dur-fast) var(--ease-out);
+}
+
+.otp:focus-within .otp-boxes > i { border-color: var(--color-border-strong); }
+
+/* Absolutely positioned, and deliberately WIDER than the row of boxes.
+
+   An input scrolls its own content horizontally as soon as the text run plus
+   the caret exceed the content box, and the run here is exactly 6 × pitch
+   starting at `lead` — so a field sized to the boxes is 'lead' pixels too
+   narrow and Chrome quietly scrolls the whole code sideways. The first digit
+   disappears off the left edge and every remaining one sits between two
+   boxes. It looks like the arithmetic is wrong; it is not, the field is just
+   scrolled.
+
+   So the field gets the extra `lead` of width and the overflow spills past
+   the last box, where it is invisible — the field is transparent and the
+   trailing space holds nothing but the caret. */
+.otp-input {
+  position: absolute;
+  z-index: 1;
+  inset-block: 0;
+  inset-inline-start: 0;
+  /* 48px of slack past the last box. The run needs `lead + 6 * pitch`, and
+     Chrome wants a little more again for the caret; the exact figure is not
+     worth deriving, because every pixel of the surplus is transparent and
+     holds nothing. Clicking it focuses the field, which is the right
+     behaviour anyway. */
+  inline-size: calc(6 * var(--otp-pitch) + 48px);
+  border: 0;
+  background: transparent;
+  color: var(--color-ink);
+  font-family: var(--font-mono);
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+  /* A code is an identifier. LTR in both locales, or Arabic reorders the
+     run and the digit under the caret stops matching the box it is in. */
+  direction: ltr;
+  text-align: start;
+  letter-spacing: calc(var(--otp-pitch) - 1ch);
+  padding-inline: calc((var(--otp-pitch) - 1ch) / 2) 0;
+}
+
+.otp-input:focus-visible { outline-offset: 4px; }
+
+/* The radar sweep on the editorial panel. A transform, so it composites and
+   cannot jank; the reduced-motion block at the foot of this file stops it
+   on a full turn, which is the same frame it starts on. */
+@keyframes radar-sweep { to { transform: rotate(360deg); } }
+.radar-sweep {
+  transform-origin: 200px 200px;
+  animation: radar-sweep 9s linear infinite;
+}
+
 /* ── Portal type scope ────────────────────────────────────────────────────
    The console is an instrument: an analyst lives in it for eight hours and
    wants density. The client portal is read a few minutes a month by someone

@@ -24,7 +24,6 @@ import {
   SectionHead,
   Select,
   SettingRow,
-  StatusPill,
   Tag,
   TD,
   TH,
@@ -32,6 +31,8 @@ import {
   Toggle,
 } from "@/components/ui/primitives";
 import { IconDevice, IconKey, IconLock, IconUser } from "@/components/chrome/icons";
+import { mfaStep, TwoFactorSetting } from "@/components/domain/twoFactor";
+import { recoveryCodesOnce } from "@/lib/security";
 
 /* Your profile.
  *
@@ -43,8 +44,11 @@ import { IconDevice, IconKey, IconLock, IconUser } from "@/components/chrome/ico
  *   · Role. A user cannot change their own role — self-elevation is the
  *     first thing any permission model has to refuse, and a disabled
  *     control with a stated reason is clearer than a missing field.
- *   · The second factor cannot be removed, only replaced. MFA is mandatory
- *     for operator accounts, so "delete" is not an operation that exists.
+ *   · The second factor cannot be turned off here. MFA is mandatory for
+ *     operator accounts (NFR-SEC-04), so the control is drawn disabled with
+ *     the rule that locks it named beside it — see `TwoFactorSetting`, which
+ *     is the same component the portal uses, where the user often DOES have
+ *     the choice.
  *
  * There is no personal long-lived API key here, and the API section says
  * why: keys are issued per tenant, not per person, so revoking a departing
@@ -57,11 +61,23 @@ export const instant = false;
 
 export default async function ProfilePage({
   params,
+  searchParams,
 }: {
   params: Promise<{ locale: string }>;
+  /* `?mfa=` carries the two-factor step, and `?error=` the backend's own
+     wording for a failed one. No client state: each step is linkable and
+     survives a reload. */
+  searchParams: Promise<{
+    mfa?: string;
+    mfaOff?: string;
+    error?: string;
+    m?: string;
+    mAr?: string;
+  }>;
 }) {
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
+  const { mfa: step, mfaOff, error, m, mAr } = await searchParams;
   const t = makeT(locale);
 
   const principal = await currentPrincipal();
@@ -71,6 +87,7 @@ export default async function ProfilePage({
   const prefs = await notifyPrefs();
   const { session, locale: localeDefaults } = await platformSettings();
   const unusedCodes = principal.recoveryCodesRemaining;
+  const codes = await recoveryCodesOnce();
 
   return (
     <div className="flex flex-col gap-5">
@@ -162,11 +179,7 @@ export default async function ProfilePage({
 
         {/* ── Password and factors ───────────────────────────────────── */}
         <Card>
-          <CardHead
-            title={t("profile.security")}
-            trailing={<StatusPill tone="ok" label={t("common.enabled")} />}
-            dense
-          />
+          <CardHead title={t("profile.security")} dense />
           <CardBody className="flex flex-col gap-4 px-5 py-4">
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border-subtle pb-4">
               <div className="flex min-w-0 items-center gap-2.5">
@@ -182,45 +195,7 @@ export default async function ProfilePage({
               <Button size="sm">{t("profile.changePassword")}</Button>
             </div>
 
-            <div className="flex flex-col gap-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
-                <span className="label">{t("profile.mfaDevices")}</span>
-                <Button size="sm" variant="subtle">
-                  {t("profile.addMfa")}
-                </Button>
-              </div>
-              <ul className="flex flex-col">
-                {devices.map((d) => (
-                  <li
-                    key={d.id}
-                    className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border-subtle py-2.5 last:border-0"
-                  >
-                    {d.method === "webauthn" ? (
-                      <IconKey className="size-[17px] shrink-0 text-ink-3" />
-                    ) : (
-                      <IconLock className="size-[17px] shrink-0 text-ink-3" />
-                    )}
-                    <span className="flex min-w-0 flex-1 flex-col">
-                      <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-                        <span className="truncate text-ui text-ink">{d.label}</span>
-                        {d.primary ? <Tag tone="ok">{t("profile.mfaPrimary")}</Tag> : null}
-                      </span>
-                      <span className="text-meta text-ink-3">
-                        {t(`users.mfaMethods.${d.method}`)} · {t("common.lastUsed")}{" "}
-                        {d.lastUsedAt ? relative(d.lastUsedAt, t) : t("common.never")}
-                      </span>
-                    </span>
-                    {/* Replace, never remove. */}
-                    <Button size="sm" variant="quiet">
-                      {t("common.edit")}
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-              <Note tone="accent">{t("profile.mfaMandatory")}</Note>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-border-subtle pt-4">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 pt-1">
               <span className="flex min-w-0 flex-col">
                 <span className="text-ui font-medium text-ink">{t("profile.recoveryCodes")}</span>
                 <span className="text-body text-ink-3">
@@ -231,6 +206,22 @@ export default async function ProfilePage({
             </div>
           </CardBody>
         </Card>
+
+        {/* ── Two-factor sign-in ─────────────────────────────────────────
+            The same component the portal renders. An operator is compelled
+            by NFR-SEC-04, so what they get here is the locked form of the
+            control with the rule named — not a different screen. */}
+        <TwoFactorSetting
+          locale={locale}
+          t={t}
+          mfa={principal.mfa}
+          devices={devices}
+          step={mfaStep(step)}
+          codes={codes}
+          error={error ? (locale === "ar" ? mAr || m : m) || t("auth.signInFailed") : undefined}
+          justDisabled={mfaOff !== undefined}
+          returnTo={`/${locale}/console/profile`}
+        />
       </div>
 
       {/* ── Sessions ─────────────────────────────────────────────────── */}

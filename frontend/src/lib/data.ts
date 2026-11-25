@@ -443,6 +443,24 @@ export interface Principal {
    *  keyed hashes, so a count is the most a security screen can honestly
    *  offer. */
   recoveryCodesRemaining: number;
+  /** The second-factor policy as it lands on THIS account. All four parts
+   *  are needed to draw one row honestly, and the server is the only thing
+   *  that knows them. */
+  mfa: MfaState;
+}
+
+export interface MfaState {
+  /** Whether a confirmed factor exists. Enrolling IS the opt-in: there is no
+   *  separate flag that could drift out of step with the devices. */
+  enrolled: boolean;
+  /** Whether somebody else compels it. A floor, not the current state. */
+  required: boolean;
+  /** Which rule compels it, so a locked control can say why rather than
+   *  just greying out. `null` means the user decides. */
+  enforcedBy: "role" | "deployment" | "tenant" | null;
+  /** `enrolled && !required`. Computed on the server so the screen and the
+   *  endpoint cannot disagree about who may turn it off. */
+  canDisable: boolean;
 }
 
 /** Who is signed in, what they may do, and which tenant they belong to. */

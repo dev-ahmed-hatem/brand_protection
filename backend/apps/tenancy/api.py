@@ -52,6 +52,7 @@ class TenantOut(CamelSchema):
     four_eyes_required: bool
     hold_minutes: int
     timeout_policy: str
+    mfa_required: bool
     locale: str
     timezone: str
     retention_years: int
@@ -85,9 +86,14 @@ class TenantPatchIn(CamelSchema):
     four_eyes_required: bool | None = None
     hold_minutes: int | None = None
     timeout_policy: str | None = None
+    mfa_required: bool | None = None
     locale: str | None = None
     timezone: str | None = None
     retention_years: int | None = None
+
+
+class MfaPolicyIn(CamelSchema):
+    required: bool
 
 
 class QuotaOut(CamelSchema):
@@ -175,6 +181,7 @@ def tenant_summary(tenant: Tenant) -> dict[str, Any]:
         "fourEyesRequired": tenant.four_eyes_required,
         "holdMinutes": tenant.hold_minutes,
         "timeoutPolicy": tenant.timeout_policy,
+        "mfaRequired": tenant.mfa_required,
         "locale": tenant.locale,
         "timezone": tenant.timezone,
         "retentionYears": tenant.retention_years,
@@ -289,6 +296,7 @@ def patch_tenant(request: HttpRequest, tenant_id: str, payload: TenantPatchIn): 
             "retention_years": payload.retention_years,
             "four_eyes_required": payload.four_eyes_required,
             "default_cadence": payload.default_cadence,
+            "mfa_required": payload.mfa_required,
         }
 
         for field, value in simple.items():
@@ -327,6 +335,50 @@ def patch_tenant(request: HttpRequest, tenant_id: str, payload: TenantPatchIn): 
 
         tenant.refresh_from_db()
         return tenant_summary(tenant)
+
+
+@tenants_router.post("/{tenant_id}/mfa-policy", response=dict)
+def set_tenant_mfa_policy(request: HttpRequest, tenant_id: str, payload: MfaPolicyIn):  # type: ignore[no-untyped-def]
+    """Raise or lower this client's own second-factor floor.
+
+    Separate from PATCH /tenants/{id} on purpose. That endpoint is operator
+    configuration and takes ``tenant.manage``, which no client role holds.
+    This one takes ``users.manage``, which a client_admin does hold — it is
+    the same authority as inviting and suspending their own colleagues, and
+    compelling a second factor is the same kind of decision about the same
+    people. ``operator_scope`` pins a tenant caller to their own tenant and
+    refuses anybody else's, so the capability cannot be used sideways.
+
+    Raising it compels every user in the tenant to enrol at their next
+    sign-in. Lowering it disables nothing: it returns the choice to each
+    user, and anyone who already holds a factor keeps being challenged for
+    it. Saying so out loud matters, because "turn the requirement off" and
+    "turn everybody's second factor off" are a dangerous pair to confuse.
+    """
+    require("users.manage")
+
+    with operator_scope(request, tenant_id, reason="tenant MFA policy"):
+        tenant = services.get_tenant(tenant_id)
+        before = tenant.mfa_required
+
+        if before != payload.required:
+            tenant.mfa_required = payload.required
+            tenant.save(update_fields=["mfa_required", "updated_at"])
+
+            from apps.audit.services import record
+
+            record(
+                category="config",
+                action="tenant.mfa_policy_changed",
+                action_ar="تغيير سياسة التحقق بخطوتين",
+                object_type="tenant",
+                object_id=str(tenant.pk),
+                tenant_id=str(tenant.pk),
+                before=f"mfa_required={before}",
+                after=f"mfa_required={payload.required}",
+            )
+
+        return {"mfaRequired": tenant.mfa_required}
 
 
 @tenants_router.post("/{tenant_id}/lifecycle", response=TenantOut)

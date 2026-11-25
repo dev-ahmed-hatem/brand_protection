@@ -118,6 +118,10 @@ export interface Tenant {
   fourEyesRequired: boolean;
   holdMinutes: number;
   timeoutPolicy: "hold_indefinitely" | "auto_proceed";
+  /** This client's own second-factor floor. A floor, not a switch: raising
+   *  it compels every user in the tenant, lowering it disables nobody and
+   *  only returns the choice to each of them. */
+  mfaRequired: boolean;
   /** Per-tenant locale and timezone (FR-I18N-02, FR-TEN-01). A report and an
    *  escalation deadline are both rendered in the tenant's own timezone, so
    *  this is data rather than a platform-wide setting. */

@@ -21,6 +21,11 @@ import { IconLock } from "@/components/chrome/icons";
  * — a different statement from "not supported", so the button is disabled
  * and explained rather than hidden.
  *
+ * The MFA note says "operator accounts" rather than "all accounts" because
+ * that is now the actual policy: a client account is not compelled by this
+ * deployment, and may turn a second factor on for itself from its profile.
+ * See `policy_requires_mfa` on the backend.
+ *
  * Failures arrive back as `?error=`, carrying the backend's own message in
  * both languages. No client state: the view is linkable, survives a reload
  * and works with scripting off. */
@@ -53,7 +58,22 @@ export default async function LoginPage({
   const message = locale === "ar" ? mAr || m : m;
 
   return (
-    <AuthShell locale={locale} t={t} title={t("login.signIn")} subtitle={t("app.tagline")}>
+    <AuthShell
+      locale={locale}
+      t={t}
+      title={t("login.signIn")}
+      subtitle={t("app.tagline")}
+      /* Outside the form. Both of these are statements about the
+         deployment, not steps in signing in, and keeping them below the
+         fold of the form is what stops the column running past the
+         viewport on a laptop. */
+      below={
+        <>
+          <p className="text-body leading-relaxed text-ink-3">{t("auth.ssoNotConfigured")}</p>
+          <Note tone="warn">{t("login.demoNotice")}</Note>
+        </>
+      }
+    >
       {reset ? <Note tone="good">{t("auth.resetDone")}</Note> : null}
       {error ? <Note tone="bad">{message || t("auth.signInFailed")}</Note> : null}
 
@@ -101,6 +121,7 @@ export default async function LoginPage({
 
       <AuthDivider label={t("auth.orDivider")} />
 
+
       {/* Disabled rather than absent: OIDC is implemented, and this
           deployment has not configured an identity provider. The note says
           which of those two things is true. */}
@@ -108,11 +129,6 @@ export default async function LoginPage({
         <IconLock className="size-4" />
         {t("auth.ssoButton")}
       </Button>
-      <p className="text-body leading-relaxed text-ink-3">{t("auth.ssoNotConfigured")}</p>
-
-      <div className="flex flex-col gap-3 border-t border-border-subtle pt-4">
-        <Note tone="warn">{t("login.demoNotice")}</Note>
-      </div>
     </AuthShell>
   );
 }

@@ -2,8 +2,13 @@ import { notFound, redirect } from "next/navigation";
 import { isLocale, makeT } from "@/i18n";
 import { pendingUser } from "@/lib/data";
 import { verifyMfaAction } from "@/lib/auth";
-import { Button, FieldLabel, Input, Note } from "@/components/ui/primitives";
-import { AuthDivider, AuthFootLink, AuthShell } from "@/components/chrome/authShell";
+import { Button, Note } from "@/components/ui/primitives";
+import {
+  AuthDivider,
+  AuthFootLink,
+  AuthShell,
+  OtpField,
+} from "@/components/chrome/authShell";
 import { IconKey } from "@/components/chrome/icons";
 
 /* The second factor (NFR-SEC-04).
@@ -75,22 +80,7 @@ export default async function MfaPage({
       <form action={verifyMfaAction} className="flex flex-col gap-4">
         <input type="hidden" name="locale" value={locale} />
 
-        <label className="flex flex-col gap-1.5">
-          <FieldLabel hint={t("login.mfaHint")}>{t("auth.mfaCode")}</FieldLabel>
-          {/* `one-time-code` is what lets a phone offer the code from the
-              notification, and numeric gives the right keyboard. The server
-              strips spaces, because password managers insert them. */}
-          <Input
-            name="code"
-            autoComplete="one-time-code"
-            inputMode="numeric"
-            required
-            maxLength={9}
-            placeholder="000 000"
-            mono
-            className="h-11 text-center text-head tracking-[0.3em]"
-          />
-        </label>
+        <OtpField label={t("auth.mfaCode")} hint={t("login.mfaHint")} />
 
         <Button type="submit" variant="primary" size="lg" className="w-full justify-center">
           {t("auth.verify")}

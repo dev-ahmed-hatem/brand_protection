@@ -560,7 +560,7 @@
     "password": "Password",
     "mfa": "Authentication code",
     "mfaHint": "Six-digit code from your authenticator app.",
-    "mfaRequired": "Multi-factor authentication is required for all operator accounts.",
+    "mfaRequired": "Operator accounts always sign in with a second factor. A client account can turn one on from its own profile.",
     "continue": "Continue",
     "demoNotice": "Demonstration deployment. Accounts are real and credentials are verified; the collection, capture, model and mail connectors are synthetic."
   },
@@ -629,7 +629,7 @@
     "signInAgain": "Sign in again",
     "ssoTitle": "Single sign-on",
     "ssoButton": "Continue with your organisation",
-    "ssoNotConfigured": "Single sign-on is available but not yet configured for this deployment. Accounts are local, with mandatory MFA.",
+    "ssoNotConfigured": "Single sign-on is available but not yet configured for this deployment. Accounts are local.",
     "orDivider": "or",
     "portalSignIn": "Client portal sign-in",
     "signInFailed": "Could not sign you in. Check the address and password and try again.",
@@ -640,7 +640,9 @@
     "recoveryGone": "There are no codes to show. They are displayed once, at enrolment, and are not recoverable afterwards.",
     "enrolStartFailed": "Enrolment could not be started. Sign in again to begin.",
     "mfaPendingMissing": "Sign in again to continue.",
-    "codesRemaining": "unused recovery codes"
+    "codesRemaining": "unused recovery codes",
+    "asideLead": "A lookalike domain is live for days before anyone reports it. We catch it at registration, prove what it was serving, and have it taken down.",
+    "asideChannels": "Domains · Certificates · Marketplaces · Social · App stores · Ads"
   },
   "profile": {
     "title": "Your profile",
@@ -1088,5 +1090,30 @@
     "activateHint": "Activation starts scanning on the configured cadence. The tenant stays in onboarding until every required item above is present.",
     "required": "Required before activation",
     "lifecycleNote": "Lifecycle states are onboarding, active, suspended, offboarding and closed. Scanning stops at suspended; data is retained to the retention policy regardless."
+  },
+  "security": {
+    "twoFactor": "Two-factor sign-in",
+    "authenticatorApp": "Authenticator app",
+    "enforcedBy": {
+      "role": "Required for every operator account, and not yours to turn off.",
+      "deployment": "Required for every account on this deployment.",
+      "tenant": "Required by your organisation."
+    },
+    "yourChoice": "On because you turned it on. You can turn it off again.",
+    "notSetUp": "Not set up. A six-digit code from your phone, on top of your password.",
+    "turnOn": "Turn on",
+    "turnOff": "Turn off",
+    "disableWarning": "This removes your authenticator and every unused recovery code, and signs out your other sessions. Your password alone will then be enough to sign in.",
+    "confirmPasswordHint": "Your current password, to confirm it is you.",
+    "disabledDone": "Two-factor sign-in is off. Your other sessions have been signed out.",
+    "enabledDone": "Two-factor sign-in is on. You will be asked for a code the next time you sign in.",
+    "orgPolicy": "Two-factor policy",
+    "orgPolicyHint": "Applies to everyone in your organisation.",
+    "orgRequired": "Required",
+    "orgOptional": "Each person chooses",
+    "orgOnExplain": "Everyone in your organisation must set up an authenticator app before they can sign in, and cannot turn it off themselves.",
+    "orgOffExplain": "Each person chooses for themselves. Requiring it makes every colleague set up an authenticator app at their next sign-in; it does not change anyone who has already turned it on.",
+    "orgStartRequiring": "Require for everyone",
+    "orgStopRequiring": "Stop requiring"
   }
 }

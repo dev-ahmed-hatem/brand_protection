@@ -22,7 +22,6 @@ import {
   SectionHead,
   Select,
   SettingRow,
-  StatusPill,
   Tag,
   TD,
   TH,
@@ -31,6 +30,12 @@ import {
   TenantMark,
 } from "@/components/ui/primitives";
 import { IconDevice, IconLock } from "@/components/chrome/icons";
+import {
+  mfaStep,
+  TenantMfaPolicy,
+  TwoFactorSetting,
+} from "@/components/domain/twoFactor";
+import { recoveryCodesOnce } from "@/lib/security";
 
 /* The tenant user's own profile.
  *
@@ -39,11 +44,18 @@ import { IconDevice, IconLock } from "@/components/chrome/icons";
  * no API keys and no cross-tenant anything. Showing them an operator-shaped
  * settings page would imply capabilities they do not have.
  *
- * The one place this page pushes harder than the console's is MFA. It is
- * mandatory for operator accounts and only recommended here — we cannot
- * lock a client out of their own evidence by our own policy — so the screen
- * makes the argument instead of enforcing it, in terms of what is at stake:
- * the reports and evidence reachable from this account.
+ * The one place this page pushes harder than the console's is MFA, and it is
+ * the one place a tenant user has a choice the operator does not. We cannot
+ * lock a client out of their own evidence by our own policy, so this
+ * deployment does not compel a second factor of them — which for a long time
+ * meant they had no way to turn one ON either. They do now, and a
+ * client_admin can raise the floor for their own colleagues without us
+ * editing settings for one account.
+ *
+ * So two cards, not one: `TwoFactorSetting` is the user's own factor (the
+ * same component the console renders, in the form where the choice is
+ * theirs), and `TenantMfaPolicy` is the organisation's floor, shown only to
+ * a client_admin.
  */
 
 /* Per-viewer and per-tenant: this reads the session cookie, so it is never
@@ -53,22 +65,40 @@ export const instant = false;
 
 export default async function PortalProfilePage({
   params,
+  searchParams,
 }: {
   params: Promise<{ locale: string }>;
+  /* `?mfa=` carries the two-factor step and `?error=` the backend's own
+     wording for a failed one. No client state: each step is linkable and
+     survives a reload. */
+  searchParams: Promise<{
+    mfa?: string;
+    mfaOff?: string;
+    error?: string;
+    m?: string;
+    mAr?: string;
+  }>;
 }) {
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
+  const { mfa: step, mfaOff, error, m, mAr } = await searchParams;
   const t = makeT(locale);
 
+  const principal = await currentPrincipal();
   const user = await currentPortalUser();
-  const tenant = (await currentPrincipal()).tenant;
+  const tenant = principal.tenant;
   /* The portal exists only inside a tenant. An operator who reaches this URL
      has no tenant of their own, so there is no profile to render — the console
      is where their own account lives. */
   if (!tenant) notFound();
   const sessions = await listSessions();
   const devices = await listMfaDevices();
+  const codes = await recoveryCodesOnce();
   const { session } = await portalPolicy();
+
+  /* Same authority as inviting and suspending colleagues. Rendering only —
+     the endpoint checks `users.manage` for itself (FR-RBAC-02). */
+  const mayShapePolicy = principal.capabilities.includes("users.manage");
 
   return (
     <div className="flex flex-col gap-5">
@@ -149,18 +179,9 @@ export default async function PortalProfilePage({
 
         {/* ── Security ───────────────────────────────────────────────── */}
         <Card>
-          <CardHead
-            title={t("profile.security")}
-            dense
-            trailing={
-              <StatusPill
-                tone={user.mfaEnrolled ? "ok" : "warn"}
-                label={user.mfaEnrolled ? t("common.enabled") : t("common.recommended")}
-              />
-            }
-          />
+          <CardHead title={t("profile.security")} dense />
           <CardBody className="flex flex-col gap-4 px-5 py-4">
-            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border-subtle pb-4">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
               <span className="flex min-w-0 items-center gap-2.5">
                 <IconLock className="size-[18px] shrink-0 text-ink-3" />
                 <span className="flex min-w-0 flex-col">
@@ -173,48 +194,40 @@ export default async function PortalProfilePage({
               </span>
               <Button size="sm">{t("profile.changePassword")}</Button>
             </div>
-
-            {user.mfaEnrolled ? (
-              <div className="flex flex-col gap-2.5">
-                <span className="label">{t("profile.mfaDevices")}</span>
-                <ul className="flex flex-col">
-                  {devices.map((d) => (
-                    <li
-                      key={d.id}
-                      className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border-subtle py-2.5 last:border-0"
-                    >
-                      <IconLock className="size-[17px] shrink-0 text-ink-3" />
-                      <span className="flex min-w-0 flex-1 flex-col">
-                        <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-                          <span className="truncate text-ui text-ink">{d.label}</span>
-                          {d.primary ? <Tag tone="ok">{t("profile.mfaPrimary")}</Tag> : null}
-                        </span>
-                        <span className="text-meta text-ink-3">
-                          {t("common.lastUsed")}{" "}
-                          {d.lastUsedAt ? relative(d.lastUsedAt, t) : t("common.never")}
-                        </span>
-                      </span>
-                      <Button size="sm" variant="quiet">
-                        {t("common.remove")}
-                      </Button>
-                    </li>
-                  ))}
-                </ul>
-                <Button size="sm" variant="subtle" className="self-start">
-                  {t("profile.addMfa")}
-                </Button>
-              </div>
-            ) : (
-              /* The argument, not the enforcement. */
-              <div className="flex flex-col gap-3">
-                <Note tone="warn">{t("portal.mfaRecommended")}</Note>
-                <Button size="md" variant="primary" className="self-start">
-                  {t("portal.enableMfa")}
-                </Button>
-              </div>
-            )}
           </CardBody>
         </Card>
+
+        {/* ── Two-factor sign-in ─────────────────────────────────────────
+            The same component the console renders. Here it usually arrives
+            in the form where the choice is the user's own — which is the
+            state the console never sees. */}
+        <TwoFactorSetting
+          locale={locale}
+          t={t}
+          mfa={principal.mfa}
+          devices={devices}
+          step={mfaStep(step)}
+          codes={codes}
+          error={error ? (locale === "ar" ? mAr || m : m) || t("auth.signInFailed") : undefined}
+          justDisabled={mfaOff !== undefined}
+          /* The argument, where nothing is compelling them and they have not
+             chosen it. Stated in terms of what is at stake — the reports and
+             evidence reachable from this account. The console passes none:
+             an operator has no choice to be argued into. */
+          recommendation={t("portal.mfaRecommended")}
+          returnTo={`/${locale}/portal/profile`}
+        />
+
+        {/* ── The organisation's floor ───────────────────────────────── */}
+        {mayShapePolicy ? (
+          <TenantMfaPolicy
+            locale={locale}
+            t={t}
+            tenantId={tenant.id}
+            required={tenant.mfaRequired}
+            returnTo={`/${locale}/portal/profile`}
+          />
+        ) : null}
       </div>
 
       {/* ── Sessions ─────────────────────────────────────────────────── */}

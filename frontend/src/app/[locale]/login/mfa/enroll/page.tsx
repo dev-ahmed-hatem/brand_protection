@@ -2,13 +2,13 @@ import { notFound, redirect } from "next/navigation";
 import { isLocale, makeT } from "@/i18n";
 import { pendingUser } from "@/lib/data";
 import { beginEnrolment, confirmEnrolmentAction } from "@/lib/auth";
+import { Button, FieldLabel, Note } from "@/components/ui/primitives";
 import {
-  Button,
-  FieldLabel,
-  Input,
-  Note,
-} from "@/components/ui/primitives";
-import { AuthFootLink, AuthShell, AuthStep } from "@/components/chrome/authShell";
+  AuthFootLink,
+  AuthShell,
+  AuthStep,
+  OtpField,
+} from "@/components/chrome/authShell";
 import { IconKey } from "@/components/chrome/icons";
 
 /* MFA enrolment (NFR-SEC-04, AC-M0-05).
@@ -113,19 +113,7 @@ export default async function MfaEnrollPage({
         <input type="hidden" name="deviceId" value={enrolment.deviceId} />
 
         <AuthStep n={2} title={t("auth.enrollStepVerify")}>
-          <label className="flex max-w-[260px] flex-col gap-1.5">
-            <FieldLabel>{t("auth.mfaCode")}</FieldLabel>
-            <Input
-              name="code"
-              autoComplete="one-time-code"
-              inputMode="numeric"
-              required
-              maxLength={9}
-              placeholder="000 000"
-              mono
-              className="h-10 text-center text-subhead tracking-[0.3em]"
-            />
-          </label>
+          <OtpField label={t("auth.mfaCode")} id="enrol-otp" autoFocus={false} />
         </AuthStep>
 
         <AuthStep n={3} title={t("auth.enrollStepCodes")} hint={t("auth.enrollCodesHint")}>

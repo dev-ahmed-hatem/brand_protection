@@ -98,6 +98,17 @@ class Tenant(UUIDModel, TimestampedModel):
 
     # ── Policy (FR-RBAC-01, FR-ESC-03, FR-ESC-05) ─────────────────────────
     four_eyes_required = models.BooleanField(default=True)
+
+    #: Whether this client compels a second factor on its own portal users.
+    #:
+    #: A FLOOR, not a switch. Raising it forces every user in the tenant to
+    #: enrol; lowering it does not disable anybody's second factor, it only
+    #: returns the choice to each user. The deployment-wide
+    #: ``MFA_TENANT_REQUIRED`` sits above it and cannot be lowered from here,
+    #: which is the point of having both: the operator sets the floor for
+    #: everyone, and a client who wants more than the floor can have it
+    #: without the operator editing settings for one account.
+    mfa_required = models.BooleanField(default=False)
     hold_minutes = models.PositiveIntegerField(default=30)
     timeout_policy = models.CharField(
         max_length=24, choices=TimeoutPolicy.choices, default=TimeoutPolicy.HOLD_INDEFINITELY
