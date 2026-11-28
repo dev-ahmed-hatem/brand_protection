@@ -181,6 +181,21 @@ MFA_ISSUER = env("MFA_ISSUER", "Brand Protection Platform")
 MFA_TOTP_SKEW_STEPS = 1
 MFA_CHALLENGE_TTL_MINUTES = env_int("MFA_CHALLENGE_TTL_MINUTES", 10)
 
+# ── Demonstration convenience: sign in without a credential ───────────────
+# Off here, and refused outright unless DEBUG is also on (see
+# apps.accounts.services.dev_sign_in). It exists so a walkthrough of a seeded
+# demo environment does not need a password and a TOTP code at every identity
+# switch. It is NOT a feature flag that production may ever set: the guard is
+# deliberately `DEBUG and this`, so a production deployment cannot enable it
+# by environment variable alone.
+
+DEV_AUTH_BYPASS = env_bool("DEV_AUTH_BYPASS", False)
+
+#: Who an unauthenticated request is treated as when the bypass is on and
+#: apps.accounts.middleware.DevAutoSignInMiddleware is installed (dev only).
+#: A short name from services.DEV_IDENTITIES, or any account's email address.
+DEV_AUTH_USER = env("DEV_AUTH_USER", "layla")
+
 # ── Retention and privacy (FR-FDB, PDPL) ──────────────────────────────────
 
 RETENTION_YEARS = env_int("RETENTION_YEARS", 7)

@@ -136,3 +136,96 @@ def _parse(value: object) -> datetime | None:
         return datetime.fromisoformat(value)
     except ValueError:
         return None
+
+
+#: Chooses which seeded account an unauthenticated request is answered as.
+#: Read only while the development bypass is on — see ``_default_user``.
+_DEV_AS_HEADER = "X-Dev-As"
+
+
+class DevAutoSignInMiddleware:
+    """Treat an unauthenticated request as a chosen seeded user. Development only.
+
+    Why this exists: walking a seeded demonstration environment meant signing
+    in at every identity switch, and a session that idled out mid-walkthrough
+    sent you back to the sign-in screen. With this installed, every page is
+    reachable with no credential at all.
+
+    Three properties make it a development tool rather than a back door:
+
+    * It is installed by ``config/settings/dev.py`` only, so a production
+      process does not load it. The ``DEBUG and DEV_AUTH_BYPASS`` check below
+      is therefore the second lock, not the first.
+    * It assigns ``request.user`` and touches nothing else. No session is
+      created, no cookie is issued, no ``UserSession`` row is tracked and no
+      audit record is written — so browsing does not bury the seeded audit
+      trail under thousands of synthetic sign-ins, which is the screen a
+      demonstration most needs to be legible.
+    * It never overrides a real session. A genuine sign-in — including one
+      from ``/api/v1/auth/dev-sign-in?as=…`` — wins, which is what makes
+      switching identity work: the cookie you hold beats the default here.
+
+    Ordering is load-bearing. It must sit *after* ``SessionPolicyMiddleware``,
+    which returns early for an unauthenticated request and so does not try to
+    expire or touch the session this middleware is about to fabricate a user
+    for; and *before* ``PrincipalContextMiddleware``, which reads
+    ``request.user`` to resolve and bind the principal.
+    """
+
+    def __init__(self, get_response: Callable[[HttpRequest], HttpResponse]) -> None:
+        self.get_response = get_response
+
+    def __call__(self, request: HttpRequest) -> HttpResponse:
+        if not self._enabled():
+            return self.get_response(request)
+
+        existing = getattr(request, "user", None)
+        if existing is not None and existing.is_authenticated:
+            return self.get_response(request)
+
+        user = self._default_user(request)
+        if user is not None:
+            request.user = user
+
+        return self.get_response(request)
+
+    @staticmethod
+    def _enabled() -> bool:
+        return bool(settings.DEBUG and getattr(settings, "DEV_AUTH_BYPASS", False))
+
+    @staticmethod
+    def _default_user(request: HttpRequest):  # type: ignore[no-untyped-def]
+        """The identity an unauthenticated request is treated as.
+
+        Resolved per request rather than cached, so changing
+        ``DEV_AUTH_USER`` takes effect on the next reload instead of needing
+        a restart. Returns ``None`` — leaving the request anonymous and
+        producing the ordinary 401 — when the account does not exist or is not
+        active, because a confusing 500 is worse than the refusal the product
+        would normally give.
+
+        ``X-Dev-As`` wins over ``DEV_AUTH_USER`` when present. One setting
+        cannot serve both surfaces: the console needs an operator and the
+        portal needs a tenant user, so whichever one ``DEV_AUTH_USER`` names,
+        the other surface is unreachable without signing in. The frontend's
+        proxy sets the header per URL section (``src/proxy.ts``), which makes
+        /console and /portal both reachable in the same browser with no
+        session at all.
+
+        Trusting a request header to choose an identity is only safe because
+        it is read nowhere else: ``_enabled()`` has already required both
+        ``DEBUG`` and ``DEV_AUTH_BYPASS``, and a production process does not
+        install this middleware in the first place.
+        """
+        from .models import User, UserStatus
+        from .services import DEV_IDENTITIES
+
+        configured = (
+            request.headers.get(_DEV_AS_HEADER)
+            or getattr(settings, "DEV_AUTH_USER", "")
+            or "layla"
+        )
+        key = str(configured).strip().lower()
+        email = DEV_IDENTITIES.get(key, key)
+
+        return User.objects.filter(email=email, status=UserStatus.ACTIVE).first()

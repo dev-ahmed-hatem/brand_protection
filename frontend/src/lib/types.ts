@@ -251,6 +251,18 @@ export interface TakedownDraft {
   canApprove: boolean;
 }
 
+/** One legal next state, with what drawing the control for it requires. */
+export interface CaseStateOption {
+  state: CaseState;
+  /** Closing and rejecting demand an explanation; forward progress does not.
+   *  The form marks these so the user is told before being refused. */
+  reasonRequired: boolean;
+  /** The capability the move needs. Checked against the principal's own list
+   *  to disable a control with a stated cause rather than hide it; the
+   *  endpoint re-checks regardless (FR-RBAC-02). */
+  capability: string;
+}
+
 export interface Case {
   id: string;
   ref: string;
@@ -278,6 +290,13 @@ export interface Case {
   events: CaseEvent[];
   comments: CaseComment[];
   takedown?: TakedownDraft;
+  /** The transitions this case may legally make next, computed by the server
+   *  from the state machine that owns them (FR-CASE-02). The screen draws its
+   *  state control from this rather than keeping a copy of the table: a
+   *  second copy here would be a second implementation of the rule, and the
+   *  one on screen is the one nobody tests. Empty on the portal — a client
+   *  does not run the workflow. */
+  stateOptions: CaseStateOption[];
   campaignId?: string;
   relatedCaseIds?: Array<{ id: string; attribute: string; attributeAr: string; confidence: number }>;
   /** Registration and infrastructure enrichment. */

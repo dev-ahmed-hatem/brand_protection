@@ -699,9 +699,12 @@ export function Meter({
 }
 
 /* ── Controls ────────────────────────────────────────────────────────────
- * A non-functional demonstration build: controls are styled and focusable
- * but inert. Wiring them up later touches these components, not forty
- * call sites. */
+ * These carry the props a form needs and nothing more. A button is
+ * `type="button"` and a field has no `name` until a call site asks for one,
+ * so a control sitting in a card cannot submit the form it happens to be
+ * inside — which is most of them, since the lifecycle screens wrap only the
+ * controls that act in a <form>. Everything that does act posts to a server
+ * action: see `lib/caseActions.ts`. */
 
 const BTN_BASE =
   "tap press t-fast inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-sm border font-medium disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none";
@@ -900,17 +903,80 @@ export function Input({
   );
 }
 
+/**
+ * Multi-line text.
+ *
+ * Every decision in this product that changes a case carries words with it —
+ * the reason a severity was overridden, why a draft was returned, what a
+ * responder modified about a proposed action. Those are sentences, not
+ * values, and they are read back in a client report and an audit trail, so
+ * the field they are typed into is sized for prose and grows rather than
+ * scrolling a single line.
+ */
+export function Textarea({
+  value,
+  placeholder,
+  name,
+  rows = 3,
+  required,
+  maxLength,
+  id,
+  ariaDescribedBy,
+  className,
+}: {
+  value?: string;
+  placeholder?: string;
+  name?: string;
+  rows?: number;
+  required?: boolean;
+  maxLength?: number;
+  id?: string;
+  ariaDescribedBy?: string;
+  className?: string;
+}) {
+  return (
+    <textarea
+      name={name}
+      id={id}
+      rows={rows}
+      required={required}
+      maxLength={maxLength}
+      aria-describedby={ariaDescribedBy}
+      defaultValue={value}
+      placeholder={placeholder}
+      className={cn(
+        "t-fast w-full resize-y rounded-sm border border-border bg-surface px-2.5 py-2 text-ui leading-relaxed text-ink placeholder:text-muted hover:border-border-strong focus:border-accent",
+        className,
+      )}
+    />
+  );
+}
+
 export function Select({
   value,
   options,
   className,
+  /* Same reasoning as `Input`: a control with no `name` submits nothing, so
+     the form props are opt-in rather than assumed. */
+  name,
+  required,
+  id,
+  ariaDescribedBy,
 }: {
   value?: string;
   options: Array<{ value: string; label: string }>;
   className?: string;
+  name?: string;
+  required?: boolean;
+  id?: string;
+  ariaDescribedBy?: string;
 }) {
   return (
     <select
+      name={name}
+      id={id}
+      required={required}
+      aria-describedby={ariaDescribedBy}
       defaultValue={value}
       className={cn(
         "t-fast h-8 w-full appearance-none rounded-sm border border-border bg-surface bg-[length:14px] bg-[right_0.5rem_center] bg-no-repeat px-2.5 pe-7 text-ui text-ink hover:border-border-strong focus:border-accent rtl:bg-[left_0.5rem_center] rtl:pe-2.5 rtl:ps-7",

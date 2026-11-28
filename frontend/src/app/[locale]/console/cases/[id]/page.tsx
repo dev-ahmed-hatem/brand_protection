@@ -1,10 +1,17 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { isLocale, makeT, type Locale } from "@/i18n";
-import { getCase, listCases, listTenants } from "@/lib/data";
+import {
+  currentPrincipal,
+  getCase,
+  listCases,
+  listPlaybooks,
+  listTenants,
+} from "@/lib/data";
+import type { Principal } from "@/lib/data";
+import { errorMessage } from "@/lib/formResult";
 import { fmtDate, fmtDateTime, fmtNum, fmtPct, relative } from "@/lib/format";
 import {
-  Button,
   Card,
   CardBody,
   CardHead,
@@ -32,6 +39,27 @@ import {
   HistoryPanel,
   ScorePanel,
 } from "@/components/domain/evidence";
+import {
+  ActionButton,
+  ActionLink,
+  CommentPanel,
+  DraftTakedownPanel,
+  RaiseEscalationPanel,
+  EscalateTakedownPanel,
+  FalsePositivePanel,
+  ModifyDraftPanel,
+  RejectDraftPanel,
+  SeverityPanel,
+  StatePanel,
+} from "@/components/domain/actions";
+import type { ProviderPlaybook } from "@/lib/types";
+import {
+  approveTakedownAction,
+  assignCaseAction,
+  confirmRemediationAction,
+  requestApprovalAction,
+  submitTakedownAction,
+} from "@/lib/caseActions";
 import type { Case } from "@/lib/types";
 
 /* No `generateStaticParams`: nothing on this route is prerendered. The ids
@@ -47,8 +75,19 @@ export const instant = false;
 
 export default async function CaseDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ locale: string; id: string }>;
+  /* `?act=` names the open action panel; `?error=&m=&mAr=` carries a refusal
+     back from the action that produced it. Both are URL state rather than
+     client state, which is what makes a half-finished decision linkable,
+     reload-proof and workable with scripting off. */
+  searchParams: Promise<{
+    act?: string;
+    error?: string;
+    m?: string;
+    mAr?: string;
+  }>;
 }) {
   const { locale, id } = await params;
   if (!isLocale(locale)) notFound();
@@ -56,7 +95,24 @@ export default async function CaseDetailPage({
   if (!kase) notFound();
 
   const t = makeT(locale);
+  const query = await searchParams;
+  /* Needed for two different things: `user.id`, so "assign to me" has
+     somebody to assign to, and `capabilities`, so a control this role cannot
+     use is disabled with its missing capability named rather than silently
+     absent. Neither decides anything — the endpoints re-check (FR-RBAC-02). */
+  const me = await currentPrincipal();
   const tenant = (await listTenants()).find((x) => x.id === kase.tenantId)!;
+
+  /* Where every action on this screen returns to. Built from the path
+     parameter rather than read back off the request, because this is the
+     exact prefix the actions check a submitted `return` against. */
+  const back = `/${locale}/console/cases/${encodeURIComponent(id)}`;
+  const panel = query.act ?? "";
+  const error = errorMessage(locale, query, t("actions.failed"));
+
+  /* Only for the drafting panel. It is a platform-wide configuration read,
+     and every other view of this screen has no use for it. */
+  const playbooks: ProviderPlaybook[] = panel === "draft" ? await listPlaybooks() : [];
 
   /* Panels are rendered here, on the server, and handed to the client tab
      strip as nodes. Every panel therefore ships in the static HTML, so
@@ -65,7 +121,17 @@ export default async function CaseDetailPage({
     {
       id: "overview",
       label: t("caseDetail.overview"),
-      content: <Overview kase={kase} t={t} locale={locale} />,
+      content: (
+        <Overview
+          kase={kase}
+          t={t}
+          locale={locale}
+          me={me}
+          back={back}
+          panel={panel}
+          error={error}
+        />
+      ),
     },
     {
       id: "evidence",
@@ -90,7 +156,15 @@ export default async function CaseDetailPage({
           {
             id: "takedown",
             label: t("caseDetail.takedown"),
-            content: <TakedownPanel kase={kase} t={t} locale={locale} />,
+            content: (
+              <TakedownPanel
+                kase={kase}
+                t={t}
+                locale={locale}
+                me={me}
+                back={back}
+              />
+            ),
           },
         ]
       : []),
@@ -152,9 +226,48 @@ export default async function CaseDetailPage({
                   <span className="text-meta text-ink-3">{t(`admin.${tenant.tier}`)}</span>
                 </span>
               </Link>
-              <div className="flex gap-1.5">
-                <Button size="sm">{t("cases.assignToMe")}</Button>
-                <Button size="sm">{t("caseDetail.overrideSeverity")}</Button>
+              <div className="flex flex-wrap items-center justify-end gap-1.5">
+                {kase.assignee === me.user.name ? (
+                  <ActionButton
+                    action={assignCaseAction}
+                    fields={{ caseId: kase.id, assigneeId: "" }}
+                    locale={locale}
+                    back={back}
+                    label={t("actions.unassign")}
+                  />
+                ) : (
+                  <ActionButton
+                    action={assignCaseAction}
+                    fields={{ caseId: kase.id, assigneeId: me.user.id }}
+                    locale={locale}
+                    back={back}
+                    label={t("cases.assignToMe")}
+                    disabled={!me.capabilities.includes("case.assign")}
+                    title={
+                      me.capabilities.includes("case.assign")
+                        ? undefined
+                        : t("actions.needsCapability", { capability: "case.assign" })
+                    }
+                  />
+                )}
+                <ActionLink href={`${back}?act=state`}>{t("actions.changeState")}</ActionLink>
+                <ActionLink href={`${back}?act=severity`}>
+                  {t("caseDetail.overrideSeverity")}
+                </ActionLink>
+                {/* Where the approval workflow starts. Offered on a confirmed
+                    case with no draft yet — before confirmation there is
+                    nothing to assert to a provider, and after one exists the
+                    takedown tab owns it. */}
+                {!kase.takedown && kase.state === "confirmed" ? (
+                  <ActionLink href={`${back}?act=draft`} variant="primary">
+                    {t("caseDetail.draftTakedown")}
+                  </ActionLink>
+                ) : null}
+                {me.capabilities.includes("escalation.decide") ? (
+                  <ActionLink href={`${back}?act=raise`}>
+                    {t("actions.raiseEscalation")}
+                  </ActionLink>
+                ) : null}
               </div>
             </div>
           </div>
@@ -201,10 +314,100 @@ export default async function CaseDetailPage({
         </CardBody>
       </Card>
 
+      {/* The open action panel, directly beneath the controls that open it.
+          One place rather than one per button, so a refusal always lands in
+          the same spot whichever control produced it. */}
+      {panel === "state" ? (
+        <StatePanel
+          kase={kase}
+          capabilities={me.capabilities}
+          t={t}
+          locale={locale}
+          back={back}
+          closeHref={back}
+          error={error}
+        />
+      ) : null}
+      {panel === "severity" ? (
+        <SeverityPanel
+          kase={kase}
+          t={t}
+          locale={locale}
+          back={back}
+          closeHref={back}
+          error={error}
+        />
+      ) : null}
+      {panel === "fp" ? (
+        <FalsePositivePanel
+          kase={kase}
+          t={t}
+          locale={locale}
+          back={back}
+          closeHref={back}
+          error={error}
+        />
+      ) : null}
+      {panel === "draft" ? (
+        <DraftTakedownPanel
+          kase={kase}
+          playbooks={playbooks}
+          t={t}
+          locale={locale}
+          back={back}
+          closeHref={back}
+          error={error}
+        />
+      ) : null}
+      {panel === "raise" ? (
+        <RaiseEscalationPanel
+          kase={kase}
+          t={t}
+          locale={locale}
+          back={back}
+          closeHref={back}
+          error={error}
+        />
+      ) : null}
+      {panel === "reject" && kase.takedown ? (
+        <RejectDraftPanel
+          takedown={kase.takedown}
+          t={t}
+          locale={locale}
+          back={back}
+          closeHref={back}
+          error={error}
+        />
+      ) : null}
+      {panel === "modify" && kase.takedown ? (
+        <ModifyDraftPanel
+          takedown={kase.takedown}
+          t={t}
+          locale={locale}
+          back={back}
+          closeHref={back}
+          error={error}
+        />
+      ) : null}
+      {panel === "escalate" && kase.takedown ? (
+        <EscalateTakedownPanel
+          takedown={kase.takedown}
+          t={t}
+          locale={locale}
+          back={back}
+          closeHref={back}
+          error={error}
+        />
+      ) : null}
+
+      {/* A refusal from an action that has no panel of its own — approve,
+          submit, assign — would otherwise have nowhere to be read. */}
+      {error && !panel ? <Note tone="bad">{error}</Note> : null}
+
       {/* Four-eyes notice: shown wherever an approval is pending and the
           signed-in user is not eligible to grant it. */}
       {kase.state === "pending_approval" && kase.takedown ? (
-        <ApprovalBar kase={kase} t={t} locale={locale} />
+        <ApprovalBar kase={kase} t={t} locale={locale} back={back} />
       ) : null}
 
       <Tabs panels={panels} />
@@ -219,10 +422,12 @@ function ApprovalBar({
   kase,
   t,
   locale,
+  back,
 }: {
   kase: Case;
   t: ReturnType<typeof makeT>;
   locale: Locale;
+  back: string;
 }) {
   const td = kase.takedown!;
 
@@ -252,18 +457,22 @@ function ApprovalBar({
 
         <div className="flex shrink-0 flex-col items-end gap-1.5">
           <div className="flex gap-1.5">
-            <Button
+            {/* Disabled on your own draft, and refused by the service as well
+                — which is the one that counts (AC-M3-03). */}
+            <ActionButton
+              action={approveTakedownAction}
+              fields={{ takedownId: td.id }}
+              locale={locale}
+              back={back}
+              label={t("review.approve")}
               variant="primary"
-              size="sm"
               disabled={isOwnDraft}
               title={isOwnDraft ? t("review.cannotApproveOwn") : undefined}
-            >
-              {t("review.approve")}
-            </Button>
-            <Button size="sm">{t("review.modify")}</Button>
-            <Button variant="danger" size="sm">
+            />
+            <ActionLink href={`${back}?act=modify`}>{t("review.modify")}</ActionLink>
+            <ActionLink href={`${back}?act=reject`} variant="danger">
               {t("review.reject")}
-            </Button>
+            </ActionLink>
           </div>
           {isOwnDraft ? (
             <p className="text-meta font-medium text-crit-ink">{t("review.cannotApproveOwn")}</p>
@@ -276,14 +485,32 @@ function ApprovalBar({
   );
 }
 
+/** Case states in which "the content is gone" is a claim somebody could
+ *  honestly make. The endpoint itself only checks the capability, so this is
+ *  about not inviting a confirmation before anything has been asked of a
+ *  provider. */
+const CONFIRMABLE: ReadonlySet<Case["state"]> = new Set([
+  "submitted",
+  "under_review",
+  "resolved_removed",
+]);
+
 async function Overview({
   kase,
   t,
   locale,
+  me,
+  back,
+  panel,
+  error,
 }: {
   kase: Case;
   t: ReturnType<typeof makeT>;
   locale: Locale;
+  me: Principal;
+  back: string;
+  panel: string;
+  error?: string;
 }) {
   /* Resolved together: a case can carry several infrastructure links, and
      fetching them one after another would make this panel the slowest part
@@ -375,39 +602,54 @@ async function Overview({
           </Card>
         ) : null}
 
-        {kase.comments.length ? (
-          <Card>
-            <CardHead title={t("caseDetail.comments")} dense />
-            <CardBody className="flex flex-col gap-3.5 px-5 py-4">
-              {kase.comments.map((c) => (
-                <div key={c.id} className="flex flex-col gap-1.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-body font-medium text-ink">{c.author}</span>
-                    <span className="text-meta text-ink-3">{t(`roles.${c.role}`)}</span>
-                    <span
-                      className={cn(
-                        "rounded-xs border px-1 py-px text-micro font-bold uppercase tracking-wider",
-                        c.visibility === "client_visible"
-                          ? "border-accent-border bg-accent-subtle text-accent-text"
-                          : "border-border bg-sunken text-ink-3",
-                      )}
-                    >
-                      {c.visibility === "client_visible"
-                        ? t("caseDetail.clientVisible")
-                        : t("caseDetail.internalNote")}
-                    </span>
-                    <span className="date ms-auto text-meta text-ink-3">
-                      {fmtDateTime(c.at, locale)}
-                    </span>
-                  </div>
-                  <p className="border-s-2 border-s-border ps-3 text-ui leading-relaxed text-ink-2">
-                    {locale === "ar" ? c.bodyAr : c.body}
-                  </p>
+        {/* Rendered whether or not there are comments: a case with none is
+            exactly the case that needs the composer. */}
+        <Card>
+          <CardHead title={t("caseDetail.comments")} dense />
+          <CardBody className="flex flex-col gap-3.5 px-5 py-4">
+            {kase.comments.map((c) => (
+              <div key={c.id} className="flex flex-col gap-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-body font-medium text-ink">{c.author}</span>
+                  <span className="text-meta text-ink-3">{t(`roles.${c.role}`)}</span>
+                  <span
+                    className={cn(
+                      "rounded-xs border px-1 py-px text-micro font-bold uppercase tracking-wider",
+                      c.visibility === "client_visible"
+                        ? "border-accent-border bg-accent-subtle text-accent-text"
+                        : "border-border bg-sunken text-ink-3",
+                    )}
+                  >
+                    {c.visibility === "client_visible"
+                      ? t("caseDetail.clientVisible")
+                      : t("caseDetail.internalNote")}
+                  </span>
+                  <span className="date ms-auto text-meta text-ink-3">
+                    {fmtDateTime(c.at, locale)}
+                  </span>
                 </div>
-              ))}
-            </CardBody>
-          </Card>
-        ) : null}
+                <p className="border-s-2 border-s-border ps-3 text-ui leading-relaxed text-ink-2">
+                  {locale === "ar" ? c.bodyAr : c.body}
+                </p>
+              </div>
+            ))}
+
+            <div
+              className={
+                kase.comments.length ? "border-t border-border pt-3.5" : undefined
+              }
+            >
+              <CommentPanel
+                kase={kase}
+                t={t}
+                locale={locale}
+                back={back}
+                closeHref=""
+                error={panel === "comment" ? error : undefined}
+              />
+            </div>
+          </CardBody>
+        </Card>
       </div>
 
       <div className="flex flex-col gap-5">
@@ -487,22 +729,54 @@ async function Overview({
               </p>
             </CardBody>
           </Card>
+        ) : CONFIRMABLE.has(kase.state) &&
+          me.capabilities.includes("remediation.confirm") ? (
+          <Card>
+            <CardBody className="flex flex-col items-start gap-2.5 px-4 py-3.5">
+              <p className="label">{t("portal.confirmed")}</p>
+              {/* Resolution is set from observed state, never from the
+                  provider saying so — which is what this records. */}
+              <Note tone="warn">{t("takedowns.reVerifyNote")}</Note>
+              <ActionButton
+                action={confirmRemediationAction}
+                fields={{ caseId: kase.id }}
+                locale={locale}
+                back={back}
+                label={t("actions.confirmRemoval")}
+                variant="primary"
+              />
+            </CardBody>
+          </Card>
         ) : null}
       </div>
     </div>
   );
 }
 
+/** Takedown states in which a provider has been asked and has not answered,
+ *  so escalating is the next move rather than a premature one. */
+const ESCALATABLE: ReadonlySet<NonNullable<Case["takedown"]>["state"]> = new Set([
+  "submitted",
+  "acknowledged",
+  "under_review",
+  "no_response",
+]);
+
 function TakedownPanel({
   kase,
   t,
   locale,
+  me,
+  back,
 }: {
   kase: Case;
   t: ReturnType<typeof makeT>;
   locale: Locale;
+  me: Principal;
+  back: string;
 }) {
   const td = kase.takedown!;
+  const canSubmit = me.capabilities.includes("takedown.submit");
   return (
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1fr_minmax(0,320px)]">
       <Card>
@@ -571,6 +845,56 @@ function TakedownPanel({
                 {td.sandbox ? t("common.yes") : t("common.no")}
               </DataRow>
             </dl>
+          </CardBody>
+        </Card>
+
+        {/* What this draft is waiting for, as the one control that moves it.
+            Only ever one stage is offered: a draft that has not been sent for
+            approval cannot be submitted, and the state machine refuses it
+            regardless of what the screen drew. */}
+        <Card>
+          <CardHead title={t("actions.panelTitle")} dense />
+          <CardBody className="flex flex-wrap items-center gap-1.5 px-4 py-3.5">
+            {td.state === "drafted" ? (
+              <ActionButton
+                action={requestApprovalAction}
+                fields={{ takedownId: td.id }}
+                locale={locale}
+                back={back}
+                label={t("actions.requestApproval")}
+                variant="primary"
+              />
+            ) : null}
+
+            {td.state === "approved" ? (
+              <ActionButton
+                action={submitTakedownAction}
+                fields={{ takedownId: td.id }}
+                locale={locale}
+                back={back}
+                label={t("review.submitDraft")}
+                variant="primary"
+                disabled={!canSubmit}
+                title={
+                  canSubmit
+                    ? t("actions.submitHint")
+                    : t("actions.needsCapability", { capability: "takedown.submit" })
+                }
+              />
+            ) : null}
+
+            {ESCALATABLE.has(td.state) ? (
+              <ActionLink href={`${back}?act=escalate`}>{t("takedowns.escalate")}</ActionLink>
+            ) : null}
+
+            {/* Editable right up to approval, and again once a provider has
+                turned it down — that rejection is the point at which the
+                wording or the playbook needs changing. */}
+            {td.state === "drafted" ||
+            td.state === "pending_approval" ||
+            td.state === "rejected" ? (
+              <ActionLink href={`${back}?act=modify`}>{t("actions.modifyDraft")}</ActionLink>
+            ) : null}
           </CardBody>
         </Card>
 

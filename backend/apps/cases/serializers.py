@@ -322,6 +322,8 @@ def case_detail_out(case: Case) -> dict[str, Any]:
     """The full composite the case screen renders."""
     from apps.scoring.services import factors_for
 
+    from .services import permitted_transitions
+
     finding = case.latest_finding
     takedown = case.takedowns.order_by("-drafted_at").select_related(
         "playbook", "drafted_by", "approved_by"
@@ -347,6 +349,10 @@ def case_detail_out(case: Case) -> dict[str, Any]:
         "comments": [
             comment_out(comment) for comment in case.comments.order_by("posted_at")
         ],
+        # The legal next moves for this case, from the state machine that owns
+        # them. The screen draws the control; the service decides what the
+        # control may offer.
+        "stateOptions": permitted_transitions(case),
         "takedown": takedown_out(takedown) if takedown else None,
         "takedowns": [
             takedown_out(t)
@@ -438,5 +444,10 @@ def portal_case_detail_out(case: Case) -> dict[str, Any]:
         {**item, "payload": None}
         for item in detail["evidence"]
     ]
+
+    # A client never moves a case through the workflow — their one write is
+    # confirming remediation (FR-POR-08). Sending the operator state machine
+    # to the portal would describe decisions they cannot make.
+    detail["stateOptions"] = []
 
     return detail

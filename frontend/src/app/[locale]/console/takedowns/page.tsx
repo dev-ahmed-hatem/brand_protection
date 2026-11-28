@@ -13,7 +13,6 @@ import {
 } from "@/lib/tableState";
 import { DataTable, tableLabels, type Column } from "@/components/ui/DataTable";
 import {
-  Button,
   LinkButton,
   Card,
   CardBody,
@@ -29,6 +28,8 @@ import {
   TenantMark,
 } from "@/components/ui/primitives";
 import { PipelineBar } from "@/components/domain/charts";
+import { ActionButton } from "@/components/domain/actions";
+import { approveTakedownAction } from "@/lib/caseActions";
 import type { Case, Severity, TakedownDraft } from "@/lib/types";
 
 /* Takedown pipeline.
@@ -243,14 +244,18 @@ export default async function TakedownsPage({
       width: "110px",
       cell: ({ case: c, takedown: td }) =>
         td.state === "pending_approval" ? (
-          <Button
+          /* Back to this view, filters and sort intact: approving one of
+             forty rows should not cost you your place in the list. */
+          <ActionButton
+            action={approveTakedownAction}
+            fields={{ takedownId: td.id }}
+            locale={locale}
+            back={href({})}
+            label={t("review.approve")}
             variant="primary"
-            size="sm"
             disabled={!td.canApprove}
             title={td.canApprove ? undefined : t("review.cannotApproveOwn")}
-          >
-            {t("review.approve")}
-          </Button>
+          />
         ) : (
           <Link
             href={`/${locale}/console/cases/${c.id}`}

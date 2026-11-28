@@ -240,6 +240,38 @@ def _landing(status: str, user: User | None) -> str:
     return "/console" if user is None or user.is_operator else "/portal"
 
 
+@auth_router.get("/dev-sign-in", auth=None, include_in_schema=False)
+def dev_sign_in(request: HttpRequest, locale: str = "en"):  # type: ignore[no-untyped-def]
+    """Sign in as a seeded account with no credential, then go to its landing page.
+
+    A development and demonstration door, refused unless ``DEBUG`` and
+    ``DEV_AUTH_BYPASS`` are both on — see ``services.dev_sign_in``. Kept out
+    of the published OpenAPI schema, because it is not part of the product's
+    API contract and should not read as though it were.
+
+    A redirect rather than a JSON body on purpose: this is meant to be a
+    bookmark. Visiting it in the browser lands you in the console or the
+    portal according to the account's scope, with a real session cookie set
+    by the Next.js proxy on the way back.
+
+        /api/v1/auth/dev-sign-in?as=layla          operator console
+        /api/v1/auth/dev-sign-in?as=hessa          client portal
+        /api/v1/auth/dev-sign-in?as=hessa&locale=ar  …in Arabic
+
+    ``as`` is read from the query string directly rather than declared as a
+    parameter, because it is a Python keyword and cannot be an argument name.
+    """
+    from django.shortcuts import redirect
+
+    user = services.dev_sign_in(request, who=request.GET.get("as", ""))
+
+    # English unless the link asks otherwise, rather than the account's own
+    # preference: a bookmark should land in the same place every time, and
+    # the locale is one path segment away once you are in.
+    lang = locale if locale in {"en", "ar"} else "en"
+    return redirect(f"/{lang}{_landing('authenticated', user)}")
+
+
 @auth_router.post("/mfa/verify", response=SignInOut, auth=None)
 def verify_mfa(request: HttpRequest, payload: TotpVerifyIn):  # type: ignore[no-untyped-def]
     user = services.complete_sign_in_with_totp(request, code=payload.code)

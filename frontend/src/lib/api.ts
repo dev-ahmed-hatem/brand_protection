@@ -33,6 +33,11 @@ export const SESSION_COOKIE = "bp_session";
 export const CSRF_COOKIE = "bp_csrftoken";
 export const CSRF_HEADER = "X-CSRFToken";
 
+/** Development only: which seeded identity the backend's auth bypass should
+ *  answer as. Set per URL section by `src/proxy.ts` and forwarded below; the
+ *  backend reads it only while DEBUG and DEV_AUTH_BYPASS are both on. */
+export const DEV_AS_HEADER = "x-dev-as";
+
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 /** The error envelope every non-2xx response from the backend uses. */
@@ -134,7 +139,7 @@ function browserCookie(name: string): string {
 async function serverHeaders(): Promise<Record<string, string>> {
   /* Imported lazily and only on the server: `next/headers` throws if it is
    * reached from a client bundle, and a static import would pull it in. */
-  const { cookies } = await import("next/headers");
+  const { cookies, headers: requestHeaders } = await import("next/headers");
   const store = await cookies();
 
   const cookieHeader = store
@@ -147,6 +152,13 @@ async function serverHeaders(): Promise<Record<string, string>> {
 
   const csrf = store.get(CSRF_COOKIE)?.value;
   if (csrf) headers[CSRF_HEADER] = csrf;
+
+  /* Carry the surface the browser asked for, so the development bypass can
+   * answer the console as an operator and the portal as a tenant user. The
+   * header is only ever present when `src/proxy.ts` put it there, and the
+   * backend ignores it outside development. */
+  const dev = (await requestHeaders()).get(DEV_AS_HEADER);
+  if (dev) headers[DEV_AS_HEADER] = dev;
 
   return headers;
 }

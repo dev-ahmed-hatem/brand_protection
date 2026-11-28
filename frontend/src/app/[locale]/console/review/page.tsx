@@ -4,7 +4,6 @@ import { isLocale, makeT, type Locale } from "@/i18n";
 import { currentPrincipal, listTenants, reviewQueue } from "@/lib/data";
 import { age, fmtDateTime, fmtNum, fsi } from "@/lib/format";
 import {
-  Button,
   Card,
   CardBody,
   CardHead,
@@ -20,6 +19,19 @@ import {
   StateChip,
   TenantMark,
 } from "@/components/ui/primitives";
+import {
+  ActionButton,
+  ActionLink,
+  EscalationDecisionPanel,
+  InterpretReplyPanel,
+  RejectDraftPanel,
+} from "@/components/domain/actions";
+import {
+  approveTakedownAction,
+  decideEscalationAction,
+  submitTakedownAction,
+} from "@/lib/caseActions";
+import { errorMessage } from "@/lib/formResult";
 
 /* The review queue (FR-CASE-10).
  *
@@ -36,16 +48,35 @@ export const instant = false;
 
 export default async function ReviewPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ locale: string }>;
+  /* Which decision is open, on which row, and the refusal from the last
+     attempt at it. This queue has many rows and each can hold an open panel,
+     so `act` alone is not enough — `id` names the subject. */
+  searchParams: Promise<{
+    act?: string;
+    id?: string;
+    error?: string;
+    m?: string;
+    mAr?: string;
+  }>;
 }) {
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
   const t = makeT(locale);
+  const query = await searchParams;
   const q = await reviewQueue();
   const tenants = await listTenants();
   const me = (await currentPrincipal()).user;
   const tenantOf = (id: string) => tenants.find((x) => x.id === id)!;
+
+  const back = `/${locale}/console/review`;
+  const error = errorMessage(locale, query, t("actions.failed"));
+  /* True when the open panel — or the refusal — belongs to this row. */
+  const open = (act: string, rowId: string) =>
+    query.act === act && query.id === rowId;
+  const rowError = (rowId: string) => (query.id === rowId ? error : undefined);
 
   if (q.total === 0) {
     return (
@@ -165,16 +196,56 @@ export default async function ReviewPage({
                           </span>
                         ) : null}
                       </div>
-                      <div className="flex shrink-0 gap-1.5">
-                        <Button variant="primary" size="sm">
-                          {t("review.approve")}
-                        </Button>
-                        <Button size="sm">{t("review.modify")}</Button>
-                        <Button variant="danger" size="sm">
+                      {/* Approving the action as proposed needs no words, so
+                          it is one click. The other two do: "proceed with
+                          changes" is only a decision once it says what
+                          changed, and cancelling a proposed action against a
+                          live site should say why. Both open the panel below
+                          on the outcome they name. */}
+                      <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                        <ActionButton
+                          action={decideEscalationAction}
+                          fields={{ escalationId: e.id, outcome: "approved" }}
+                          locale={locale}
+                          back={back}
+                          label={t("review.approve")}
+                          variant="primary"
+                        />
+                        <ActionLink href={`${back}?act=escalate-modified&id=${e.id}`}>
+                          {t("review.modify")}
+                        </ActionLink>
+                        <ActionLink
+                          href={`${back}?act=escalate-cancelled&id=${e.id}`}
+                          variant="danger"
+                        >
                           {t("review.cancelAction")}
-                        </Button>
+                        </ActionLink>
                       </div>
                     </div>
+
+                    {open("escalate-modified", e.id) ||
+                    open("escalate-cancelled", e.id) ||
+                    open("escalate-approved", e.id) ? (
+                      <EscalationDecisionPanel
+                        escalationId={e.id}
+                        holdMinutes={e.holdMinutes}
+                        proposedAction={
+                          locale === "ar" ? e.proposedActionAr : e.proposedAction
+                        }
+                        outcome={
+                          query.act === "escalate-cancelled"
+                            ? "cancelled"
+                            : query.act === "escalate-approved"
+                              ? "approved"
+                              : "modified"
+                        }
+                        t={t}
+                        locale={locale}
+                        back={back}
+                        closeHref={back}
+                        error={rowError(e.id)}
+                      />
+                    ) : null}
 
                     <Note tone={expired ? "warn" : "neutral"}>{t("admin.timeoutWarning")}</Note>
                   </CardBody>
@@ -241,22 +312,33 @@ export default async function ReviewPage({
 
                     <div className="flex shrink-0 flex-col items-end gap-1">
                       {awaitingSubmission ? (
-                        <Button variant="primary" size="sm">
-                          {t("review.submitDraft")}
-                        </Button>
+                        <ActionButton
+                          action={submitTakedownAction}
+                          fields={{ takedownId: c.takedown!.id }}
+                          locale={locale}
+                          back={back}
+                          label={t("review.submitDraft")}
+                          variant="primary"
+                          title={t("actions.submitHint")}
+                        />
                       ) : (
-                        <div className="flex gap-1.5">
-                          <Button
+                        <div className="flex flex-wrap items-center justify-end gap-1.5">
+                          <ActionButton
+                            action={approveTakedownAction}
+                            fields={{ takedownId: c.takedown!.id }}
+                            locale={locale}
+                            back={back}
+                            label={t("review.approve")}
                             variant="primary"
-                            size="sm"
                             disabled={!canApprove}
                             title={canApprove ? undefined : t("review.cannotApproveOwn")}
+                          />
+                          <ActionLink
+                            href={`${back}?act=reject&id=${c.takedown!.id}`}
+                            variant="danger"
                           >
-                            {t("review.approve")}
-                          </Button>
-                          <Button variant="danger" size="sm">
                             {t("review.reject")}
-                          </Button>
+                          </ActionLink>
                         </div>
                       )}
                       {awaitingSubmission ? (
@@ -270,6 +352,31 @@ export default async function ReviewPage({
                         </span>
                       ) : null}
                     </div>
+
+                    {/* Full width beneath its own row: a reason field squeezed
+                        into the right-hand column of a list row is a reason
+                        field nobody writes a sentence in. */}
+                    {c.takedown && open("reject", c.takedown.id) ? (
+                      <div className="w-full">
+                        <RejectDraftPanel
+                          takedown={c.takedown}
+                          t={t}
+                          locale={locale}
+                          back={back}
+                          closeHref={back}
+                          error={rowError(c.takedown.id)}
+                        />
+                      </div>
+                    ) : null}
+
+                    {c.takedown &&
+                    error &&
+                    query.id === c.takedown.id &&
+                    query.act !== "reject" ? (
+                      <div className="w-full">
+                        <Note tone="bad">{error}</Note>
+                      </div>
+                    ) : null}
                   </div>
                 );
               })}
@@ -308,13 +415,32 @@ export default async function ReviewPage({
                     >
                       {t("common.viewCase")}
                     </Link>
-                    <div className="flex gap-1.5">
-                      <Button size="sm">{t("caseDetail.addComment")}</Button>
-                      <Button variant="primary" size="sm">
-                        {t("review.modify")}
-                      </Button>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <ActionLink
+                        href={`/${locale}/console/cases/${r.caseId}?act=comment`}
+                      >
+                        {t("caseDetail.addComment")}
+                      </ActionLink>
+                      <ActionLink
+                        href={`${back}?act=interpret&id=${r.id}`}
+                        variant="primary"
+                      >
+                        {t("actions.interpretReply")}
+                      </ActionLink>
                     </div>
                   </div>
+
+                  {open("interpret", r.id) ? (
+                    <InterpretReplyPanel
+                      messageId={r.id}
+                      subject={r.subject}
+                      t={t}
+                      locale={locale}
+                      back={back}
+                      closeHref={back}
+                      error={rowError(r.id)}
+                    />
+                  ) : null}
                 </CardBody>
               </Card>
             ))}

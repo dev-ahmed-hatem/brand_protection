@@ -20,8 +20,9 @@
 
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { ApiError, post } from "./api";
+import { post } from "./api";
 import type { MfaState } from "./data";
+import { failure, localeOf, safeBack } from "./formResult";
 
 /** Recovery codes between minting them and the one screen that shows them.
  *  Server-set, httpOnly, dropped as soon as they are acknowledged. The same
@@ -29,35 +30,18 @@ import type { MfaState } from "./data";
  *  history, in a referrer and in every proxy log on the way. */
 const CODES_COOKIE = "bp_recovery_settings";
 
-function localeOf(form: FormData): string {
-  return String(form.get("locale") ?? "en") === "ar" ? "ar" : "en";
-}
-
-/** The page this form was submitted from, refusing anything off-origin.
+/** The page this form was submitted from.
  *
  *  Two screens share these actions — the operator console's profile and the
  *  client portal's — so the action cannot hard-code where to go back to.
  *  Allowing an arbitrary `return` would be an open redirect, so it is
- *  matched against the two prefixes that may use it. */
+ *  matched against the two sections that may use it. */
 function safeReturn(locale: string, value: unknown): string {
-  const fallback = `/${locale}/console/profile`;
-  if (typeof value !== "string" || !value.startsWith("/")) return fallback;
-  if (value.startsWith("//") || value.startsWith("/\\")) return fallback;
-  const allowed = [`/${locale}/console/profile`, `/${locale}/portal/profile`];
-  return allowed.includes(value) ? value : fallback;
-}
-
-/** Carry the backend's own wording, in both languages, to the screen that
- *  will show it. More specific than anything this layer could invent —
- *  "that password is not correct" rather than "something went wrong". */
-function failure(to: string, error: unknown, extra = ""): string {
-  const api = error instanceof ApiError ? error : null;
-  const query = new URLSearchParams({
-    error: api?.code ?? "error",
-    m: api?.message ?? "",
-    mAr: api?.messageAr ?? "",
-  });
-  return `${to}?${query.toString()}${extra}`;
+  return safeBack(
+    value,
+    [`/${locale}/console/profile`, `/${locale}/portal/profile`],
+    `/${locale}/console/profile`,
+  );
 }
 
 /* ── Turning it on ─────────────────────────────────────────────────────── */

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { DEFAULT_LOCALE, LOCALES } from "@/i18n";
-import { SESSION_COOKIE } from "@/lib/api";
+import { DEV_AS_HEADER, SESSION_COOKIE } from "@/lib/api";
 
 /* Two jobs, both of them redirects.
  *
@@ -26,6 +26,47 @@ import { SESSION_COOKIE } from "@/lib/api";
 /** Path sections that require a session. */
 const GUARDED = ["console", "portal"];
 
+/* Development only: skip the session check, because the backend is treating
+ * unauthenticated requests as a seeded user (DevAutoSignInMiddleware) and
+ * there is no cookie to find. Without this the guard below would bounce
+ * every page to sign-in even though the API would have answered it.
+ *
+ * Read from the environment rather than inferred from NODE_ENV, so turning it
+ * off is deleting one line of .env.local rather than editing this file. It is
+ * `NEXT_PUBLIC_` because middleware is bundled, and it decides nothing on its
+ * own: with the backend's bypass off, pages reached this way get 401s from
+ * the API, which is the correct outcome. */
+const DEV_AUTH_BYPASS = process.env.NEXT_PUBLIC_DEV_AUTH_BYPASS === "1";
+
+/* Development only: who the backend answers as, per URL section.
+ *
+ * The console is cross-tenant and the portal is one tenant's own view, so the
+ * two surfaces need different identities — a single DEV_AUTH_USER on the
+ * backend makes one of them reachable and sends the other to sign-in (or, for
+ * the portal, to a 404, because an operator has no tenant). The section is
+ * known here, so it travels as a request header and the backend's bypass uses
+ * it in place of its own default.
+ *
+ * An empty value means "say nothing and let DEV_AUTH_USER decide", which is
+ * what the console does: the seeded default is already an operator.
+ */
+const DEV_AS: Record<string, string> = {
+  console: process.env.NEXT_PUBLIC_DEV_AUTH_CONSOLE_USER ?? "",
+  portal: process.env.NEXT_PUBLIC_DEV_AUTH_PORTAL_USER ?? "hessa",
+};
+
+/** Pass the request through, telling the backend which surface asked. */
+function withDevIdentity(request: NextRequest, section: string): NextResponse {
+  const who = DEV_AS[section] ?? "";
+  if (!who) return NextResponse.next();
+
+  /* Headers set this way reach the render of *this* request, which a cookie
+     would not — it would only arrive on the next one. */
+  const headers = new Headers(request.headers);
+  headers.set(DEV_AS_HEADER, who);
+  return NextResponse.next({ request: { headers } });
+}
+
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
 
@@ -41,7 +82,8 @@ export function proxy(request: NextRequest) {
     /* The bare root goes to the console, or to sign-in when there is no
        session — landing a signed-out visitor on a guarded page only to
        bounce them again is two redirects to say one thing. */
-    const landing = request.cookies.has(SESSION_COOKIE) ? "/console" : "/login";
+    const landing =
+      DEV_AUTH_BYPASS || request.cookies.has(SESSION_COOKIE) ? "/console" : "/login";
     url.pathname = `/${locale}${pathname === "/" ? landing : pathname}`;
     return NextResponse.redirect(url);
   }
@@ -51,6 +93,7 @@ export function proxy(request: NextRequest) {
   const section = segments[1] ?? "";
 
   if (!GUARDED.includes(section)) return NextResponse.next();
+  if (DEV_AUTH_BYPASS) return withDevIdentity(request, section);
   if (request.cookies.has(SESSION_COOKIE)) return NextResponse.next();
 
   /* Where they were going, so signing in can return them there. Only the

@@ -102,6 +102,31 @@ _REASON_REQUIRED = {
 }
 
 
+def permitted_transitions(case: Case) -> list[dict[str, Any]]:
+    """The moves this case may legally make next, and what each one demands.
+
+    Exposed so the case screen can offer exactly the legal moves without
+    keeping its own copy of the table above. A second copy in TypeScript
+    would be a second implementation of FR-CASE-02, and the one on screen is
+    the one that would be wrong — it is the one nobody tests.
+
+    Each option carries the two things a control cannot be drawn honestly
+    without: whether the move requires a reason, so the form can demand one
+    before it is refused, and which capability it needs, so a button the
+    signed-in role may not use is disabled with a stated cause rather than
+    quietly missing. Neither is the control. :func:`transition` re-checks both
+    on the call, whichever button the screen drew (FR-RBAC-02).
+    """
+    return [
+        {
+            "state": state,
+            "reasonRequired": state in _REASON_REQUIRED,
+            "capability": _GUARDED.get(state, "case.work"),
+        }
+        for state in sorted(TRANSITIONS.get(case.state, set()))
+    ]
+
+
 def identity_key(*, asset_type: str, normalised_identifier: str) -> str:
     """FR-CASE-01 — the stable identity of one piece of abuse.
 

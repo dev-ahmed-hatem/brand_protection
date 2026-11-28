@@ -20,6 +20,7 @@ from django.db import IntegrityError, transaction
 
 from apps.cases.models import Case, CaseComment
 from apps.cases.services import (
+    TRANSITIONS,
     CaseFilters,
     add_comment,
     case_counts,
@@ -224,6 +225,84 @@ def test_closing_requires_a_reason(tenant_a, case_a, analyst, acting):
         transition(case_a, CaseState.TRIAGED)
         with pytest.raises(ValidationFailed, match="reason"):
             transition(case_a, CaseState.CLOSED_NO_ACTION)
+
+
+def test_permitted_transitions_are_the_table_not_a_guess(
+    tenant_a, case_a, analyst, acting
+):
+    """What the case screen draws its state control from.
+
+    The screen has no copy of ``TRANSITIONS``; it renders whatever this
+    returns. So the thing worth pinning is that the two agree — if they ever
+    diverge, the console offers a move the service will refuse, and the user
+    finds out by being refused.
+    """
+    from apps.cases.services import TRANSITIONS, permitted_transitions
+
+    with acting(analyst, tenant_a):
+        options = permitted_transitions(case_a)
+
+    assert {option["state"] for option in options} == TRANSITIONS[CaseState.NEW]
+    # Ordered, because an unordered set would reshuffle the buttons between
+    # two renders of the same screen.
+    assert [option["state"] for option in options] == sorted(
+        option["state"] for option in options
+    )
+
+
+def test_permitted_transitions_carry_what_a_control_needs(
+    tenant_a, case_a, analyst, acting
+):
+    """A reason the form must demand, and a capability it must check."""
+    from apps.cases.services import permitted_transitions
+
+    with acting(analyst, tenant_a):
+        options = {o["state"]: o for o in permitted_transitions(case_a)}
+
+    # Closing demands an explanation, and is guarded by more than case.work.
+    assert options[CaseState.CLOSED_FALSE_POSITIVE]["reasonRequired"] is True
+    assert options[CaseState.CLOSED_FALSE_POSITIVE]["capability"] == (
+        "case.false_positive"
+    )
+
+    # Ordinary forward progress asks for neither.
+    assert options[CaseState.TRIAGED]["reasonRequired"] is False
+    assert options[CaseState.TRIAGED]["capability"] == "case.work"
+
+
+def test_a_terminal_case_offers_only_reopening(tenant_a, case_a, analyst, acting):
+    """FR-CASE-07 — the one way out of a closed case."""
+    from apps.cases.services import permitted_transitions
+
+    with acting(analyst, tenant_a):
+        transition(case_a, CaseState.TRIAGED)
+        transition(case_a, CaseState.CLOSED_NO_ACTION, reason="Nothing to do")
+
+        assert [o["state"] for o in permitted_transitions(case_a)] == [
+            CaseState.REOPENED
+        ]
+
+
+def test_case_detail_carries_the_state_options(tenant_a, case_a, analyst, acting):
+    from apps.cases.serializers import case_detail_out
+
+    with acting(analyst, tenant_a):
+        detail = case_detail_out(case_a)
+
+    assert [o["state"] for o in detail["stateOptions"]] == sorted(
+        TRANSITIONS[CaseState.NEW]
+    )
+
+
+def test_the_portal_is_offered_no_state_options(
+    tenant_a, case_a, client_admin_a, acting
+):
+    """A client confirms remediation and comments; they do not run the
+    workflow (FR-POR-07, FR-POR-08)."""
+    from apps.cases.serializers import portal_case_detail_out
+
+    with acting(client_admin_a, tenant_a):
+        assert portal_case_detail_out(case_a)["stateOptions"] == []
 
 
 def test_case_events_are_append_only(tenant_a, case_a, analyst, acting):

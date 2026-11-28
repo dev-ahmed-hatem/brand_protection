@@ -514,6 +514,82 @@ def _complete_sign_in(request: HttpRequest, user: User) -> None:
     _audit_auth("auth.signed_in", "تسجيل الدخول", user=user, request=request)
 
 
+#: Short names for the seeded demo identities, so a bookmark can read
+#: ?as=layla rather than carrying a full address. Full email addresses are
+#: accepted too, which is what makes this work for any account.
+DEV_IDENTITIES: dict[str, str] = {
+    "layla": "l.alharbi@sentinel-mssp.example",      # approver
+    "omar": "o.siddiqui@sentinel-mssp.example",      # analyst
+    "noura": "n.alqahtani@sentinel-mssp.example",    # analyst, Arabic
+    "faisal": "f.aldosari@sentinel-mssp.example",    # approver
+    "maha": "m.alshehri@sentinel-mssp.example",      # operator admin, Arabic
+    "tariq": "t.benali@sentinel-mssp.example",       # super admin
+    "hessa": "h.almutairi@alnoor.example",           # client admin, Al-Noor
+    "yousef": "y.alamri@alnoor.example",             # client viewer, Al-Noor
+    "badr": "b.aljuhani@tahweel.example",            # client admin, Tahweel
+    "abeer": "a.alzahrani@almasar.example",          # client admin, Al-Masar
+}
+
+
+def dev_sign_in(request: HttpRequest, *, who: str) -> User:
+    """Mint a session for a seeded account with no password and no second factor.
+
+    For walking through a demonstration environment, where signing in as six
+    different people to show six different views means six passwords and six
+    TOTP codes. Nothing about the real sign-in path changes: the password
+    check, the MFA challenge and the enrolment flow are all still there and
+    still enforced for anyone who uses the front door.
+
+    Two conditions, both required, neither settable in production alone:
+    ``DEBUG`` and ``DEV_AUTH_BYPASS``. A production deployment has DEBUG off,
+    so setting the bypass by environment variable achieves nothing — which is
+    the point of checking both rather than trusting one flag.
+
+    The session itself is produced by the same ``_complete_sign_in`` the real
+    path uses, so the key rotates, the session is tracked and revocable, and
+    the audit log says plainly that no credential was presented.
+    """
+    if not (settings.DEBUG and getattr(settings, "DEV_AUTH_BYPASS", False)):
+        # Deliberately the same refusal an unauthenticated caller gets
+        # anywhere else, rather than one that confirms the door exists.
+        raise AuthenticationRequired(
+            "Sign in to continue.",
+            message_ar="تسجيل الدخول مطلوب.",
+        )
+
+    key = (who or "").strip().lower()
+    email = DEV_IDENTITIES.get(key, key)
+
+    user = User.objects.filter(email=email).first()
+    if user is None:
+        known = ", ".join(sorted(DEV_IDENTITIES))
+        raise ValidationFailed(
+            f"No seeded account for {who!r}. Try one of: {known}.",
+            message_ar="لا يوجد حساب بهذا الاسم.",
+            field="as",
+        )
+
+    if user.status != UserStatus.ACTIVE:
+        # An invited-but-not-activated account has no session in the real
+        # product either, and pretending otherwise would hide a state the
+        # demo is meant to show.
+        raise ValidationFailed(
+            f"{user.email} is {user.status} rather than active.",
+            message_ar="هذا الحساب غير مُنشَّط.",
+            field="as",
+        )
+
+    _complete_sign_in(request, user)
+    _audit_auth(
+        "auth.dev_sign_in",
+        "تسجيل دخول تجريبي",
+        user=user,
+        request=request,
+        detail={"credential": "none", "reason": "DEV_AUTH_BYPASS"},
+    )
+    return user
+
+
 def sign_out(request: HttpRequest) -> None:
     user = request.user if request.user.is_authenticated else None
     if user is not None:

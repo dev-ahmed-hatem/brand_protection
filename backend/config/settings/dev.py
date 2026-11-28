@@ -18,7 +18,7 @@ PostgreSQL.
 from __future__ import annotations
 
 from .base import *  # noqa: F403
-from .base import BASE_DIR, env, env_bool
+from .base import BASE_DIR, env, env_bool, env_int
 
 DEBUG = True
 ALLOWED_HOSTS = ["*"]
@@ -62,5 +62,49 @@ MASTER_ENCRYPTION_KEY = env(
 
 SESSION_COOKIE_SECURE = False
 CSRF_COOKIE_SECURE = False
+
+# ── Signing in during a demonstration ─────────────────────────────────────
+# Two separate annoyances, dealt with separately.
+#
+# The credential itself: DEV_AUTH_BYPASS opens
+# GET /api/v1/auth/dev-sign-in?as=<who>, which mints a real session for a
+# seeded account with no password and no second factor. The sign-in screen,
+# the TOTP challenge and the enrolment flow are all untouched and still work
+# — this is an extra door, not a removed lock.
+#
+# The session expiring underneath you: the production policy signs you out
+# after 30 idle minutes and 12 hours absolute, which during a long
+# walkthrough means signing in again mid-demo. Here a session lasts a month
+# and never idles out. SESSION_COOKIE_AGE is recomputed because base.py
+# derived it from the absolute lifetime before this override.
+
+DEV_AUTH_BYPASS = env_bool("DEV_AUTH_BYPASS", True)
+
+#: Who you are when you have not signed in. A short name from
+#: services.DEV_IDENTITIES or an email address. `layla` is an operator, so
+#: the console works with no sign-in at all; set DEV_AUTH_USER=hessa to make
+#: the client portal the default surface instead.
+DEV_AUTH_USER = env("DEV_AUTH_USER", "layla")
+
+SESSION_ABSOLUTE_HOURS = env_int("SESSION_ABSOLUTE_HOURS", 24 * 30)
+SESSION_IDLE_MINUTES = env_int("SESSION_IDLE_MINUTES", 60 * 24 * 30)
+SESSION_COOKIE_AGE = SESSION_ABSOLUTE_HOURS * 3600
+
+if DEV_AUTH_BYPASS:
+    # Installed here rather than in base.py so that a production process
+    # never loads it, whatever its environment variables say.
+    #
+    # The position is not cosmetic. It goes after SessionPolicyMiddleware,
+    # which returns early for an unauthenticated request and so leaves the
+    # fabricated user alone instead of trying to expire a session that does
+    # not exist; and before PrincipalContextMiddleware, which reads
+    # request.user to bind the principal and the tenant.
+    # Copied rather than mutated in place: `from .base import *` binds the
+    # same list object, and inserting into it would edit base's own setting.
+    MIDDLEWARE = list(MIDDLEWARE)  # noqa: F405
+    MIDDLEWARE.insert(
+        MIDDLEWARE.index("apps.accounts.middleware.SessionPolicyMiddleware") + 1,
+        "apps.accounts.middleware.DevAutoSignInMiddleware",
+    )
 
 LOGGING["handlers"]["console"]["formatter"] = "plain"  # noqa: F405
