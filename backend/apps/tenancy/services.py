@@ -71,6 +71,21 @@ _LIFECYCLE_TRANSITIONS: dict[str, set[str]] = {
 }
 
 
+def permitted_lifecycles(tenant: Tenant) -> list[str]:
+    """Where this tenant may legally go next, from the table above.
+
+    Exposed for the same reason :func:`apps.cases.services.permitted_transitions`
+    is: the admin screen has to draw exactly the moves that are legal, and a
+    second copy of the table in TypeScript would be a second implementation
+    of FR-TEN-05 — the one on screen, which is the one nobody tests.
+
+    A closed tenant returns an empty list, and that is the interesting case.
+    Closing is final here: a closed tenant may have been crypto-shredded, so
+    there is nothing to reopen into.
+    """
+    return sorted(_LIFECYCLE_TRANSITIONS.get(tenant.lifecycle, set()))
+
+
 def set_lifecycle(tenant: Tenant, lifecycle: str) -> Tenant:
     if lifecycle == tenant.lifecycle:
         return tenant

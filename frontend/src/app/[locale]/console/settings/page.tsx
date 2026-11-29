@@ -14,22 +14,36 @@ import {
   Note,
   Num,
   SectionHead,
-  Select,
   SettingRow,
   StatusPill,
   Tag,
-  Toggle,
 } from "@/components/ui/primitives";
 import { IconLock, IconMail } from "@/components/chrome/icons";
+import { ActionButton } from "@/components/domain/formShell";
+import { Deployed } from "@/components/domain/accountForms";
+import { verifyMailboxesAction } from "@/lib/platformActions";
+import { errorMessage } from "@/lib/formResult";
 
 /* Platform settings.
  *
  * The purpose of this screen is to make one claim checkable: these are
- * configuration values, not code constants. Every row is therefore a
- * control with its current value, not a paragraph describing a behaviour —
- * including the ones nobody will ever change, because "it is configurable"
- * and "you may change it" are different statements and only the first is
- * being made here.
+ * configuration values, not code constants. Every row therefore shows its
+ * live value, read back from the running process rather than from a stored
+ * copy — so the screen cannot claim a session policy the server is not
+ * enforcing.
+ *
+ * None of it is editable here, and that is the honest shape rather than an
+ * unfinished one. These values come from environment configuration and a
+ * settings module under version control; there is no endpoint that writes
+ * them, because a retention period or a session lifetime that somebody can
+ * lower from a web page is not much of a policy. "It is configurable" and
+ * "you may change it from here" are different statements, and only the
+ * first is being made. Each value is drawn as a locked read-out saying
+ * where it comes from — previously these were selects and switches, which
+ * made the second claim by accident.
+ *
+ * What remains a control is the one thing here that is a verb rather than a
+ * value: re-checking mailbox deliverability, which goes and looks.
  *
  * Two sections carry more prose than the rest, and deliberately:
  *
@@ -53,12 +67,18 @@ export const instant = false;
 
 export default async function PlatformSettingsPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ locale: string }>;
+  /* A refusal from the one action on this screen, in the backend's own
+     words — which for an operator_admin pressing it is a plain statement
+     that `platform.configure` is super_admin's. */
+  searchParams: Promise<{ error?: string; m?: string; mAr?: string }>;
 }) {
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
   const t = makeT(locale);
+  const query = await searchParams;
 
   /* The endpoints behind this screen each call `require('operations.view')` and
      refuse regardless of what is rendered — this only decides whether the
@@ -80,19 +100,17 @@ export default async function PlatformSettingsPage({
 
   const dmarcTone = s.mail.dmarc === "pass" ? "ok" : s.mail.dmarc === "none" ? "warn" : "bad";
 
+  const back = `/${locale}/console/settings`;
+  const failed = errorMessage(locale, query, t("actions.failed"));
+
   return (
     <div className="flex flex-col gap-5">
-      <SectionHead
-        title={t("settings.title")}
-        caption={t("settings.subtitle")}
-        trailing={
-          <Button variant="primary" size="sm" disabled={!isSuperAdmin}>
-            {t("common.save")}
-          </Button>
-        }
-      />
+      <SectionHead title={t("settings.title")} caption={t("settings.subtitle")} />
 
+      {/* Said once, at the top, rather than implied by every locked row. */}
+      <Note tone="accent">{t("settings.deployedNote")}</Note>
       {!isSuperAdmin ? <Note tone="warn">{t("settings.superAdminOnly")}</Note> : null}
+      {failed ? <Note tone="bad">{failed}</Note> : null}
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         {/* ── Session and sign-in ─────────────────────────────────────── */}
@@ -100,33 +118,22 @@ export default async function PlatformSettingsPage({
           <CardHead title={t("settings.sessionPolicy")} dense />
           <CardBody className="px-5 py-1">
             <SettingRow label={t("settings.absoluteLifetime")}>
-              <Select
-                value={String(s.session.absoluteHours)}
-                className="w-[112px]"
-                options={[4, 8, 12].map((h) => ({
-                  value: String(h),
-                  label: `${fmtNum(h, locale)} h`,
-                }))}
-              />
+              <Deployed t={t}>
+                <Num>{`${fmtNum(s.session.absoluteHours, locale)} h`}</Num>
+              </Deployed>
             </SettingRow>
             <SettingRow label={t("settings.idleTimeout")}>
-              <Select
-                value={String(s.session.idleMinutes)}
-                className="w-[112px]"
-                options={[15, 30, 60].map((m) => ({
-                  value: String(m),
-                  label: `${fmtNum(m, locale)} min`,
-                }))}
-              />
+              <Deployed t={t}>
+                <Num>{`${fmtNum(s.session.idleMinutes, locale)} min`}</Num>
+              </Deployed>
             </SettingRow>
             <SettingRow
               label={t("settings.invalidateOnRoleChange")}
               hint={t("settings.invalidateHint")}
             >
-              <Toggle
-                on={s.session.invalidateOnRoleChange}
-                label={t("settings.invalidateOnRoleChange")}
-              />
+              <Deployed t={t}>
+                {s.session.invalidateOnRoleChange ? t("common.enabled") : t("common.disabled")}
+              </Deployed>
             </SettingRow>
           </CardBody>
         </Card>
@@ -148,7 +155,12 @@ export default async function PlatformSettingsPage({
               </span>
             </SettingRow>
             <SettingRow label={t("settings.mfaTenant")} hint={t("settings.mfaTenantHint")}>
-              <Toggle on={s.mfa.tenantRequired} label={t("settings.mfaTenant")} />
+              {/* The deployment-wide floor. A client_admin can raise it for
+                  their own tenant from the portal, which is the control that
+                  exists for this — see `setTenantMfaPolicyAction`. */}
+              <Deployed t={t}>
+                {s.mfa.tenantRequired ? t("common.required") : t("settings.mfaOptional")}
+              </Deployed>
             </SettingRow>
             <SettingRow label={t("settings.mfaMethods")} stacked>
               <div className="flex flex-wrap gap-1.5">
@@ -168,43 +180,33 @@ export default async function PlatformSettingsPage({
         <CardHead title={t("settings.retention")} dense />
         <CardBody className="px-5 py-1">
           <SettingRow label={t("settings.retentionPeriod")} hint={t("settings.retentionHint")}>
-            <Select
-              value={String(s.retention.years)}
-              className="w-[148px]"
-              options={[3, 5, 7, 10].map((y) => ({
-                value: String(y),
-                label: `${fmtNum(y, locale)} ${ar ? "سنوات" : "years"}`,
-              }))}
-            />
+            <Deployed t={t}>
+              <Num>{`${fmtNum(s.retention.years, locale)} ${ar ? "سنوات" : "years"}`}</Num>
+            </Deployed>
           </SettingRow>
           <SettingRow label={t("settings.archiveThenPurge")}>
-            <Toggle on={s.retention.archiveThenPurge} label={t("settings.archiveThenPurge")} />
+            <Deployed t={t}>
+              {s.retention.archiveThenPurge ? t("common.enabled") : t("common.disabled")}
+            </Deployed>
           </SettingRow>
           <SettingRow
             label={t("settings.cryptoShredding")}
             hint={t("settings.cryptoShreddingHint")}
           >
-            <Toggle on={s.retention.cryptoShredding} label={t("settings.cryptoShredding")} />
+            <Deployed t={t}>
+              {s.retention.cryptoShredding ? t("common.enabled") : t("common.disabled")}
+            </Deployed>
           </SettingRow>
-          <SettingRow label={t("settings.defaultLocale")} hint={t("profile.timezoneHint")}>
-            <div className="flex flex-wrap items-center gap-2">
-              <Select
-                value={s.locale.defaultLocale}
-                className="w-[128px]"
-                options={[
-                  { value: "en", label: "English" },
-                  { value: "ar", label: "العربية" },
-                ]}
-              />
-              <Select
-                value={s.locale.timezone}
-                className="w-[168px]"
-                options={[
-                  { value: "Asia/Riyadh", label: "Asia/Riyadh (UTC+3)" },
-                  { value: "UTC", label: "UTC" },
-                ]}
-              />
-            </div>
+          {/* Two rows, not one. They were sharing a label and a hint about
+              timestamps, which described the timezone and not the language
+              it was printed beside. */}
+          <SettingRow label={t("settings.defaultLocale")}>
+            <Deployed t={t}>
+              {s.locale.defaultLocale === "ar" ? "العربية" : "English"}
+            </Deployed>
+          </SettingRow>
+          <SettingRow label={t("profile.timezone")} hint={t("profile.timezoneHint")}>
+            <Deployed t={t}>{s.locale.timezone}</Deployed>
           </SettingRow>
         </CardBody>
       </Card>
@@ -214,18 +216,34 @@ export default async function PlatformSettingsPage({
         <CardHead
           title={t("settings.mailDelivery")}
           dense
-          trailing={<StatusPill tone="ok" label={t("health.available")} />}
+          trailing={
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusPill tone="ok" label={t("health.available")} />
+              {/* The only thing on this screen that does something. The pass
+                  states below are as old as the last check, so re-running it
+                  is the difference between reporting a fact and reporting a
+                  memory. */}
+              <ActionButton
+                action={verifyMailboxesAction}
+                fields={{}}
+                locale={locale}
+                back={back}
+                label={t("settings.verifyMailboxes")}
+                disabled={!isSuperAdmin}
+                title={isSuperAdmin ? t("settings.verifyHint") : lri(t("settings.superAdminOnly"))}
+              />
+            </div>
+          }
         />
         <CardBody className="px-5 py-1">
           <SettingRow label={t("settings.transport")} hint={t("settings.transportHint")}>
-            <Select
-              value={s.mail.transport}
-              className="w-[180px]"
-              options={[
-                { value: "microsoft_graph", label: t("settings.microsoft_graph") },
-                { value: "smtp", label: t("settings.smtp") },
-              ]}
-            />
+            <Deployed t={t}>
+              {s.mail.transport === "smtp"
+                ? t("settings.smtp")
+                : s.mail.transport === "microsoft_graph"
+                  ? t("settings.microsoft_graph")
+                  : s.mail.transport}
+            </Deployed>
           </SettingRow>
           <SettingRow
             label={t("settings.accessPolicy")}
@@ -272,7 +290,12 @@ export default async function PlatformSettingsPage({
           title={t("settings.secrets")}
           dense
           trailing={
-            <Button size="sm" disabled={!isSuperAdmin} title={lri(t("settings.rotateHint"))}>
+            /* Drawn disabled with the reason, not wired: re-wrapping every
+               data encryption key is a management command with a tested
+               rollback, and the API exposes rotation per tenant rather than
+               platform-wide. A button here would either lie about what it
+               does or do it without the rollback. */
+            <Button size="sm" disabled title={lri(t("settings.rotateHint"))}>
               {t("settings.rotateMasterKey")}
             </Button>
           }
@@ -325,20 +348,14 @@ export default async function PlatformSettingsPage({
             <Tag tone="ok">{t("settings.restricted")}</Tag>
           </SettingRow>
           <SettingRow label={t("settings.concurrency")}>
-            <Select
-              value={String(s.capture.concurrency)}
-              className="w-[96px]"
-              options={[1, 2, 4, 8].map((n) => ({
-                value: String(n),
-                label: fmtNum(n, locale),
-              }))}
-            />
+            <Deployed t={t}>
+              <Num>{fmtNum(s.capture.concurrency, locale)}</Num>
+            </Deployed>
           </SettingRow>
         </CardBody>
       </Card>
 
-      <Note tone="accent">{t("settings.auditNote")}</Note>
-      <Note tone="neutral">{t("common.unsavedHint")}</Note>
+      <Note tone="neutral">{t("settings.auditNote")}</Note>
     </div>
   );
 }

@@ -393,3 +393,53 @@ export async function resetPasswordAction(form: FormData): Promise<void> {
 
   redirect(`/${locale}/login?reset=1`);
 }
+
+/* ── Accepting an invitation ───────────────────────────────────────────── */
+
+/**
+ * Set a password against an invitation token, which also signs you in.
+ *
+ * The same shape as the reset path, and for the same reason: the token in
+ * the link is the credential, so this is one of the few actions that runs
+ * unauthenticated and mints a session. It lives in `auth.ts` rather than
+ * with the other account actions because of that — everything in
+ * `accountActions.ts` assumes a session already exists.
+ *
+ * The routing afterwards is the server's. An operator account is compelled
+ * to hold a second factor (NFR-SEC-04), so accepting an operator invitation
+ * lands on the enrolment step rather than on a session; a portal user lands
+ * on the portal. Deciding that here would be a second copy of a rule the
+ * sign-in path already owns.
+ */
+export async function acceptInvitationAction(form: FormData): Promise<void> {
+  const locale = localeOf(form);
+  const token = String(form.get("token") ?? "");
+  const password = String(form.get("password") ?? "");
+  const confirm = String(form.get("confirm") ?? "");
+  const carry = `&token=${encodeURIComponent(token)}`;
+
+  if (password !== confirm) {
+    redirect(
+      failure(
+        `/${locale}/accept-invite`,
+        {
+          code: "password_mismatch",
+          message: "The two passwords do not match.",
+          messageAr: "كلمتا المرور غير متطابقتين.",
+        },
+        carry,
+      ),
+    );
+  }
+
+  const result = await callAuth<{ status: string; next: string }>(
+    "/auth/accept-invitation",
+    { token, password },
+  );
+
+  if (!result.ok || !result.data) {
+    redirect(failure(`/${locale}/accept-invite`, result.error, carry));
+  }
+
+  redirect(safeNext(locale, result.data.next));
+}

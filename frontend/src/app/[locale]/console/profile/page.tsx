@@ -10,29 +10,37 @@ import {
 } from "@/lib/data";
 import { fmtDate, fmtDateTime, fmtNum, lri, relative } from "@/lib/format";
 import {
-  Button,
   Card,
   CardBody,
   CardHead,
   cn,
   DataRow,
   DateText,
-  FieldLabel,
-  Input,
   Note,
   Num,
   SectionHead,
-  Select,
   SettingRow,
   Tag,
   TD,
   TH,
   TableWrap,
-  Toggle,
 } from "@/components/ui/primitives";
-import { IconDevice, IconKey, IconLock, IconUser } from "@/components/chrome/icons";
+import { IconKey, IconLock, IconUser } from "@/components/chrome/icons";
 import { mfaStep, TwoFactorSetting } from "@/components/domain/twoFactor";
-import { recoveryCodesOnce } from "@/lib/security";
+import { recoveryCodesOnce, reissueCodesAction } from "@/lib/security";
+import { ActionButton, ActionLink } from "@/components/domain/formShell";
+import {
+  ChangePasswordPanel,
+  Deployed,
+  IdentityForm,
+  PreferenceToggle,
+  PreferencesForm,
+  RevokeOthers,
+  SessionDevice,
+  SessionRevoke,
+} from "@/components/domain/accountForms";
+import { errorMessage } from "@/lib/formResult";
+import { revokeOtherSessionsAction } from "@/lib/accountActions";
 
 /* Your profile.
  *
@@ -70,6 +78,10 @@ export default async function ProfilePage({
   searchParams: Promise<{
     mfa?: string;
     mfaOff?: string;
+    /** Which account panel is open — only `password` so far, since the
+     *  identity and preference forms are always open and the two-factor
+     *  steps have `?mfa=` of their own. */
+    act?: string;
     error?: string;
     m?: string;
     mAr?: string;
@@ -77,7 +89,8 @@ export default async function ProfilePage({
 }) {
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
-  const { mfa: step, mfaOff, error, m, mAr } = await searchParams;
+  const query = await searchParams;
+  const { mfa: step, mfaOff, m, mAr } = query;
   const t = makeT(locale);
 
   const principal = await currentPrincipal();
@@ -89,6 +102,13 @@ export default async function ProfilePage({
   const unusedCodes = principal.recoveryCodesRemaining;
   const codes = await recoveryCodesOnce();
 
+  const back = `/${locale}/console/profile`;
+  const panel = query.act ?? "";
+  /* One query convention, two readers. `?error=` is written by every action
+     on this screen; `TwoFactorSetting` reads it for its own steps, and this
+     is the same message for the rest. */
+  const failed = errorMessage(locale, query, t("actions.failed"));
+
   return (
     <div className="flex flex-col gap-5">
       <SectionHead title={t("profile.title")} caption={t("profile.subtitle")} />
@@ -96,49 +116,29 @@ export default async function ProfilePage({
       {/* ── Identity ─────────────────────────────────────────────────── */}
       <Card>
         <CardHead title={t("profile.identity")} caption={t("profile.identityHint")} dense />
-        <CardBody className="flex flex-col gap-5 px-5 py-4 sm:flex-row sm:items-start">
-          <div className="flex shrink-0 items-center gap-3">
-            <span
-              aria-hidden
-              className="inline-flex size-14 items-center justify-center rounded-pill bg-accent-subtle font-mono text-head font-semibold text-accent-text"
-            >
-              {user.initials}
-            </span>
-            <div className="flex flex-col gap-1 sm:hidden">
-              <span className="display text-subhead">
-                {locale === "ar" ? user.nameAr : user.name}
+        <CardBody className="px-5 py-4">
+          <IdentityForm
+            user={user}
+            locale={locale}
+            t={t}
+            back={back}
+            error={panel === "identity" ? failed : undefined}
+          >
+            <div className="flex shrink-0 items-center gap-3">
+              <span
+                aria-hidden
+                className="inline-flex size-14 items-center justify-center rounded-pill bg-accent-subtle font-mono text-head font-semibold text-accent-text"
+              >
+                {user.initials}
               </span>
-              <Tag tone="accent">{t(`roles.${user.role}`)}</Tag>
-            </div>
-          </div>
-
-          <div className="grid min-w-0 flex-1 grid-cols-1 gap-4 sm:grid-cols-2">
-            <label className="flex flex-col gap-1.5">
-              <FieldLabel>{t("profile.displayName")}</FieldLabel>
-              <Input value={locale === "ar" ? user.nameAr : user.name} />
-            </label>
-            <label className="flex flex-col gap-1.5">
-              <FieldLabel>{t("login.email")}</FieldLabel>
-              <Input value={user.email} mono />
-            </label>
-            <div className="flex flex-col gap-1.5">
-              <FieldLabel>{t("users.role")}</FieldLabel>
-              {/* Not a Select. A user changing their own role is the first
-                  thing a permission model has to refuse, so the field shows
-                  the value and the lock rather than offering the control and
-                  rejecting it server-side. */}
-              <div className="flex h-8 items-center gap-2 rounded-sm border border-border-subtle bg-sunken px-2.5">
-                <IconLock className="size-3.5 shrink-0 text-muted" />
-                <span className="min-w-0 truncate text-ui text-ink-2">
-                  {t(`roles.${user.role}`)}
+              <div className="flex flex-col gap-1 sm:hidden">
+                <span className="display text-subhead">
+                  {locale === "ar" ? user.nameAr : user.name}
                 </span>
+                <Tag tone="accent">{t(`roles.${user.role}`)}</Tag>
               </div>
             </div>
-            <label className="flex flex-col gap-1.5">
-              <FieldLabel>{t("profile.jobTitle")}</FieldLabel>
-              <Input value={locale === "ar" ? "محلّلة أمن أولى" : "Senior security analyst"} />
-            </label>
-          </div>
+          </IdentityForm>
         </CardBody>
       </Card>
 
@@ -146,34 +146,14 @@ export default async function ProfilePage({
         {/* ── Preferences ────────────────────────────────────────────── */}
         <Card>
           <CardHead title={t("profile.preferences")} dense />
-          <CardBody className="px-5 py-1">
-            <SettingRow
-              label={t("profile.interfaceLanguage")}
-              hint={t("profile.interfaceLanguageHint")}
-            >
-              <Select
-                value={locale}
-                className="w-[128px]"
-                options={[
-                  { value: "en", label: "English" },
-                  { value: "ar", label: "العربية" },
-                ]}
-              />
-            </SettingRow>
-            <SettingRow label={t("profile.timezone")} hint={t("profile.timezoneHint")}>
-              <Select
-                value={user.timezone}
-                className="w-[168px]"
-                options={[
-                  { value: "Asia/Riyadh", label: "Asia/Riyadh (UTC+3)" },
-                  { value: "Asia/Dubai", label: "Asia/Dubai (UTC+4)" },
-                  { value: "UTC", label: "UTC" },
-                ]}
-              />
-            </SettingRow>
-            <SettingRow label={t("profile.numerals")} hint={t("profile.numeralsHint")}>
-              <Tag mono>{localeDefaults.numerals}</Tag>
-            </SettingRow>
+          <CardBody className="px-5 py-4">
+            <PreferencesForm user={user} locale={locale} t={t} back={back}>
+              {/* Not a field: the numeral system is deployment
+                  configuration, read back from the running process. */}
+              <SettingRow label={t("profile.numerals")} hint={t("profile.numeralsHint")}>
+                <Deployed t={t}>{localeDefaults.numerals}</Deployed>
+              </SettingRow>
+            </PreferencesForm>
           </CardBody>
         </Card>
 
@@ -192,7 +172,9 @@ export default async function ProfilePage({
                   </span>
                 </span>
               </div>
-              <Button size="sm">{t("profile.changePassword")}</Button>
+              <ActionLink href={`${back}?act=password`}>
+                {t("profile.changePassword")}
+              </ActionLink>
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 pt-1">
@@ -202,7 +184,21 @@ export default async function ProfilePage({
                   <Num>{t("profile.recoveryCodesLeft", { n: fmtNum(unusedCodes, locale) })}</Num>
                 </span>
               </span>
-              <Button size="sm">{t("profile.regenerateCodes")}</Button>
+              {/* Codes are spent one at a time, and an operator may not
+                  disable the factor to get a new set (NFR-SEC-04), so
+                  reissuing is the only route to more. Issuing retires the
+                  unused old ones, which the hint beside it says. */}
+              <ActionButton
+                action={reissueCodesAction}
+                fields={{}}
+                locale={locale}
+                back={back}
+                label={t("profile.regenerateCodes")}
+                disabled={!principal.mfa.enrolled}
+                title={
+                  principal.mfa.enrolled ? t("profile.regenerateHint") : t("profile.enrolFirst")
+                }
+              />
             </div>
           </CardBody>
         </Card>
@@ -218,11 +214,31 @@ export default async function ProfilePage({
           devices={devices}
           step={mfaStep(step)}
           codes={codes}
-          error={error ? (locale === "ar" ? mAr || m : m) || t("auth.signInFailed") : undefined}
+          /* A failure, and one of this card's. Every action on this screen
+             writes the same three `?error=` keys, so the `mfa` marker is
+             what says whose refusal it is — without it, a rejected password
+             change was also reported here, beside a control that had
+             nothing to do with it. Both halves are needed: `?mfa=codes` is
+             a success and carries no error at all. */
+          error={
+            query.error && query.mfa !== undefined
+              ? (locale === "ar" ? mAr || m : m) || t("auth.signInFailed")
+              : undefined
+          }
           justDisabled={mfaOff !== undefined}
           returnTo={`/${locale}/console/profile`}
         />
       </div>
+
+      {panel === "password" ? (
+        <ChangePasswordPanel
+          locale={locale}
+          t={t}
+          back={back}
+          closeHref={back}
+          error={failed}
+        />
+      ) : null}
 
       {/* ── Sessions ─────────────────────────────────────────────────── */}
       <Card>
@@ -230,11 +246,7 @@ export default async function ProfilePage({
           title={t("profile.sessions")}
           caption={t("profile.sessionsHint")}
           dense
-          trailing={
-            <Button size="sm" variant="danger">
-              {t("profile.signOutOthers")}
-            </Button>
-          }
+          trailing={<RevokeOthers locale={locale} t={t} back={back} />}
         />
         <CardBody pad={false} className="px-2 py-2">
           <TableWrap minWidth="760px">
@@ -255,18 +267,7 @@ export default async function ProfilePage({
               {sessions.map((s) => (
                 <tr key={s.id}>
                   <TD>
-                    <span className="flex items-center gap-2.5">
-                      <IconDevice className="size-[17px] shrink-0 text-ink-3" />
-                      <span className="flex min-w-0 flex-col">
-                        <span className="flex flex-wrap items-center gap-1.5">
-                          <span className="truncate text-ui text-ink">{s.device}</span>
-                          {s.current ? <Tag tone="accent">{t("profile.thisSession")}</Tag> : null}
-                        </span>
-                        <span className="truncate text-meta text-ink-3">
-                          {s.browser} · {locale === "ar" ? s.locationAr : s.location}
-                        </span>
-                      </span>
-                    </span>
+                    <SessionDevice session={s} locale={locale} t={t} />
                   </TD>
                   <TD className="hidden md:table-cell">
                     <span className="ident text-meta text-ink-2">{s.ip}</span>
@@ -284,13 +285,7 @@ export default async function ProfilePage({
                         signing yourself out from a row that looks like six
                         others is a trap, and "sign out" lives in the account
                         menu where it is expected. */}
-                    {s.current ? (
-                      <span className="text-meta text-muted">—</span>
-                    ) : (
-                      <Button size="sm" variant="quiet">
-                        {t("profile.signOutSession")}
-                      </Button>
-                    )}
+                    <SessionRevoke session={s} locale={locale} t={t} back={back} />
                   </TD>
                 </tr>
               ))}
@@ -353,12 +348,24 @@ export default async function ProfilePage({
                   </TD>
                   <TD align="center">
                     <span className="inline-flex justify-center">
-                      <Toggle on={p.inApp} label={`${p.label} — ${t("profile.inApp")}`} />
+                      <PreferenceToggle
+                        pref={p}
+                        channel="inApp"
+                        locale={locale}
+                        t={t}
+                        back={back}
+                      />
                     </span>
                   </TD>
                   <TD align="center">
                     <span className="inline-flex justify-center">
-                      <Toggle on={p.email} label={`${p.label} — ${t("profile.email")}`} />
+                      <PreferenceToggle
+                        pref={p}
+                        channel="email"
+                        locale={locale}
+                        t={t}
+                        back={back}
+                      />
                     </span>
                   </TD>
                   <TD align="end">
@@ -418,15 +425,27 @@ export default async function ProfilePage({
               </DataRow>
             </dl>
             <div className={cn("flex flex-wrap gap-2 border-t border-border-subtle pt-3")}>
-              <Button size="sm" variant="danger">
-                {t("profile.signOutAll")}
-              </Button>
+              {/* "Everywhere else", not "everywhere": the endpoint spares
+                  the caller's own session, because a control that signs you
+                  out of the page you pressed it on cannot report what it
+                  did. */}
+              <ActionButton
+                action={revokeOtherSessionsAction}
+                fields={{}}
+                locale={locale}
+                back={back}
+                label={t("profile.signOutAll")}
+                variant="danger"
+                title={t("profile.signOutAllHint")}
+              />
             </div>
           </CardBody>
         </Card>
       </div>
 
-      <Note tone="neutral">{t("common.unsavedHint")}</Note>
+      {/* A refusal that belongs to no open panel — a revoked session that
+          was already gone, a locked notification — lands here. */}
+      {failed && !panel ? <Note tone="bad">{failed}</Note> : null}
     </div>
   );
 }

@@ -351,20 +351,26 @@ f.remove();
 
 ## Wiring it to the real API
 
-`lib/data.ts` is the only seam. Each function there becomes a `fetch` against
-`/api/v1/` (wrapped in TanStack Query on the client) and **no screen changes**.
-The filtering and sorting semantics defined in that file are the contract the
-API needs to satisfy.
+**Already done for every read.** `lib/data.ts` is the single seam and is
+100% API-backed against `/api/v1/`. There are no mock modules — `src/lib/mock/`
+no longer exists. Screens are server components that await `data.ts`; nothing
+fetches on the client.
 
-Two notes carried in the code:
+Two properties carried in the code:
 
 - `tenantId` arguments narrow a view. They are **not** the security control —
   isolation is PostgreSQL row-level security, server-side (FR-TEN-03).
 - `portalCase()` strips internal comments, agent runs and provider
   correspondence centrally, so no portal screen can leak by forgetting to.
 
+**Writes are a slice at a time.** See **`docs/Wiring_Status.md`** for what is
+connected, what is not, the conventions a new action has to follow, and the
+things that are read-only on purpose. Run `python docs/wiring_audit.py` from
+the repo root to regenerate the endpoint-by-endpoint picture.
+
 `lib/format.ts` pins `NOW` to a fixed timestamp so relative ages ("2h ago")
-stay stable during a presentation. Swap it for `Date.now()` when the API lands.
+stay stable during a presentation. Swap it for `Date.now()` before a real
+deployment.
 
 ## Deviations from the Tech Stack ADR
 
@@ -381,11 +387,13 @@ stay stable during a presentation. Swap it for `Date.now()` when the API lands.
   nothing useful to stream ahead of it. Every other route prerenders — do not
   add the flag to a route that takes no `searchParams`, where it is a no-op
   that implies the page is dynamic when it is not.
-- **No TanStack Query yet** — nothing fetches. Add it with the real API.
+- **No TanStack Query** — every read is a server component awaiting
+  `lib/data.ts`, and every write is a server action, so nothing fetches on
+  the client. Add it only if a screen needs client-side revalidation.
 
 ## Re-branding
 
-Replace `src/lib/mock/tenants.ts` for the operator name, mailboxes and all four
-tenants, and `src/lib/mock/people.ts` for the staff and portal users those
-screens list. Tenant marks are two-letter blocks standing in for logo files;
-swap `TenantMark` for an `<img>` when you have real assets.
+The operator name, mailboxes, tenants and people all come from the API now,
+seeded by `backend/apps/common/management/commands/seed_demo.py` — edit that
+and re-run `manage.py seed_demo`. Tenant marks are two-letter blocks standing
+in for logo files; swap `TenantMark` for an `<img>` when you have real assets.

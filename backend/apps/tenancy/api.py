@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -39,6 +40,11 @@ class TenantOut(CamelSchema):
     sector_ar: str
     tier: str
     lifecycle: str
+    #: Where this tenant may legally go next (FR-TEN-05). Declared here as
+    #: well as built in `tenant_summary`, because the response is filtered
+    #: through this schema — a key the schema does not name is dropped on
+    #: the way out, silently.
+    lifecycle_options: list[str] = []
     mark: str
     accent: str
     open_cases: int
@@ -120,8 +126,13 @@ class BrandAuthIn(CamelSchema):
     authorising_party_ar: str = ""
     document_name: str
     document_sha256: str = ""
-    effective_from: str
-    expires_at: str | None = None
+    # Dates, not strings. Declared as `str` these reached a DateField
+    # unparsed: the row saved (Django coerces on the way in) and then
+    # `is_valid()` compared a str to a date and raised, so the endpoint
+    # answered 500 having already written the record. Typed properly, a
+    # malformed date is a 422 naming the field and nothing is written.
+    effective_from: date
+    expires_at: date | None = None
 
 
 class LifecycleIn(CamelSchema):
@@ -166,6 +177,9 @@ def tenant_summary(tenant: Tenant) -> dict[str, Any]:
         "sectorAr": tenant.sector_ar,
         "tier": tenant.package.tier,
         "lifecycle": tenant.lifecycle,
+        # The legal next states, from the service that owns the table. The
+        # screen draws the control; the service decides what it may offer.
+        "lifecycleOptions": services.permitted_lifecycles(tenant),
         "mark": tenant.mark,
         "accent": tenant.accent,
         "openCases": open_cases.count(),

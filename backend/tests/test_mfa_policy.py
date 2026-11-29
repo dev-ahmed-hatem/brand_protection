@@ -377,3 +377,42 @@ def test_a_client_admin_cannot_reach_another_tenant(
     assert response.status_code == 404
     tenant_a.refresh_from_db()
     assert tenant_a.mfa_required is False
+
+
+# ── Keeping a factor usable ───────────────────────────────────────────────
+
+
+@pytest.mark.django_db
+def test_recovery_codes_can_be_reissued(analyst):
+    """Codes get spent, and an operator cannot stand the control down to
+    replace them.
+
+    Eight codes, each good once. Without a way to issue more, an operator
+    who has used most of them has to disable MFA and enrol again — and
+    NFR-SEC-04 says they may not disable it at all, so the honest reading is
+    that they had no route. This is that route.
+    """
+    enrol(analyst)
+    client = Client()
+    first = set(services.reissue_recovery_codes(client.request().wsgi_request, analyst))
+
+    assert len(first) == 8
+    assert analyst.recovery_codes.filter(used_at__isnull=True).count() == 8
+
+    second = set(services.reissue_recovery_codes(client.request().wsgi_request, analyst))
+
+    # A fresh set, and only one set live: a sheet somebody has lost
+    # confidence in stops working when its replacement is issued.
+    assert not (first & second)
+    assert analyst.recovery_codes.filter(used_at__isnull=True).count() == 8
+
+
+@pytest.mark.django_db
+def test_reissue_is_refused_without_a_second_factor(client_admin_a):
+    """There is nothing to recover from yet.
+
+    A portal user who has not enrolled has no factor to lose, so a set of
+    recovery codes would be a second password rather than a backup.
+    """
+    with pytest.raises(Conflict):
+        services.reissue_recovery_codes(Client().request().wsgi_request, client_admin_a)

@@ -19,9 +19,16 @@ import {
   StateChip,
   TableWrap,
   TD,
+  Textarea,
   TH,
 } from "@/components/ui/primitives";
 import { CapturedPageMock } from "@/components/domain/evidence";
+import { ActionButton } from "@/components/domain/formShell";
+import {
+  portalCommentAction,
+  portalConfirmRemediationAction,
+} from "@/lib/portalActions";
+import { errorMessage } from "@/lib/formResult";
 
 /* No `generateStaticParams`: nothing on this route is prerendered. The ids
    are per-tenant data behind an authenticated endpoint, so there is no
@@ -43,8 +50,13 @@ export const instant = false;
 
 export default async function PortalCaseDetail({
   params,
+  searchParams,
 }: {
   params: Promise<{ locale: string; id: string }>;
+  /* A refusal from the last attempt at one of the two writes, in the
+     backend's own words. No client state: the message is linkable and
+     survives a reload. */
+  searchParams: Promise<{ error?: string; m?: string; mAr?: string }>;
 }) {
   const { locale, id } = await params;
   if (!isLocale(locale)) notFound();
@@ -52,6 +64,9 @@ export default async function PortalCaseDetail({
   if (!kase) notFound();
 
   const t = makeT(locale);
+  const query = await searchParams;
+  const back = `/${locale}/portal/cases/${encodeURIComponent(id)}`;
+  const failed = errorMessage(locale, query, t("actions.failed"));
   const confirmed = Boolean(kase.remediationConfirmedBy);
   const canConfirm = kase.state === "resolved_removed" && !confirmed;
 
@@ -66,6 +81,8 @@ export default async function PortalCaseDetail({
 
   return (
     <div className="flex flex-col gap-5">
+      {failed ? <Note tone="bad">{failed}</Note> : null}
+
       <nav className="flex items-center gap-1.5 text-body text-ink-3">
         <Link href={`/${locale}/portal/cases`} className="hover:text-ink hover:underline">
           {t("portal.yourCases")}
@@ -90,11 +107,22 @@ export default async function PortalCaseDetail({
               </p>
             </div>
 
+            {/* One click, no panel. The whole content of the decision is
+                "we have checked, it is gone" — asking for a sentence would
+                get "ok" typed into a box. Offered only on a case the
+                operator has already marked removed, which is the sequence
+                that makes the client's confirmation mean something
+                (FR-POR-06). */}
             {canConfirm ? (
               <div className="flex shrink-0 flex-col items-end gap-1.5">
-                <Button variant="primary" size="sm">
-                  {t("portal.confirmRemediation")}
-                </Button>
+                <ActionButton
+                  action={portalConfirmRemediationAction}
+                  fields={{ caseId: kase.id }}
+                  locale={locale}
+                  back={back}
+                  label={t("portal.confirmRemediation")}
+                  variant="primary"
+                />
                 <p className="max-w-[30ch] text-end text-meta leading-snug text-ink-3">
                   {t("portal.confirmHint")}
                 </p>
@@ -255,22 +283,39 @@ export default async function PortalCaseDetail({
             <p className="py-2 text-ui text-ink-3">{t("common.noResults")}</p>
           )}
 
-          <div className="flex flex-col gap-2 border-t border-border pt-4">
+          {/* No visibility choice, unlike the operator's version of this
+              form: the endpoint records every tenant comment as
+              client-visible whatever is sent, because a client cannot write
+              an internal note. Offering the choice and ignoring it would be
+              worse than not offering it. */}
+          <form
+            action={portalCommentAction}
+            className="flex flex-col gap-2 border-t border-border pt-4"
+          >
+            <input type="hidden" name="locale" value={locale} />
+            <input type="hidden" name="return" value={back} />
+            <input type="hidden" name="caseId" value={kase.id} />
+
             <label className="label" htmlFor="portal-comment">
               {t("portal.addComment")}
             </label>
-            <textarea
+            <Textarea
               id="portal-comment"
+              name="body"
               rows={3}
-              className="w-full rounded-sm border border-border-strong bg-surface px-3 py-2 text-ui text-ink placeholder:text-muted"
-              placeholder={t("portal.commentHint")}
+              required
+              maxLength={2000}
+              ariaDescribedBy="portal-comment-hint"
             />
+            <p id="portal-comment-hint" className="text-meta leading-snug text-ink-3">
+              {t("portal.commentVisible")}
+            </p>
             <div className="flex justify-end">
-              <Button variant="primary" size="sm">
+              <Button type="submit" variant="primary" size="sm">
                 {t("caseDetail.addComment")}
               </Button>
             </div>
-          </div>
+          </form>
         </CardBody>
       </Card>
     </div>

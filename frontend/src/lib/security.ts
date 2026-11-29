@@ -119,6 +119,39 @@ export async function acknowledgeCodesAction(form: FormData): Promise<void> {
   redirect(back);
 }
 
+/**
+ * Issue a fresh set of recovery codes, retiring the unused old ones.
+ *
+ * Lands on the same `?mfa=codes` step the enrolment path ends on, through
+ * the same httpOnly cookie, because it is the same screen showing the same
+ * thing once: the codes are stored as keyed hashes and there is no second
+ * chance to read them. Putting them in a query string instead would write
+ * them to browser history, to a referrer header and to every proxy log on
+ * the way.
+ */
+export async function reissueCodesAction(form: FormData): Promise<void> {
+  const locale = localeOf(form);
+  const back = safeReturn(locale, form.get("return"));
+
+  let codes: string[];
+  try {
+    const result = await post<{ recoveryCodes: string[] }>("/me/recovery-codes");
+    codes = result.recoveryCodes;
+  } catch (error) {
+    redirect(failure(back, error));
+  }
+
+  const store = await cookies();
+  store.set(CODES_COOKIE, JSON.stringify(codes), {
+    httpOnly: true,
+    sameSite: "strict",
+    path: "/",
+    maxAge: 60 * 15,
+  });
+
+  redirect(`${back}?mfa=codes`);
+}
+
 /* ── Turning it off ────────────────────────────────────────────────────── */
 
 /**
@@ -165,7 +198,12 @@ export async function setTenantMfaPolicyAction(form: FormData): Promise<void> {
   try {
     await post(`/tenants/${encodeURIComponent(tenantId)}/mfa-policy`, { required });
   } catch (error) {
-    redirect(failure(back, error));
+    /* `&mfa=policy` marks the refusal as this card's. The profile screens
+       show an `?error=` on the two-factor card only when it carries an
+       `mfa` marker, because every other action on those screens writes the
+       same three keys. `mfaStep` does not recognise "policy", so it opens
+       no step — the marker is only an owner's name on the message. */
+    redirect(failure(back, error, "&mfa=policy"));
   }
 
   redirect(back);

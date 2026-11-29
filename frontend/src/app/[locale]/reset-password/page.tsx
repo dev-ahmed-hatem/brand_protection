@@ -24,7 +24,17 @@ import { IconCheck } from "@/components/chrome/icons";
 
 export const instant = false;
 
-const POLICY = ["policyLength", "policyClasses", "policyBreach", "policyReuse"] as const;
+/* Exactly what `AUTH_PASSWORD_VALIDATORS` enforces, in the order the
+   validators run. It used to claim fourteen characters, a breach corpus
+   and a five-password history: the first was stricter than the rule, and
+   the other two were checks nothing performed. A policy list is a promise
+   about what will be refused, so it has to match what refuses. */
+const POLICY = [
+  "policyLength",
+  "policyNotCommon",
+  "policyNotNumeric",
+  "policyNotPersonal",
+] as const;
 
 export default async function ResetPasswordPage({
   params,

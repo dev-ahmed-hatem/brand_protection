@@ -109,6 +109,49 @@ export function failure(to: string, error: unknown, extra = ""): string {
   return `${to}${to.includes("?") ? "&" : "?"}${query.toString()}${extra}`;
 }
 
+/**
+ * The destination for an action this layer refused itself.
+ *
+ * Almost every refusal belongs to the server, and `failure` carries its
+ * wording. A few do not: confirming a new password twice is a defence
+ * against a typo in a field nobody can read back, and the backend has no
+ * opinion about it because it only ever receives one copy. Rather than
+ * invent an error shape for those, they travel as the same three keys the
+ * screens already know how to render — so a local refusal and a server one
+ * look identical where they are read, which is the point.
+ *
+ * The code is `refused` rather than `error` so the two are still
+ * distinguishable in a log or a shared link.
+ */
+export function refuse(
+  to: string,
+  message: string,
+  messageAr: string,
+  extra = "",
+): string {
+  const query = new URLSearchParams({ error: "refused", m: message, mAr: messageAr });
+  return `${to}${to.includes("?") ? "&" : "?"}${query.toString()}${extra}`;
+}
+
+/**
+ * The same path, viewed in another language.
+ *
+ * Every route in this app is `/<locale>/…`, so switching the language a
+ * screen is rendered in means rewriting the first segment and nothing else.
+ * Used after a profile save that changed the stored language preference:
+ * leaving the user on the English page having just chosen Arabic looks like
+ * the save did not take.
+ *
+ * Only the leading segment is touched, and only when it is a locale we
+ * recognise — a path that does not start with one is returned unchanged
+ * rather than guessed at.
+ */
+export function swapLocale(path: string, locale: Locale): string {
+  const [first, ...rest] = path.replace(/^\//, "").split("/");
+  if (!isLocale(first)) return path;
+  return `/${[locale, ...rest].join("/")}`;
+}
+
 /** The `?error=&m=&mAr=` a failed action left behind, as one string to show.
  *
  *  Returns undefined when the page was not reached from a failure, so a

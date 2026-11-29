@@ -154,6 +154,11 @@ class MfaDeviceOut(CamelSchema):
     primary: bool
 
 
+class AcceptInviteIn(CamelSchema):
+    token: str
+    password: str
+
+
 class InviteIn(CamelSchema):
     email: str
     name: str
@@ -398,6 +403,30 @@ def reset_password(request: HttpRequest, payload: ResetPasswordIn):  # type: ign
     return {"ok": True}
 
 
+@auth_router.post("/accept-invitation", response=SignInOut, auth=None)
+def accept_invitation(request: HttpRequest, payload: AcceptInviteIn):  # type: ignore[no-untyped-def]
+    """Set a password against an invitation token, then sign in.
+
+    Unauthenticated, like the reset path and for the same reason: the token
+    is the credential. The invitation decides the role, the scope and the
+    tenant — accepting one must not be a way to choose your own.
+
+    Signing in afterwards rather than returning to the sign-in screen: the
+    person has just proved they hold the invitation and chosen a password,
+    and asking them to type it again immediately is ceremony. It goes
+    through the same :func:`start_session` the password path uses, so an
+    operator account lands on the enrolment step it is compelled to
+    complete rather than on a full session (NFR-SEC-04).
+    """
+    user = services.accept_invitation(payload.token, password=payload.password)
+    result = services.start_session(request, user)
+    return {
+        "status": result.status,
+        "methods": list(result.methods),
+        "next": _landing(result.status, result.user),
+    }
+
+
 @auth_router.post("/sign-out", response=Ok, auth=None)
 def sign_out(request: HttpRequest):  # type: ignore[no-untyped-def]
     services.sign_out(request)
@@ -557,6 +586,18 @@ def confirm_mfa_device(request: HttpRequest, payload: EnrolConfirmIn):  # type: 
     codes = services.confirm_totp_enrolment(
         request, current_user(request), device_id=payload.device_id, code=payload.code
     )
+    return {"recoveryCodes": codes}
+
+
+@me_router.post("/recovery-codes", response=EnrolConfirmOut)
+def reissue_recovery_codes(request: HttpRequest):  # type: ignore[no-untyped-def]
+    """A fresh set of recovery codes for your own account.
+
+    Returned once, in plaintext, and stored only as keyed hashes — the same
+    contract as enrolment, and the reason the screen that shows them says
+    there is no second chance to read them.
+    """
+    codes = services.reissue_recovery_codes(request, current_user(request))
     return {"recoveryCodes": codes}
 
 

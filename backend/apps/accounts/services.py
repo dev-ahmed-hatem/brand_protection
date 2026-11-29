@@ -219,6 +219,20 @@ def begin_sign_in(request: HttpRequest, *, email: str, password: str) -> SignInR
         )
 
     assert isinstance(user, User)
+    return start_session(request, user)
+
+
+def start_session(request: HttpRequest, user: User) -> SignInResult:
+    '''What happens once an identity is established, whatever established it.
+
+    Split out of :func:`begin_sign_in` because a password is not the only
+    way to arrive here: accepting an invitation also proves who somebody is
+    and also has to decide whether a second factor is outstanding. Leaving
+    that decision in the password path would have meant a second copy of
+    the MFA routing on the invitation path — and the copy that forgets
+    NFR-SEC-04 is the one that silently hands an operator a full session.
+    '''
+    email = user.email
 
     if not mfa_required_for(user):
         _complete_sign_in(request, user)
@@ -360,6 +374,45 @@ def confirm_totp_enrolment(
     codes = _mint_recovery_codes(user)
 
     _audit_auth("auth.mfa_enrolled", "تسجيل التحقق بخطوتين", user=user, request=request)
+    return codes
+
+
+@transaction.atomic
+def reissue_recovery_codes(request: HttpRequest, user: User) -> list[str]:
+    """Mint a fresh set of recovery codes, invalidating the unused old ones.
+
+    Needed because codes get spent. Eight are issued at enrolment and each
+    works once, so a user who has travelled with a dead phone twice is two
+    codes from having no way back into their own account. Without this the
+    only route to a new set is to disable the second factor and enrol again
+    — which an operator may not do at all (NFR-SEC-04), and which anyone
+    else should not have to do, because it means briefly standing the
+    control down in order to maintain it.
+
+    Unused codes are destroyed as the new ones are made, by
+    :func:`_mint_recovery_codes`. That is the honest behaviour: a printed
+    sheet somebody has lost confidence in stops working the moment its
+    replacement is issued, rather than both sets being live.
+
+    Refused for an account with no second factor, because recovery codes
+    recover from the loss of one. Not a capability check — this is the
+    caller's own account, and the only question is whether it has a factor
+    to recover.
+    """
+    if not user.mfa_enrolled:
+        raise Conflict(
+            "Enrol a second factor before issuing recovery codes.",
+            message_ar="سجّل عامل تحقق ثانياً قبل إصدار رموز الاسترداد.",
+        )
+
+    codes = _mint_recovery_codes(user)
+    _audit_auth(
+        "auth.recovery_codes_reissued",
+        "إعادة إصدار رموز الاسترداد",
+        user=user,
+        request=request,
+        detail={"count": len(codes)},
+    )
     return codes
 
 
@@ -849,13 +902,47 @@ def invite_user(
     ttl_days: int = 7,
 ) -> tuple[Invitation, str]:
     email = email.strip().lower()
-    if User.objects.filter(email=email).exists():
-        raise Conflict(f"{email} already has an account", field="email")
 
     if scope == "tenant" and not tenant_id:
         raise ValidationFailed("A portal user must belong to a tenant", field="tenantId")
     if scope == "operator" and tenant_id:
         raise ValidationFailed("An operator user is not scoped to a tenant", field="tenantId")
+
+    # An invitation creates the person, not just the token. Without a row
+    # here an invited colleague is invisible on the user list until they
+    # happen to accept — so the administrator who sent it has no way to see
+    # that they did, to chase them, or to withdraw it. The row carries no
+    # usable password and cannot sign in (`accept_invitation` sets one), and
+    # the status is what the list renders.
+    existing = User.objects.filter(email=email).first()
+    if existing is not None and existing.status != UserStatus.INVITED:
+        raise Conflict(f"{email} already has an account", field="email")
+
+    if existing is None:
+        user = User(
+            email=email,
+            name=name,
+            name_ar=name_ar,
+            role=role,
+            scope=scope,
+            tenant_id=tenant_id,
+            status=UserStatus.INVITED,
+        )
+        user.set_unusable_password()
+        user.save()
+    else:
+        # Re-inviting somebody who has not accepted is how an invitation is
+        # resent: the details are corrected to whatever was sent this time,
+        # and the old token stops working because a new one replaces it.
+        existing.name = name or existing.name
+        existing.name_ar = name_ar or existing.name_ar
+        existing.role = role
+        existing.scope = scope
+        existing.tenant_id = tenant_id
+        existing.save(
+            update_fields=["name", "name_ar", "role", "scope", "tenant", "updated_at"]
+        )
+        Invitation.objects.filter(email=email, accepted_at__isnull=True).delete()
 
     token = crypto.new_token()
     invitation = Invitation.objects.create(
@@ -895,19 +982,52 @@ def accept_invitation(token: str, *, password: str) -> User:
             message_ar="رابط الدعوة لم يعد صالحاً.",
         )
 
+    assert_password_allowed(
+        password,
+        user=User(email=invitation.email, name=invitation.name),
+        field="password",
+    )
+
     # Role, scope and tenant come from the invitation, never from the request:
     # accepting an invitation must not be a way to choose your own role.
-    user = User.objects.create_user(
-        email=invitation.email,
-        password=password,
-        name=invitation.name,
-        name_ar=invitation.name_ar,
-        role=invitation.role,
-        scope=invitation.scope,
-        tenant_id=invitation.tenant_id,
-        status=UserStatus.ACTIVE,
-        is_staff=invitation.role in {Role.SUPER_ADMIN, Role.OPERATOR_ADMIN},
-    )
+    #
+    # The account already exists — `invite_user` created it as `invited` so
+    # the administrator could see it — so this activates that row rather
+    # than making a second one. An invitation issued before that was true
+    # has no row, and is still honoured by creating one.
+    user = User.objects.filter(email=invitation.email).first()
+    is_staff = invitation.role in {Role.SUPER_ADMIN, Role.OPERATOR_ADMIN}
+
+    if user is None:
+        user = User.objects.create_user(
+            email=invitation.email,
+            password=password,
+            name=invitation.name,
+            name_ar=invitation.name_ar,
+            role=invitation.role,
+            scope=invitation.scope,
+            tenant_id=invitation.tenant_id,
+            status=UserStatus.ACTIVE,
+            is_staff=is_staff,
+        )
+    else:
+        if user.status != UserStatus.INVITED:
+            raise Conflict(
+                "That account has already been set up.",
+                message_ar="تمّ إعداد هذا الحساب مسبقاً.",
+            )
+        user.set_password(password)
+        user.role = invitation.role
+        user.scope = invitation.scope
+        user.tenant_id = invitation.tenant_id
+        user.status = UserStatus.ACTIVE
+        user.is_staff = is_staff
+        user.save(
+            update_fields=[
+                "password", "role", "scope", "tenant", "status", "is_staff", "updated_at",
+            ]
+        )
+
     invitation.accepted_at = timezone.now()
     invitation.save(update_fields=["accepted_at"])
     return user
@@ -936,6 +1056,37 @@ def request_password_reset(email: str, *, request: HttpRequest | None = None) ->
     return token
 
 
+def assert_password_allowed(password: str, *, user: User, field: str) -> None:
+    """Apply ``AUTH_PASSWORD_VALIDATORS`` before a password is accepted.
+
+    Django's validators are not a model constraint and not a hook on
+    :meth:`set_password` — they run where something calls
+    :func:`validate_password`, which in a normal Django project is a form.
+    This project has no forms: every password arrives as JSON at an endpoint,
+    so without this the twelve-character minimum, the common-password list
+    and the all-numeric check configured in settings govern nothing but the
+    `createsuperuser` prompt. A policy that is declared and not enforced is
+    worse than no policy, because the settings file reads as an assurance.
+
+    Raised as a :class:`ValidationFailed` carrying the validators' own
+    English wording, which names the rule that was broken — "This password
+    is too short. It must contain at least 12 characters." is actionable in
+    a way that "invalid password" is not. ``field`` is the form field the
+    message belongs beside, so the screen can put it there.
+    """
+    from django.contrib.auth.password_validation import validate_password
+    from django.core.exceptions import ValidationError as DjangoValidationError
+
+    try:
+        validate_password(password, user=user)
+    except DjangoValidationError as exc:
+        raise ValidationFailed(
+            " ".join(exc.messages),
+            message_ar="كلمة المرور الجديدة لا تستوفي سياسة كلمات المرور.",
+            field=field,
+        ) from exc
+
+
 @transaction.atomic
 def reset_password(token: str, *, password: str) -> User:
     row = PasswordResetToken.objects.filter(
@@ -948,6 +1099,7 @@ def reset_password(token: str, *, password: str) -> User:
         )
 
     user = row.user
+    assert_password_allowed(password, user=user, field="password")
     user.set_password(password)
     user.save(update_fields=["password", "updated_at"])
 
@@ -978,6 +1130,7 @@ def change_password(user: User, *, current: str, new: str, request: HttpRequest)
             message_ar="كلمة المرور الحالية غير صحيحة.",
             field="currentPassword",
         )
+    assert_password_allowed(new, user=user, field="newPassword")
     user.set_password(new)
     user.save(update_fields=["password", "updated_at"])
     revoke_all_sessions(user, reason="password_changed", except_key=request.session.session_key)

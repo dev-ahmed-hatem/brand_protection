@@ -996,24 +996,65 @@ export function Select({
   );
 }
 
-export function Toggle({ on, label }: { on: boolean; label: string }) {
+export function Toggle({
+  on,
+  label,
+  submit,
+  disabled,
+  title,
+}: {
+  on: boolean;
+  label: string;
+  /** Render as the submit control of the form around it, which is how a
+   *  switch changes something without any JavaScript. Left off where the
+   *  value is genuinely read-only — a deployment setting the screen is
+   *  reporting rather than offering — because a <span> cannot be pressed
+   *  and so cannot promise anything. */
+  submit?: boolean;
+  disabled?: boolean;
+  title?: string;
+}) {
+  const shape = cn(
+    "t-fast relative inline-block h-5 w-9 shrink-0 rounded-pill border",
+    on ? "border-transparent bg-accent" : "border-border bg-inset",
+    disabled ? "cursor-not-allowed opacity-55" : "cursor-pointer",
+  );
+  const knob = (
+    <span
+      className={cn(
+        "absolute top-[2px] start-[2px] size-[14px] rounded-full bg-white shadow-xs transition-transform duration-150",
+        on && "translate-x-[16px] rtl:-translate-x-[16px]",
+      )}
+    />
+  );
+
+  if (submit) {
+    return (
+      <button
+        type="submit"
+        role="switch"
+        aria-checked={on}
+        aria-label={label}
+        disabled={disabled}
+        title={title}
+        className={cn(shape, "tap")}
+      >
+        {knob}
+      </button>
+    );
+  }
+
   return (
     <span
       role="switch"
       aria-checked={on}
       aria-label={label}
+      aria-disabled={disabled || undefined}
+      title={title}
       tabIndex={0}
-      className={cn(
-        "t-fast relative inline-block h-5 w-9 shrink-0 cursor-pointer rounded-pill border",
-        on ? "border-transparent bg-accent" : "border-border bg-inset",
-      )}
+      className={shape}
     >
-      <span
-        className={cn(
-          "absolute top-[2px] start-[2px] size-[14px] rounded-full bg-white shadow-xs transition-transform duration-150",
-          on && "translate-x-[16px] rtl:-translate-x-[16px]",
-        )}
-      />
+      {knob}
     </span>
   );
 }

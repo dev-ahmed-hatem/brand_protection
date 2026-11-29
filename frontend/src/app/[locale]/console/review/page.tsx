@@ -19,9 +19,8 @@ import {
   StateChip,
   TenantMark,
 } from "@/components/ui/primitives";
+import { ActionButton, ActionLink } from "@/components/domain/formShell";
 import {
-  ActionButton,
-  ActionLink,
   EscalationDecisionPanel,
   InterpretReplyPanel,
   RejectDraftPanel,

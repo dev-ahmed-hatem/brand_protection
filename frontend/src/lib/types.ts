@@ -104,6 +104,11 @@ export interface Tenant {
   sectorAr: string;
   tier: PackageTier;
   lifecycle: TenantLifecycle;
+  /** Where this tenant may legally go next, computed by the service that
+   *  owns the transition table (FR-TEN-05). Empty for a closed tenant:
+   *  closing is final, because a closed tenant may have been crypto-shredded
+   *  and there is nothing to reopen into. */
+  lifecycleOptions: TenantLifecycle[];
   /** Two-letter mark used in place of a logo file. */
   mark: string;
   accent: string;

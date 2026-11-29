@@ -39,9 +39,8 @@ import {
   HistoryPanel,
   ScorePanel,
 } from "@/components/domain/evidence";
+import { ActionButton, ActionLink } from "@/components/domain/formShell";
 import {
-  ActionButton,
-  ActionLink,
   CommentPanel,
   DraftTakedownPanel,
   RaiseEscalationPanel,

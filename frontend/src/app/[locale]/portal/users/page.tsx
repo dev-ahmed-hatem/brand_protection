@@ -1,9 +1,8 @@
 import { notFound } from "next/navigation";
 import { isLocale, makeT } from "@/i18n";
 import { currentPortalUser, currentPrincipal, listUsers } from "@/lib/data";
-import { fmtDate, fmtNum, relative } from "@/lib/format";
+import { fmtDate, fmtNum, lri, relative } from "@/lib/format";
 import {
-  Button,
   Card,
   CardBody,
   CardHead,
@@ -21,6 +20,14 @@ import {
   TenantMark,
 } from "@/components/ui/primitives";
 import { IconLock, IconPlus } from "@/components/chrome/icons";
+import { ActionButton, ActionLink } from "@/components/domain/formShell";
+import {
+  InviteIssued,
+  InviteUserPanel,
+  SuspendPanel,
+} from "@/components/domain/adminForms";
+import { reactivateUserAction } from "@/lib/userActions";
+import { errorMessage } from "@/lib/formResult";
 
 /* Portal users, managed by the tenant themselves (FR-ADM-09, permission
  * matrix: client_admin manages own portal users).
@@ -43,14 +50,33 @@ const STATUS_TONE = { active: "ok", invited: "warn", suspended: "idle" } as cons
    security screen invites a decision from incomplete information. */
 export const instant = false;
 
+/** What a client administrator may grant. Narrower than the console's
+ *  list, and narrower than the payload could ask for: the endpoint forces a
+ *  client_admin's invitation to a client role in their own tenant whatever
+ *  arrives, so this is a convenience rather than the control. */
+const CLIENT_ROLES = ["client_admin", "client_viewer"] as const;
+
 export default async function PortalUsersPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ locale: string }>;
+  /* Which panel is open, on whom, the refusal from the last attempt, and
+     the invitation link when one has just been issued. */
+  searchParams: Promise<{
+    act?: string;
+    id?: string;
+    invited?: string;
+    token?: string;
+    error?: string;
+    m?: string;
+    mAr?: string;
+  }>;
 }) {
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
   const t = makeT(locale);
+  const query = await searchParams;
 
   const me = await currentPortalUser();
   const tenant = (await currentPrincipal()).tenant;
@@ -64,18 +90,59 @@ export default async function PortalUsersPage({
   const isAdmin = me.role === "client_admin";
   const noMfa = users.filter((u) => !u.mfaEnrolled).length;
 
+  const back = `/${locale}/portal/users`;
+  const panel = query.act ?? "";
+  const subject = query.id ?? "";
+  const error = errorMessage(locale, query, t("actions.failed"));
+
   return (
     <div className="flex flex-col gap-5">
       <SectionHead
         title={t("portal.usersTitle")}
         caption={t("portal.usersSubtitle")}
         trailing={
-          <Button variant="primary" size="sm" disabled={!isAdmin}>
+          <ActionLink href={`${back}?act=invite`} variant="primary">
             <IconPlus className="size-4" />
             {t("portal.inviteUser")}
-          </Button>
+          </ActionLink>
         }
       />
+
+      {/* The invitation link exists only here, so it goes above everything
+          else on the page and is never folded away. */}
+      {query.invited && query.token ? (
+        <InviteIssued
+          email={query.invited}
+          token={query.token}
+          locale={locale}
+          t={t}
+        />
+      ) : null}
+      {error && !panel ? <Note tone="bad">{error}</Note> : null}
+
+      {panel === "invite" ? (
+        <InviteUserPanel
+          roles={CLIENT_ROLES}
+          scope="tenant"
+          tenantId={tenant.id}
+          t={t}
+          locale={locale}
+          back={back}
+          closeHref={back}
+          error={error}
+        />
+      ) : null}
+      {panel === "suspend" && subject ? (
+        <SuspendPanel
+          userId={subject}
+          name={users.find((u) => u.id === subject)?.name ?? ""}
+          t={t}
+          locale={locale}
+          back={back}
+          closeHref={back}
+          error={error}
+        />
+      ) : null}
 
       <Card>
         <CardBody className="grid grid-cols-2 gap-x-6 gap-y-6 px-5 py-5 sm:grid-cols-3 sm:gap-x-8">
@@ -184,14 +251,35 @@ export default async function PortalUsersPage({
                     <TD align="end">
                       {/* A client_admin cannot suspend themselves, and a
                           viewer cannot manage anyone. */}
-                      {u.status === "invited" ? (
-                        <Button size="sm" variant="quiet" disabled={!isAdmin}>
+                      {!isAdmin ? (
+                        <span className="text-meta text-ink-3">{t("users.viewerOnly")}</span>
+                      ) : u.status === "invited" ? (
+                        <ActionLink href={`${back}?act=invite&id=${u.id}`}>
                           {t("users.resendInvite")}
-                        </Button>
+                        </ActionLink>
+                      ) : u.status === "suspended" ? (
+                        <ActionButton
+                          action={reactivateUserAction}
+                          fields={{ userId: u.id }}
+                          locale={locale}
+                          back={back}
+                          label={t("users.reactivate")}
+                          variant="quiet"
+                        />
+                      ) : isSelf ? (
+                        /* A short marker with the sentence on hover: the
+                           full explanation wraps to four lines in a column
+                           this narrow and pushes every other row apart. */
+                        <span
+                          className="inline-flex h-7 items-center whitespace-nowrap px-1 text-meta text-ink-3"
+                          title={lri(t("users.notYourself"))}
+                        >
+                          {t("common.account")}
+                        </span>
                       ) : (
-                        <Button size="sm" variant="quiet" disabled={!isAdmin || isSelf}>
+                        <ActionLink href={`${back}?act=suspend&id=${u.id}`} variant="danger">
                           {t("users.suspend")}
-                        </Button>
+                        </ActionLink>
                       )}
                     </TD>
                   </TR>

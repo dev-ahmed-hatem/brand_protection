@@ -6,7 +6,6 @@ import { can, caseCounts, getQuotas, listTenants } from "@/lib/data";
 import { listAllowlist, listAssets } from "@/lib/data";
 import { fmtDate, fmtDateTime, fmtNum } from "@/lib/format";
 import {
-  Button,
   Card,
   CardBody,
   CardHead,
@@ -14,18 +13,27 @@ import {
   cn,
   DataRow,
   DateText,
-  FieldLabel,
   LinkButton,
   Meter,
   Note,
-  Select,
+  StatusPill,
   TableWrap,
   TD,
   TenantMark,
   TH,
-  Toggle,
 } from "@/components/ui/primitives";
 import { Disclosure } from "@/components/chrome/interactive";
+import { ActionButton, ActionLink } from "@/components/domain/formShell";
+import {
+  BrandAuthorisationPanel,
+  DestroyKeysPanel,
+  EscalationPolicyPanel,
+  LifecyclePanel,
+  QuotaOverridePanel,
+  TenantConfigPanel,
+} from "@/components/domain/adminForms";
+import { rotateKeyAction } from "@/lib/tenantActions";
+import { errorMessage } from "@/lib/formResult";
 
 /* No `generateStaticParams`: nothing on this route is prerendered. The ids
    are per-tenant data behind an authenticated endpoint, so there is no
@@ -40,8 +48,21 @@ export const instant = false;
 
 export default async function TenantAdminPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ locale: string; tenantId: string }>;
+  /* Which panel is open, on which subject, and the refusal from the last
+     attempt at it. `id` names a quota limit where one is being overridden,
+     and the tenant otherwise — the quota table has many rows and each can
+     hold an open panel, so `act` alone is not enough. */
+  searchParams: Promise<{
+    act?: string;
+    id?: string;
+    created?: string;
+    error?: string;
+    m?: string;
+    mAr?: string;
+  }>;
 }) {
   const { locale, tenantId } = await params;
   if (!isLocale(locale)) notFound();
@@ -49,6 +70,7 @@ export default async function TenantAdminPage({
   if (!tenant) notFound();
 
   const t = makeT(locale);
+  const query = await searchParams;
 
   /* The endpoints behind this screen each call `require('tenant.manage')` and
      refuse regardless of what is rendered — this only decides whether the
@@ -64,6 +86,14 @@ export default async function TenantAdminPage({
      no client-side filter to get wrong. */
   const assets = await listAssets(tenant.id);
   const allowlist = await listAllowlist(tenant.id);
+
+  const back = `/${locale}/console/admin/${encodeURIComponent(tenant.id)}`;
+  const panel = query.act ?? "";
+  const error = errorMessage(locale, query, t("actions.failed"));
+  /* True when the open panel — or the refusal — belongs to this row. */
+  const open = (act: string, rowId?: string) =>
+    panel === act && (rowId === undefined || query.id === rowId);
+  const rowError = (rowId: string) => (query.id === rowId ? error : undefined);
 
   return (
     <div className="flex flex-col gap-5">
@@ -98,11 +128,70 @@ export default async function TenantAdminPage({
           <LinkButton href={`/${locale}/console/admin/templates`} size="sm">
             {t("admin.ccLists")}
           </LinkButton>
-          <Button variant="primary" size="sm">
-            {t("common.save")}
-          </Button>
+          <ActionLink href={`${back}?act=lifecycle`}>{t("admin.lifecycle")}</ActionLink>
+          <ActionLink href={`${back}?act=config`} variant="primary">
+            {t("admin.configuration")}
+          </ActionLink>
         </div>
       </div>
+
+      {/* Onboarding continues here, so say so on arrival rather than
+          leaving a new client looking finished. */}
+      {query.created !== undefined ? (
+        <Note tone="good">{t("admin.createdContinue")}</Note>
+      ) : null}
+      {error && !panel ? <Note tone="bad">{error}</Note> : null}
+
+      {open("config") ? (
+        <TenantConfigPanel
+          tenant={tenant}
+          t={t}
+          locale={locale}
+          back={back}
+          closeHref={back}
+          error={error}
+        />
+      ) : null}
+      {open("escalation") ? (
+        <EscalationPolicyPanel
+          tenant={tenant}
+          t={t}
+          locale={locale}
+          back={back}
+          closeHref={back}
+          error={error}
+        />
+      ) : null}
+      {open("lifecycle") ? (
+        <LifecyclePanel
+          tenant={tenant}
+          t={t}
+          locale={locale}
+          back={back}
+          closeHref={back}
+          error={error}
+        />
+      ) : null}
+      {open("brand") ? (
+        <BrandAuthorisationPanel
+          tenantId={tenant.id}
+          t={t}
+          locale={locale}
+          back={back}
+          closeHref={back}
+          error={error}
+        />
+      ) : null}
+      {open("destroy") ? (
+        <DestroyKeysPanel
+          tenant={tenant}
+          t={t}
+          locale={locale}
+          back={back}
+          closeHref={back}
+          error={error}
+        />
+      ) : null}
 
       {/* ── Quotas and overrides ────────────────────────────────────────
           Every limit independently overridable, with a visible change
@@ -202,15 +291,33 @@ export default async function TenantAdminPage({
                     )}
                   </TD>
                   <TD align="end">
-                    <Button size="sm" variant="quiet">
+                    <ActionLink href={`${back}?act=quota&id=${q.key}`}>
                       {t("admin.override")}
-                    </Button>
+                    </ActionLink>
                   </TD>
                 </tr>
               ))}
             </tbody>
           </TableWrap>
         </CardBody>
+        {panel === "quota" && query.id ? (
+          <CardBody className="border-t border-border-subtle px-5 py-4">
+            {quotas
+              .filter((q) => q.key === query.id)
+              .map((q) => (
+                <QuotaOverridePanel
+                  key={q.key}
+                  tenantId={tenant.id}
+                  quota={q}
+                  t={t}
+                  locale={locale}
+                  back={back}
+                  closeHref={back}
+                  error={rowError(q.key)}
+                />
+              ))}
+          </CardBody>
+        ) : null}
       </Card>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
@@ -220,50 +327,62 @@ export default async function TenantAdminPage({
             is off, and changing it is an audited event. The warning is not
             decoration — it is the control. */}
         <Card>
-          <CardHead title={t("admin.escalation")} dense />
-          <CardBody className="flex flex-col gap-4 px-5 py-4">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <label className="flex flex-col gap-1.5">
-                <FieldLabel>{t("admin.holdTimer")}</FieldLabel>
-                <Select
-                  value={String(tenant.holdMinutes)}
-                  options={[
-                    { value: "15", label: "15 min" },
-                    { value: "30", label: "30 min" },
-                    { value: "45", label: "45 min" },
-                    { value: "60", label: "60 min" },
-                  ]}
-                />
-              </label>
-              <label className="flex flex-col gap-1.5">
-                <FieldLabel>{t("admin.timeoutPolicy")}</FieldLabel>
-                <Select
-                  value={tenant.timeoutPolicy}
-                  options={[
-                    { value: "hold_indefinitely", label: t("admin.holdIndefinitely") },
-                    { value: "auto_proceed", label: t("admin.autoProceed") },
-                  ]}
-                />
-              </label>
-            </div>
-
-            <Note tone="warn">{t("admin.timeoutWarning")}</Note>
-
-            <div className="flex items-center justify-between gap-4 border-t border-border pt-3.5">
-              <span className="flex min-w-0 flex-col gap-0.5">
-                <span className="text-body font-medium text-ink">{t("admin.fourEyes")}</span>
-                <span className="text-meta text-ink-3">
-                  {t("review.groups.approvalsHint")}
+          <CardHead
+            title={t("admin.escalation")}
+            dense
+            trailing={
+              <ActionLink href={`${back}?act=escalation`}>{t("common.edit")}</ActionLink>
+            }
+          />
+          <CardBody className="flex flex-col gap-3 px-5 py-1">
+            {/* Values, not controls. Editing happens in the panel above,
+                which keeps the warning next to the one setting it is about
+                rather than next to a row somebody is merely reading. */}
+            <dl className="flex flex-col">
+              <DataRow label={t("admin.holdTimer")}>
+                <span className="num">{fmtNum(tenant.holdMinutes, locale)} min</span>
+              </DataRow>
+              <DataRow label={t("admin.timeoutPolicy")}>
+                <span
+                  className={cn(
+                    "font-medium",
+                    tenant.timeoutPolicy === "auto_proceed" ? "text-crit-ink" : "text-ink-2",
+                  )}
+                >
+                  {t(
+                    tenant.timeoutPolicy === "auto_proceed"
+                      ? "admin.autoProceed"
+                      : "admin.holdIndefinitely",
+                  )}
                 </span>
-              </span>
-              <Toggle on={tenant.fourEyesRequired} label={t("admin.fourEyes")} />
-            </div>
+              </DataRow>
+              <DataRow label={t("admin.fourEyes")}>
+                {tenant.fourEyesRequired ? t("common.yes") : t("common.no")}
+              </DataRow>
+            </dl>
+            {/* Shown only when it is true of this client. A standing warning
+                about a setting that is off is a warning people learn to
+                read past. */}
+            {tenant.timeoutPolicy === "auto_proceed" ? (
+              <div className="pb-3">
+                <Note tone="bad">{t("admin.autoProceedOn")}</Note>
+              </div>
+            ) : null}
           </CardBody>
         </Card>
 
         {/* ── Brand-seed authorisation ─────────────────────────────────── */}
         <Card>
-          <CardHead title={t("admin.brandSeed")} caption={t("admin.brandSeedHint")} dense />
+          <CardHead
+            title={t("admin.brandSeed")}
+            caption={t("admin.brandSeedHint")}
+            dense
+            trailing={
+              tenant.brandSeedExpires ? (
+                <ActionLink href={`${back}?act=brand`}>{t("admin.renew")}</ActionLink>
+              ) : null
+            }
+          />
           <CardBody className="flex flex-col gap-3 px-5 py-1">
             {tenant.brandSeedExpires ? (
               <dl className="flex flex-col">
@@ -288,9 +407,9 @@ export default async function TenantAdminPage({
                     : "No authorisation on record. Takedown submission is blocked for this tenant until one is uploaded."}
                 </Note>
                 <div className="mt-3">
-                  <Button size="sm" variant="primary">
+                  <ActionLink href={`${back}?act=brand`} variant="primary">
                     {t("admin.brandSeed")}
-                  </Button>
+                  </ActionLink>
                 </div>
               </div>
             )}
@@ -339,7 +458,15 @@ export default async function TenantAdminPage({
                       </span>
                     </TD>
                     <TD align="center">
-                      <Toggle on={a.isActive} label={t("scoring.enabled")} />
+                      {/* Read-only here. Turning an asset off and changing
+                          its cadence are the asset screen's, and that
+                          endpoint is wired with the rest of the asset
+                          slice — a switch here that did nothing would be
+                          the thing this pass is removing. */}
+                      <StatusPill
+                        tone={a.isActive ? "ok" : "idle"}
+                        label={t(a.isActive ? "common.enabled" : "common.disabled")}
+                      />
                     </TD>
                   </tr>
                 ))}
@@ -391,6 +518,33 @@ export default async function TenantAdminPage({
       ) : null}
 
       <Note tone="accent">{t("admin.suppressionHint")}</Note>
+
+      {/* ── Keys ─────────────────────────────────────────────
+          Last, and visually separate, because the second control here is
+          the only action on the platform with nothing behind it. */}
+      <Card>
+        <CardHead title={t("admin.keys")} caption={t("admin.keysHint")} dense />
+        <CardBody className="flex flex-wrap items-center gap-3 px-5 py-4">
+          <ActionButton
+            action={rotateKeyAction}
+            fields={{ tenantId: tenant.id }}
+            locale={locale}
+            back={back}
+            label={t("admin.rotateKey")}
+            title={t("admin.rotateKeyHint")}
+          />
+          {/* Offered only once the client is closed, which is what the
+              server requires too: shredding a live client is far more
+              likely to be a mistake than an intention. */}
+          {tenant.lifecycle === "closed" ? (
+            <ActionLink href={`${back}?act=destroy`} variant="danger">
+              {t("admin.destroyKeys")}
+            </ActionLink>
+          ) : (
+            <span className="text-meta text-ink-3">{t("admin.destroyWhenClosed")}</span>
+          )}
+        </CardBody>
+      </Card>
     </div>
   );
 }

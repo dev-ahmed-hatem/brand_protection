@@ -4,10 +4,19 @@ import { isLocale, makeT } from "@/i18n";
 import { NotPermitted } from "@/components/chrome/guard";
 import { can, currentUser, listTenants, listUsers } from "@/lib/data";
 import { makeHref, toggleInList, type RawParams } from "@/lib/tableState";
+import { ActionButton, ActionLink } from "@/components/domain/formShell";
+import {
+  InviteIssued,
+  InviteUserPanel,
+  RolePanel,
+  SuspendPanel,
+} from "@/components/domain/adminForms";
+import { reactivateUserAction } from "@/lib/userActions";
+import { errorMessage } from "@/lib/formResult";
+import type { Locale } from "@/i18n";
 import { fmtDate, fmtNum, lri, relative } from "@/lib/format";
 import type { PlatformUser, Role } from "@/lib/types";
 import {
-  Button,
   Card,
   CardBody,
   CardHead,
@@ -214,14 +223,16 @@ function UserRow({
   tenantMark,
   tenantAccent,
   isSelf,
+  back,
 }: {
   u: PlatformUser;
-  locale: "en" | "ar";
+  locale: Locale;
   t: (k: string) => string;
   tenantName?: string;
   tenantMark?: string;
   tenantAccent?: string;
   isSelf: boolean;
+  back: string;
 }) {
   return (
     <TR>
@@ -306,19 +317,42 @@ function UserRow({
       <TD align="end">
         <span className="flex flex-wrap justify-end gap-1">
           {u.status === "invited" ? (
-            <Button size="sm" variant="quiet">
+            /* Reissuing is the invite form again, prefilled: the endpoint
+               replaces the outstanding token rather than refusing a second
+               invitation, so there is nothing separate to call. */
+            <ActionLink href={`${back}?act=invite&id=${u.id}`}>
               {t("users.resendInvite")}
-            </Button>
+            </ActionLink>
           ) : u.status === "suspended" ? (
-            <Button size="sm" variant="quiet">
-              {t("users.reactivate")}
-            </Button>
+            <ActionButton
+              action={reactivateUserAction}
+              fields={{ userId: u.id }}
+              locale={locale}
+              back={back}
+              label={t("users.reactivate")}
+              variant="quiet"
+            />
           ) : (
-            /* You cannot suspend yourself. Locking yourself out of the
-               console is not an operation worth offering. */
-            <Button size="sm" variant="quiet" disabled={isSelf}>
-              {t("users.suspend")}
-            </Button>
+            <>
+              {/* You cannot change your own role, and you cannot suspend
+                  yourself. Both are refused by the server; the disabled
+                  control says so before the press rather than after. */}
+              <ActionLink href={`${back}?act=role&id=${u.id}`}>
+                {t("users.changeRole")}
+              </ActionLink>
+              {isSelf ? (
+                <span
+                  className="inline-flex h-7 items-center px-1 text-meta text-ink-3"
+                  title={lri(t("users.notYourself"))}
+                >
+                  {t("common.account")}
+                </span>
+              ) : (
+                <ActionLink href={`${back}?act=suspend&id=${u.id}`} variant="danger">
+                  {t("users.suspend")}
+                </ActionLink>
+              )}
+            </>
           )}
         </span>
       </TD>
@@ -349,6 +383,18 @@ export default async function UsersPage({
   }
 
   const base = `/${locale}/console/admin/users`;
+  const panel = typeof sp.act === "string" ? sp.act : "";
+  const subject = typeof sp.id === "string" ? sp.id : "";
+  const asText = (key: string) =>
+    typeof sp[key] === "string" ? (sp[key] as string) : undefined;
+  const error = errorMessage(locale, {
+    error: asText("error"),
+    m: asText("m"),
+    mAr: asText("mAr"),
+  }, t("actions.failed"));
+  /* The filters live in the query too, so the panel returns to the view it
+     was opened from rather than to an unfiltered first page. */
+  const back = makeHref(base, sp, { act: null, id: null, error: null, m: null, mAr: null, invited: null, token: null });
   const href = (patch: Record<string, string | number | null | undefined>) =>
     makeHref(base, sp, patch);
 
@@ -386,12 +432,60 @@ export default async function UsersPage({
         title={t("users.title")}
         caption={t("users.subtitle")}
         trailing={
-          <Button variant="primary" size="sm">
+          <ActionLink href={`${base}?act=invite`} variant="primary">
             <IconPlus className="size-4" />
             {t("users.inviteUser")}
-          </Button>
+          </ActionLink>
         }
       />
+
+      {/* The link exists only here, so it is shown before anything else on
+          the page and never folded away. */}
+      {asText("invited") && asText("token") ? (
+        <InviteIssued
+          email={asText("invited")!}
+          token={asText("token")!}
+          locale={locale}
+          t={t}
+        />
+      ) : null}
+      {error && !panel ? <Note tone="bad">{error}</Note> : null}
+
+      {panel === "invite" ? (
+        <InviteUserPanel
+          roles={ALL_ROLES}
+          tenants={tenants}
+          scope="operator"
+          t={t}
+          locale={locale}
+          back={back}
+          closeHref={back}
+          error={error}
+        />
+      ) : null}
+      {panel === "role" && subject ? (
+        <RolePanel
+          userId={subject}
+          current={all.find((u) => u.id === subject)?.role ?? "analyst"}
+          roles={ALL_ROLES}
+          t={t}
+          locale={locale}
+          back={back}
+          closeHref={back}
+          error={error}
+        />
+      ) : null}
+      {panel === "suspend" && subject ? (
+        <SuspendPanel
+          userId={subject}
+          name={all.find((u) => u.id === subject)?.name ?? ""}
+          t={t}
+          locale={locale}
+          back={back}
+          closeHref={back}
+          error={error}
+        />
+      ) : null}
 
       <Card>
         <CardBody className="grid grid-cols-2 gap-x-6 gap-y-6 px-5 py-5 sm:grid-cols-4 sm:gap-x-8">
@@ -452,7 +546,14 @@ export default async function UsersPage({
             </thead>
             <tbody>
               {operators.map((u) => (
-                <UserRow key={u.id} u={u} locale={locale} t={t} isSelf={u.id === me.id} />
+                <UserRow
+                  key={u.id}
+                  u={u}
+                  locale={locale}
+                  t={t}
+                  isSelf={u.id === me.id}
+                  back={back}
+                />
               ))}
             </tbody>
           </TableWrap>
@@ -494,6 +595,7 @@ export default async function UsersPage({
                     tenantMark={tenant.mark}
                     tenantAccent={tenant.accent}
                     isSelf={false}
+                    back={back}
                   />
                 );
               })}

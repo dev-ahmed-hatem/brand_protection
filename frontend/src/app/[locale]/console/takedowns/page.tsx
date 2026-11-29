@@ -28,7 +28,7 @@ import {
   TenantMark,
 } from "@/components/ui/primitives";
 import { PipelineBar } from "@/components/domain/charts";
-import { ActionButton } from "@/components/domain/actions";
+import { ActionButton } from "@/components/domain/formShell";
 import { approveTakedownAction } from "@/lib/caseActions";
 import type { Case, Severity, TakedownDraft } from "@/lib/types";
 

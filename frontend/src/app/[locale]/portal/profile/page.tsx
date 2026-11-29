@@ -9,33 +9,37 @@ import {
 import { currentPrincipal } from "@/lib/data";
 import { fmtDate, fmtDateTime, fmtNum, relative } from "@/lib/format";
 import {
-  Button,
   Card,
   CardBody,
   CardHead,
   DataRow,
   DateText,
-  FieldLabel,
-  Input,
   Note,
   Num,
   SectionHead,
-  Select,
-  SettingRow,
-  Tag,
   TD,
   TH,
   TR,
   TableWrap,
   TenantMark,
 } from "@/components/ui/primitives";
-import { IconDevice, IconLock } from "@/components/chrome/icons";
+import { IconLock } from "@/components/chrome/icons";
 import {
   mfaStep,
   TenantMfaPolicy,
   TwoFactorSetting,
 } from "@/components/domain/twoFactor";
 import { recoveryCodesOnce } from "@/lib/security";
+import { ActionLink } from "@/components/domain/formShell";
+import {
+  ChangePasswordPanel,
+  IdentityForm,
+  PreferencesForm,
+  RevokeOthers,
+  SessionDevice,
+  SessionRevoke,
+} from "@/components/domain/accountForms";
+import { errorMessage } from "@/lib/formResult";
 
 /* The tenant user's own profile.
  *
@@ -74,6 +78,10 @@ export default async function PortalProfilePage({
   searchParams: Promise<{
     mfa?: string;
     mfaOff?: string;
+    /** Which account panel is open. Only `password` here — the identity and
+     *  preference forms are always open, and the two-factor steps have
+     *  `?mfa=` of their own. */
+    act?: string;
     error?: string;
     m?: string;
     mAr?: string;
@@ -81,7 +89,8 @@ export default async function PortalProfilePage({
 }) {
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
-  const { mfa: step, mfaOff, error, m, mAr } = await searchParams;
+  const query = await searchParams;
+  const { mfa: step, mfaOff, m, mAr } = query;
   const t = makeT(locale);
 
   const principal = await currentPrincipal();
@@ -100,6 +109,10 @@ export default async function PortalProfilePage({
      the endpoint checks `users.manage` for itself (FR-RBAC-02). */
   const mayShapePolicy = principal.capabilities.includes("users.manage");
 
+  const back = `/${locale}/portal/profile`;
+  const panel = query.act ?? "";
+  const failed = errorMessage(locale, query, t("actions.failed"));
+
   return (
     <div className="flex flex-col gap-5">
       <SectionHead title={t("portal.profileTitle")} caption={t("portal.profileSubtitle")} />
@@ -107,41 +120,34 @@ export default async function PortalProfilePage({
       {/* ── Identity ─────────────────────────────────────────────────── */}
       <Card>
         <CardHead title={t("profile.identity")} dense />
-        <CardBody className="flex flex-col gap-5 px-5 py-5 sm:flex-row sm:items-start">
-          <span
-            aria-hidden
-            className="inline-flex size-14 shrink-0 items-center justify-center rounded-pill bg-accent-subtle font-mono text-head font-semibold text-accent-text"
+        <CardBody className="px-5 py-5">
+          <IdentityForm
+            user={user}
+            locale={locale}
+            t={t}
+            back={back}
+            error={panel === "identity" ? failed : undefined}
           >
-            {user.initials}
-          </span>
+            <span
+              aria-hidden
+              className="inline-flex size-14 shrink-0 items-center justify-center rounded-pill bg-accent-subtle font-mono text-head font-semibold text-accent-text"
+            >
+              {user.initials}
+            </span>
+          </IdentityForm>
 
-          <div className="grid min-w-0 flex-1 grid-cols-1 gap-4 sm:grid-cols-2">
-            <label className="flex flex-col gap-1.5">
-              <FieldLabel>{t("profile.displayName")}</FieldLabel>
-              <Input value={locale === "ar" ? user.nameAr : user.name} />
-            </label>
-            <label className="flex flex-col gap-1.5">
-              <FieldLabel>{t("login.email")}</FieldLabel>
-              <Input value={user.email} mono />
-            </label>
-            <div className="flex flex-col gap-1.5">
-              <FieldLabel>{t("users.role")}</FieldLabel>
-              <div className="flex h-8 items-center gap-2 rounded-sm border border-border-subtle bg-sunken px-2.5">
-                <IconLock className="size-3.5 shrink-0 text-muted" />
-                <span className="min-w-0 truncate text-ui text-ink-2">
-                  {t(`roles.${user.role}`)}
-                </span>
-              </div>
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <FieldLabel>{t("cases.tenant")}</FieldLabel>
-              <div className="flex h-8 items-center gap-2 rounded-sm border border-border-subtle bg-sunken px-2.5">
-                <TenantMark mark={tenant.mark} accent={tenant.accent} size="sm" />
-                <span className="min-w-0 truncate text-ui text-ink-2">
-                  {locale === "ar" ? tenant.nameAr : tenant.name}
-                </span>
-              </div>
-            </div>
+          {/* Which organisation this account belongs to, below the form
+              rather than in it. It is not a field: a portal user has exactly
+              one tenant and no way to change it, and a locked select among
+              editable ones reads as something that might become editable. */}
+          <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border pt-3.5">
+            <span className="label">{t("cases.tenant")}</span>
+            <span className="flex min-w-0 items-center gap-2">
+              <TenantMark mark={tenant.mark} accent={tenant.accent} size="sm" />
+              <span className="min-w-0 truncate text-ui text-ink-2">
+                {locale === "ar" ? tenant.nameAr : tenant.name}
+              </span>
+            </span>
           </div>
         </CardBody>
       </Card>
@@ -150,30 +156,8 @@ export default async function PortalProfilePage({
         {/* ── Preferences ────────────────────────────────────────────── */}
         <Card>
           <CardHead title={t("profile.preferences")} dense />
-          <CardBody className="px-5 py-1">
-            <SettingRow
-              label={t("profile.interfaceLanguage")}
-              hint={t("profile.interfaceLanguageHint")}
-            >
-              <Select
-                value={locale}
-                className="w-[140px]"
-                options={[
-                  { value: "en", label: "English" },
-                  { value: "ar", label: "العربية" },
-                ]}
-              />
-            </SettingRow>
-            <SettingRow label={t("profile.timezone")} hint={t("profile.timezoneHint")}>
-              <Select
-                value={user.timezone}
-                className="w-[180px]"
-                options={[
-                  { value: "Asia/Riyadh", label: "Asia/Riyadh (UTC+3)" },
-                  { value: "UTC", label: "UTC" },
-                ]}
-              />
-            </SettingRow>
+          <CardBody className="px-5 py-4">
+            <PreferencesForm user={user} locale={locale} t={t} back={back} />
           </CardBody>
         </Card>
 
@@ -192,7 +176,9 @@ export default async function PortalProfilePage({
                   </span>
                 </span>
               </span>
-              <Button size="sm">{t("profile.changePassword")}</Button>
+              <ActionLink href={`${back}?act=password`}>
+                {t("profile.changePassword")}
+              </ActionLink>
             </div>
           </CardBody>
         </Card>
@@ -208,7 +194,17 @@ export default async function PortalProfilePage({
           devices={devices}
           step={mfaStep(step)}
           codes={codes}
-          error={error ? (locale === "ar" ? mAr || m : m) || t("auth.signInFailed") : undefined}
+          /* A failure, and one of this card's. Every action on this screen
+             writes the same three `?error=` keys, so the `mfa` marker is
+             what says whose refusal it is — without it, a rejected password
+             change was also reported here, beside a control that had
+             nothing to do with it. Both halves are needed: `?mfa=codes` is
+             a success and carries no error at all. */
+          error={
+            query.error && query.mfa !== undefined
+              ? (locale === "ar" ? mAr || m : m) || t("auth.signInFailed")
+              : undefined
+          }
           justDisabled={mfaOff !== undefined}
           /* The argument, where nothing is compelling them and they have not
              chosen it. Stated in terms of what is at stake — the reports and
@@ -230,17 +226,23 @@ export default async function PortalProfilePage({
         ) : null}
       </div>
 
+      {panel === "password" ? (
+        <ChangePasswordPanel
+          locale={locale}
+          t={t}
+          back={back}
+          closeHref={back}
+          error={failed}
+        />
+      ) : null}
+
       {/* ── Sessions ─────────────────────────────────────────────────── */}
       <Card>
         <CardHead
           title={t("profile.sessions")}
           caption={t("profile.sessionsHint")}
           dense
-          trailing={
-            <Button size="sm" variant="danger">
-              {t("profile.signOutOthers")}
-            </Button>
-          }
+          trailing={<RevokeOthers locale={locale} t={t} back={back} />}
         />
         <CardBody pad={false} className="px-2 py-2">
           <TableWrap minWidth="720px">
@@ -261,18 +263,7 @@ export default async function PortalProfilePage({
               {sessions.map((s) => (
                 <TR key={s.id}>
                   <TD>
-                    <span className="flex items-center gap-2.5">
-                      <IconDevice className="size-[17px] shrink-0 text-ink-3" />
-                      <span className="flex min-w-0 flex-col">
-                        <span className="flex flex-wrap items-center gap-1.5">
-                          <span className="truncate text-ui text-ink">{s.device}</span>
-                          {s.current ? <Tag tone="accent">{t("profile.thisSession")}</Tag> : null}
-                        </span>
-                        <span className="truncate text-meta text-ink-3">
-                          {s.browser} · {locale === "ar" ? s.locationAr : s.location}
-                        </span>
-                      </span>
-                    </span>
+                    <SessionDevice session={s} locale={locale} t={t} />
                   </TD>
                   <TD className="hidden md:table-cell">
                     <span className="ident text-meta text-ink-2">{s.ip}</span>
@@ -286,13 +277,7 @@ export default async function PortalProfilePage({
                     <span className="text-body text-ink-2">{relative(s.lastSeenAt, t)}</span>
                   </TD>
                   <TD align="end">
-                    {s.current ? (
-                      <span className="text-meta text-muted">—</span>
-                    ) : (
-                      <Button size="sm" variant="quiet">
-                        {t("profile.signOutSession")}
-                      </Button>
-                    )}
+                    <SessionRevoke session={s} locale={locale} t={t} back={back} />
                   </TD>
                 </TR>
               ))}
@@ -333,7 +318,7 @@ export default async function PortalProfilePage({
         </CardBody>
       </Card>
 
-      <Note tone="neutral">{t("common.unsavedHint")}</Note>
+      {failed && !panel ? <Note tone="bad">{failed}</Note> : null}
     </div>
   );
 }
