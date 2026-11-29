@@ -337,13 +337,30 @@ class Command(BaseCommand):
     # ── Steps ─────────────────────────────────────────────────────────────
 
     def _reset(self) -> None:
+        """Delete the tenants and the operator accounts this command creates.
+
+        Named addresses rather than a predicate on the row. There is no
+        ``is_superuser`` on this User model — authorisation here is the role
+        matrix, so the model is ``AbstractBaseUser`` without
+        ``PermissionsMixin`` — and no other field distinguishes a seeded
+        operator from one somebody made by hand: both are `is_staff`, and
+        `super_admin` is a role the seed itself hands out.
+
+        So the rule is explicit: everything in ``OPERATOR_USERS`` goes, and
+        anything else stays. An account created with ``createsuperuser`` to
+        reach the Django admin survives a reset, which is the point.
+
+        Tenant deletion cascades, which is what removes tenant users, assets,
+        cases, evidence and the rest.
+        """
         from apps.accounts.models import User
         from apps.tenancy.models import Tenant
 
         self.stdout.write("Deleting existing tenants and their data…")
+        seeded = [email for _, _, email, _, _ in OPERATOR_USERS]
         with system_context("demo reset"):
             Tenant.objects.all().delete()
-            User.objects.filter(is_superuser=False).delete()
+            User.objects.filter(email__in=seeded).delete()
 
     def _catalogues(self) -> None:
         from apps.agents.services import ensure_prompt_templates

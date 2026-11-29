@@ -263,3 +263,88 @@ def test_raw_query_without_guc_returns_zero_rows(case_a, case_b):
     with connection.cursor() as cursor:
         cursor.execute("SELECT count(*) FROM cases_case")
         assert cursor.fetchone()[0] == 0
+
+
+# ── What a task leaves behind ──────────────────────────────────
+#
+# ``task_prerun`` unbinds the principal so a task that forgets to set its own
+# tenant context sees zero rows instead of inheriting a previous task's. Both
+# halves of that matter, and the second one is easy to lose: with
+# ``CELERY_TASK_ALWAYS_EAGER`` — development, the seed command and this whole
+# suite — a task runs inline on the caller's stack, so an unbind that is never
+# undone takes the *caller's* context with it. The symptom was a scan whose
+# later writes were refused for having no tenant bound, a long way from the
+# signal handler that fired a delivery task in the middle of it.
+
+
+@pytest.mark.django_db
+def test_a_task_starts_with_nothing_bound(tenant_a):
+    """The guarantee itself: a task inherits no caller's tenant."""
+    from config.celery import app
+
+    seen = {}
+
+    @app.task(name="test.records_bound_principal")
+    def records() -> None:
+        from apps.common.context import current_principal
+
+        seen["inside"] = current_principal()
+
+    with system_context("test"), tenant_context(str(tenant_a.pk)):
+        records.delay()
+
+    assert seen["inside"].tenant_id is None
+    assert not seen["inside"].is_authenticated
+
+
+@pytest.mark.django_db
+def test_the_callers_context_survives_an_eager_task(tenant_a, case_a):
+    """An eager task must be transparent to whoever ran it.
+
+    Written as a read rather than as an assertion about the principal, because
+    the failure it guards against was not "the principal looks wrong" — it was
+    every subsequent query in a long operation silently returning nothing.
+    """
+    from config.celery import app
+
+    @app.task(name="test.does_nothing")
+    def nothing() -> None:
+        return None
+
+    with system_context("test"), tenant_context(str(tenant_a.pk)):
+        assert Case.objects.count() == 1
+
+        nothing.delay()
+
+        assert Case.objects.count() == 1, "the task unbound its caller's tenant"
+        assert Case.objects.filter(pk=case_a.pk).exists()
+
+
+@pytest.mark.django_db
+def test_nested_eager_tasks_restore_one_level_at_a_time(tenant_a):
+    """A task that enqueues another runs it inline, inside its own pair.
+
+    So the tokens cannot live in a single slot: the inner task's restore has
+    to return to the outer task's context, not to the original caller's.
+    """
+    from config.celery import app
+
+    seen = {}
+
+    @app.task(name="test.inner")
+    def inner() -> None:
+        return None
+
+    @app.task(name="test.outer")
+    def outer() -> None:
+        from apps.common.context import current_principal
+        from apps.common.context import tenant_context as tc
+
+        with tc(str(tenant_a.pk)):
+            inner.delay()
+            seen["after_inner"] = current_principal().tenant_id
+
+    with system_context("test"):
+        outer.delay()
+
+    assert seen["after_inner"] == str(tenant_a.pk)

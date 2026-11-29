@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { isLocale, makeT } from "@/i18n";
 import { NotPermitted } from "@/components/chrome/guard";
 import { can, caseCounts, getQuotas, listTenants } from "@/lib/data";
-import { listAllowlist, listAssets } from "@/lib/data";
+import { listAllowlist, listAssets, listDiscoveredAssets } from "@/lib/data";
 import { fmtDate, fmtDateTime, fmtNum } from "@/lib/format";
 import {
   Card,
@@ -32,6 +32,15 @@ import {
   QuotaOverridePanel,
   TenantConfigPanel,
 } from "@/components/domain/adminForms";
+import {
+  AddAssetPanel,
+  AllowlistPanel,
+  AssetActiveToggle,
+  AssetPanel,
+  ClassifyDiscoveredPanel,
+  RemoveAllowlistPanel,
+  TypeCadencePanel,
+} from "@/components/domain/assetForms";
 import { rotateKeyAction } from "@/lib/tenantActions";
 import { errorMessage } from "@/lib/formResult";
 
@@ -86,6 +95,7 @@ export default async function TenantAdminPage({
      no client-side filter to get wrong. */
   const assets = await listAssets(tenant.id);
   const allowlist = await listAllowlist(tenant.id);
+  const discovered = await listDiscoveredAssets(tenant.id);
 
   const back = `/${locale}/console/admin/${encodeURIComponent(tenant.id)}`;
   const panel = query.act ?? "";
@@ -94,6 +104,20 @@ export default async function TenantAdminPage({
   const open = (act: string, rowId?: string) =>
     panel === act && (rowId === undefined || query.id === rowId);
   const rowError = (rowId: string) => (query.id === rowId ? error : undefined);
+
+  /* The asset and allowlist panels are opened against a row, so the subject
+     is resolved here rather than inside the table. A `?id=` naming a row
+     that is not on this tenant's screen resolves to nothing and the panel
+     does not open — the same answer the endpoint would give, reached without
+     rendering a form first to find out. */
+  const openAsset = panel === "asset" ? assets.find((a) => a.id === query.id) : undefined;
+  const openEntry =
+    panel === "allowlist-remove" ? allowlist.find((a) => a.id === query.id) : undefined;
+  const openDiscovered =
+    panel === "classify" ? discovered.find((d) => d.id === query.id) : undefined;
+  const unclassified = discovered.filter(
+    (d) => d.classification === "owned_unconfirmed",
+  ).length;
 
   return (
     <div className="flex flex-col gap-5">
@@ -417,19 +441,73 @@ export default async function TenantAdminPage({
         </Card>
       </div>
 
-      {/* ── Monitored assets and cadence ──────────────────────────────── */}
+      {/* Monitored assets and cadence.
+          Two things read together: what is watched, and how often each one
+          actually scans. The cadence column names the level that resolved it
+          (FR-SCH-02) as well as the answer — "daily" on its own does not
+          tell an operator whether clearing this asset's override would
+          change anything. */}
+      {open("asset-new") ? (
+        <AddAssetPanel
+          tenantId={tenant.id}
+          t={t}
+          locale={locale}
+          back={back}
+          closeHref={back}
+          error={error}
+        />
+      ) : null}
+      {open("cadence") ? (
+        <TypeCadencePanel
+          tenantId={tenant.id}
+          assetType={query.id ?? "domain"}
+          t={t}
+          locale={locale}
+          back={back}
+          closeHref={back}
+          error={error}
+        />
+      ) : null}
+      {openAsset ? (
+        <AssetPanel
+          asset={openAsset}
+          t={t}
+          locale={locale}
+          back={back}
+          closeHref={back}
+          error={rowError(openAsset.id)}
+        />
+      ) : null}
+
       <Card>
-        <CardHead title={t("admin.cadence")} caption={t("admin.cadenceSubtitle")} dense />
+        <CardHead
+          title={t("admin.cadence")}
+          caption={t("admin.cadenceSubtitle")}
+          dense
+          trailing={
+            <div className="flex flex-wrap items-center gap-1.5">
+              <ActionLink href={`${back}?act=cadence`}>
+                {t("assets.setTypeCadence")}
+              </ActionLink>
+              <ActionLink href={`${back}?act=asset-new`} variant="primary">
+                {t("assets.add")}
+              </ActionLink>
+            </div>
+          }
+        />
         <CardBody pad={false} className="px-2 py-2">
           {assets.length ? (
-            <TableWrap>
+            <TableWrap minWidth="760px">
               <thead>
                 <tr>
                   <TH>{t("admin.assetType")}</TH>
                   <TH width="184px">{t("cases.identifier")}</TH>
-                  <TH width="148px">{t("admin.cadence")}</TH>
-                  <TH width="96px" align="center">
-                    {t("scoring.enabled")}
+                  <TH width="188px">{t("admin.cadence")}</TH>
+                  <TH width="88px" align="center">
+                    {t("assets.monitoring")}
+                  </TH>
+                  <TH width="84px" align="end">
+                    {""}
                   </TH>
                 </tr>
               </thead>
@@ -438,35 +516,145 @@ export default async function TenantAdminPage({
                   <tr key={a.id}>
                     <TD>
                       <span className="block text-body text-ink">
-                        {locale === "ar" ? a.labelAr : a.label}
+                        {locale === "ar" ? a.labelAr || a.label : a.label}
                       </span>
                       <span className="block text-meta text-ink-3">
                         {t(`admin.assetTypes.${a.assetType}`)}
+                        {a.severityFloor
+                          ? ` · ${t("assets.floorSet", {
+                              severity: t(`severity.${a.severityFloor}`),
+                            })}`
+                          : ""}
                       </span>
                     </TD>
                     <TD>
                       <span className="ident text-body text-ink-2">{a.value}</span>
                     </TD>
                     <TD>
-                      <span className="flex items-center gap-2">
-                        <span className="text-body text-ink">{t(`admin.${a.effectiveCadence}`)}</span>
-                        {a.cadenceOverride ? (
-                          <span className="rounded-xs border border-accent-border bg-accent-subtle px-1 py-px text-micro font-bold uppercase tracking-wider text-accent-text">
-                            {t("admin.override")}
+                      <span className="flex flex-col gap-0.5">
+                        <span className="flex items-center gap-2">
+                          <span className="text-body text-ink">
+                            {t(`admin.${a.effectiveCadence}`)}
                           </span>
-                        ) : null}
+                          {a.cadenceOverride ? (
+                            <span className="rounded-xs border border-accent-border bg-accent-subtle px-1 py-px text-micro font-bold uppercase tracking-wider text-accent-text">
+                              {t("admin.override")}
+                            </span>
+                          ) : null}
+                        </span>
+                        <span className="text-micro text-ink-3">
+                          {t("assets.resolvedFrom", {
+                            source: t(`operations.cadenceSources.${a.cadenceSource}`),
+                          })}
+                        </span>
                       </span>
                     </TD>
                     <TD align="center">
-                      {/* Read-only here. Turning an asset off and changing
-                          its cadence are the asset screen's, and that
-                          endpoint is wired with the rest of the asset
-                          slice — a switch here that did nothing would be
-                          the thing this pass is removing. */}
-                      <StatusPill
-                        tone={a.isActive ? "ok" : "idle"}
-                        label={t(a.isActive ? "common.enabled" : "common.disabled")}
-                      />
+                      {/* A switch, not a bin. The DELETE route only
+                          deactivates too — findings reference the asset
+                          that produced them — so the reversible control is
+                          the honest one here. Retiring an asset is in the
+                          panel, where the sentence explaining it fits. */}
+                      <AssetActiveToggle asset={a} t={t} locale={locale} back={back} />
+                    </TD>
+                    <TD align="end">
+                      <ActionLink href={`${back}?act=asset&id=${encodeURIComponent(a.id)}`}>
+                        {t("common.edit")}
+                      </ActionLink>
+                    </TD>
+                  </tr>
+                ))}
+              </tbody>
+            </TableWrap>
+          ) : (
+            <div className="flex flex-col items-center gap-1 px-4 py-8 text-center">
+              <p className="text-ui text-ink-2">{t("assets.noAssets")}</p>
+              <p className="text-body text-ink-3">{t("assets.noAssetsHint")}</p>
+            </div>
+          )}
+        </CardBody>
+      </Card>
+
+      {/* Allowlist.
+          Drawn even when empty now, unlike before: the control that adds the
+          first entry lives in this card's header, and a card that appears
+          only once it has contents has nowhere to put it. */}
+      {open("allowlist") ? (
+        <AllowlistPanel
+          tenantId={tenant.id}
+          t={t}
+          locale={locale}
+          back={back}
+          closeHref={back}
+          error={error}
+        />
+      ) : null}
+      {openEntry ? (
+        <RemoveAllowlistPanel
+          entry={openEntry}
+          t={t}
+          locale={locale}
+          back={back}
+          closeHref={back}
+          error={rowError(openEntry.id)}
+        />
+      ) : null}
+
+      <Card>
+        <CardHead
+          title={t("admin.allowlist")}
+          caption={t("admin.allowlistHint")}
+          dense
+          trailing={
+            <ActionLink href={`${back}?act=allowlist`}>{t("assets.allowlistAdd")}</ActionLink>
+          }
+        />
+        <CardBody pad={false} className="px-2 py-2">
+          {allowlist.length ? (
+            <TableWrap minWidth="720px">
+              <thead>
+                <tr>
+                  <TH>{t("assets.pattern")}</TH>
+                  <TH width="230px">{t("assets.note")}</TH>
+                  <TH width="168px">{t("assets.source")}</TH>
+                  <TH width="104px" align="end">
+                    {""}
+                  </TH>
+                </tr>
+              </thead>
+              <tbody>
+                {allowlist.map((a) => (
+                  <tr key={a.id}>
+                    <TD>
+                      <span className="flex min-w-0 flex-col gap-0.5">
+                        <span className="ident text-body font-medium text-ink">
+                          {a.pattern}
+                        </span>
+                        <span className="text-micro text-ink-3">
+                          {t(`assets.patternTypes.${a.patternType}`)}
+                        </span>
+                      </span>
+                    </TD>
+                    <TD>
+                      <span className="text-body text-ink-2">
+                        {locale === "ar" ? a.noteAr || a.note : a.note}
+                      </span>
+                    </TD>
+                    <TD>
+                      <span className="flex min-w-0 flex-col gap-0.5">
+                        <span className="truncate text-body text-ink-3">{a.addedBy}</span>
+                        <span className="text-micro text-ink-3">
+                          {t(`assets.allowlistSources.${a.source}`)}
+                        </span>
+                      </span>
+                    </TD>
+                    <TD align="end">
+                      <ActionLink
+                        href={`${back}?act=allowlist-remove&id=${encodeURIComponent(a.id)}`}
+                        variant="danger"
+                      >
+                        {t("common.remove")}
+                      </ActionLink>
                     </TD>
                   </tr>
                 ))}
@@ -480,34 +668,91 @@ export default async function TenantAdminPage({
         </CardBody>
       </Card>
 
-      {/* ── Allowlist ──────────────────────────────────────────────────── */}
-      {allowlist.length ? (
+      {/* Discovered inventory (FR-EASM-03).
+          Directly above the suppression note and directly below the
+          allowlist, because confirming a host here writes an allowlist
+          entry there (AC-M2-05) — the two tables are one story read
+          downwards. */}
+      {openDiscovered ? (
+        <ClassifyDiscoveredPanel
+          discovered={openDiscovered}
+          t={t}
+          locale={locale}
+          back={back}
+          closeHref={back}
+          error={rowError(openDiscovered.id)}
+        />
+      ) : null}
+
+      {discovered.length ? (
         <Card>
-          <CardHead title={t("admin.allowlist")} caption={t("admin.allowlistHint")} dense />
+          <CardHead
+            title={t("portal.assetInventory")}
+            caption={t("portal.assetInventorySubtitle")}
+            dense
+            trailing={
+              unclassified ? (
+                <span className="text-meta text-accent-text">
+                  {fmtNum(unclassified, locale)} {t("portal.assetsToClassify")}
+                </span>
+              ) : null
+            }
+          />
           <CardBody pad={false} className="px-2 py-2">
-            <TableWrap>
+            <TableWrap minWidth="720px">
               <thead>
                 <tr>
                   <TH>{t("cases.identifier")}</TH>
-                  <TH width="230px">{t("caseDetail.summary")}</TH>
-                  <TH width="188px">{t("admin.changedBy")}</TH>
+                  <TH width="150px" align="start">
+                    {t("caseDetail.ipAddress")}
+                  </TH>
+                  <TH width="186px">{t("portal.classify")}</TH>
+                  <TH width="104px" align="end">
+                    {""}
+                  </TH>
                 </tr>
               </thead>
               <tbody>
-                {allowlist.map((a) => (
-                  <tr key={a.id}>
+                {discovered.map((d) => (
+                  <tr key={d.id}>
                     <TD>
-                      <span className="ident text-body font-medium text-ink">{a.pattern}</span>
-                    </TD>
-                    <TD>
-                      <span className="text-body text-ink-2">
-                        {locale === "ar" ? a.noteAr : a.note}
+                      <span className="flex min-w-0 flex-col gap-0.5">
+                        {/* Never a link: a discovered host can turn out to
+                            be the abusive one, and this screen follows the
+                            same rule as the evidence panel. */}
+                        <span className="ident truncate text-body font-medium text-ink">
+                          {d.host}
+                        </span>
+                        <span className="text-micro text-ink-3">
+                          {t("cases.detected")}:{" "}
+                          <DateText>{fmtDate(d.firstSeen, locale)}</DateText>
+                        </span>
                       </span>
                     </TD>
                     <TD>
-                      <span className="text-body text-ink-3">
-                        {a.addedBy}
-                      </span>
+                      <span className="ident text-meta text-ink-2">{d.ip}</span>
+                    </TD>
+                    <TD>
+                      <StatusPill
+                        tone={
+                          d.classification === "owned_confirmed"
+                            ? "ok"
+                            : d.classification === "owned_unconfirmed"
+                              ? "warn"
+                              : "idle"
+                        }
+                        label={t(`portal.classifications.${d.classification}`)}
+                      />
+                    </TD>
+                    <TD align="end">
+                      <ActionLink
+                        href={`${back}?act=classify&id=${encodeURIComponent(d.id)}`}
+                        variant={
+                          d.classification === "owned_unconfirmed" ? "primary" : "default"
+                        }
+                      >
+                        {t("assets.classify")}
+                      </ActionLink>
                     </TD>
                   </tr>
                 ))}
@@ -517,6 +762,10 @@ export default async function TenantAdminPage({
         </Card>
       ) : null}
 
+      {/* Suppressions are cross-tenant work and live on the operations
+          screen, where they can be read against the scan queue that will
+          raise them again. This says where rather than repeating the table
+          on every client's screen. */}
       <Note tone="accent">{t("admin.suppressionHint")}</Note>
 
       {/* ── Keys ─────────────────────────────────────────────

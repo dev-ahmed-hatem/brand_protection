@@ -784,6 +784,13 @@ export interface SuppressionEntry {
   expiresAt: string;
   /** A suppression lifts early if the subject materially changed. */
   reRaiseOnChange: boolean;
+  /** Whether it is still silencing anything. A lifted or expired entry is
+   *  kept rather than deleted: it is the record of a judgement somebody
+   *  made, and the audit question is usually "who decided this was nothing",
+   *  which a deleted row cannot answer. */
+  active: boolean;
+  liftedAt: string | null;
+  liftedReason: string | null;
 }
 
 /** Platform-wide settings, presented as configuration rather than as code

@@ -338,3 +338,77 @@ def test_tenant_isolation_still_holds_for_the_fabricated_user(
     me = Client().get("/api/v1/me").json()
     assert me["tenant"]["shortName"] == "Alpha"
     assert me["tenant"]["id"] != str(tenant_b.pk)
+
+
+# ── Posting, not just reading ────────────────────────────────────
+#
+# ``session_auth`` carries ``csrf = True``, and the token comes from a cookie
+# that only ``login()`` ever used to set. The bypass logs nobody in, so every
+# screen was readable and every form refused — which reads as a broken
+# product rather than as a missing cookie. These pin the fix without
+# weakening the check: the header must still match the cookie.
+
+
+def test_the_fabricated_identity_is_given_a_csrf_cookie(db, layla, auto_sign_in):
+    """Otherwise nothing in the product can be submitted while bypassing."""
+    from django.conf import settings as dj
+
+    response = Client().get("/api/v1/me")
+
+    assert dj.CSRF_COOKIE_NAME in response.cookies
+    assert response.cookies[dj.CSRF_COOKIE_NAME].value
+
+
+def test_a_write_succeeds_with_that_cookie_echoed_back(db, layla, auto_sign_in):
+    """The whole path: read a page, keep the cookie, post with the header.
+
+    This is what the frontend does — ``lib/api.ts`` reads the CSRF cookie off
+    the incoming request and echoes it as ``X-CSRFToken`` — so a pass here is
+    the thing a form on a screen actually depends on.
+    """
+    from django.conf import settings as dj
+
+    # Strict: the default test client sets a flag that makes every CSRF check
+    # pass, so a lenient one would prove nothing either way.
+    client = Client(enforce_csrf_checks=True)
+    client.get("/api/v1/me")
+    token = client.cookies[dj.CSRF_COOKIE_NAME].value
+
+    response = client.patch(
+        "/api/v1/me/notification-preferences/case_critical",
+        data={"email": False},
+        content_type="application/json",
+        HTTP_X_CSRFTOKEN=token,
+    )
+
+    assert response.status_code == 200, response.content
+
+
+def test_a_write_without_the_header_is_still_refused(db, layla, auto_sign_in):
+    """The cookie is supplied; the check is not skipped.
+
+    A bypass that also turned CSRF off would be a different and much worse
+    thing, and this is the line between the two.
+    """
+    client = Client(enforce_csrf_checks=True)
+    client.get("/api/v1/me")
+
+    response = client.patch(
+        "/api/v1/me/notification-preferences/case_critical",
+        data={"email": False},
+        content_type="application/json",
+    )
+
+    assert response.status_code == 403, response.content
+
+
+def test_no_csrf_cookie_when_the_bypass_is_off(db, layla, auto_sign_in):
+    """Nothing is issued to an anonymous request in a real deployment."""
+    from django.conf import settings as dj
+
+    auto_sign_in.DEV_AUTH_BYPASS = False
+
+    response = Client().get("/api/v1/me")
+
+    assert response.status_code == 401
+    assert dj.CSRF_COOKIE_NAME not in response.cookies

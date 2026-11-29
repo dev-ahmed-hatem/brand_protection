@@ -9,14 +9,15 @@ code rather than of a reviewer's attention.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from django.http import HttpRequest
 from django.utils import timezone
 from ninja import Query
 
 from apps.accounts.permissions import capabilities_for, has, require
-from apps.common.auth import operator_scope, portal_scope, session_auth
+from apps.common.auth import current_user, operator_scope, portal_scope, session_auth
+from apps.common.errors import NotFound
 from apps.common.schemas import CamelRouter, CamelSchema, Ok
 
 from . import services
@@ -700,6 +701,54 @@ def portal_assets(request: HttpRequest):  # type: ignore[no-untyped-def]
                 }
                 for d in list_discovered(tenant_id)
             ],
+        }
+
+
+class ClassifyIn(CamelSchema):
+    """FR-EASM-03's four classifications. Named rather than free text, so an
+    unknown value is a 422 from the schema and never reaches the service."""
+
+    classification: Literal[
+        "owned_confirmed", "owned_unconfirmed", "third_party", "not_ours"
+    ]
+
+
+@portal_router.post("/assets/discovered/{discovered_id}/classify", response=dict)
+def portal_classify_discovered(  # type: ignore[no-untyped-def]
+    request: HttpRequest, discovered_id: str, payload: ClassifyIn
+):
+    """FR-POR-06 — the client classifying a host we discovered.
+
+    The operator endpoint for the same act requires ``asset.configure``,
+    which no tenant user holds. That is right for adding monitored assets and
+    wrong here: FR-EASM-03 puts this decision with either party, and the
+    client is the one who actually knows whether a subdomain on their own
+    certificate is theirs. So it is served here under ``asset.classify_own``,
+    scoped to the session like every other portal write.
+
+    The id is looked up *within* the tenant scope rather than fetched and then
+    checked, so naming another tenant's discovered asset is a 404 and not a
+    permission error — there is nothing to tell the caller it exists.
+    """
+    require("asset.classify_own")
+
+    from apps.assets.models import DiscoveredAsset
+    from apps.assets.services import classify_discovered
+
+    with portal_scope(request) as tenant_id:
+        discovered = DiscoveredAsset.objects.for_tenant(tenant_id).filter(pk=discovered_id).first()
+        if discovered is None:
+            raise NotFound(f"No discovered asset {discovered_id}")
+
+        updated = classify_discovered(
+            discovered,
+            classification=payload.classification,
+            classified_by_id=str(current_user(request).pk),
+        )
+        return {
+            "id": str(updated.pk),
+            "host": updated.host,
+            "classification": updated.classification,
         }
 
 

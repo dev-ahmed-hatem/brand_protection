@@ -73,6 +73,7 @@ def test_client_viewer_is_read_only(client_viewer_a, acting):
         assert not has("findings.export")
         assert not has("case.work")
         assert not has("users.manage")
+        assert not has("asset.classify_own")
 
 
 def test_client_admin_may_confirm_and_export(client_admin_a, acting):
@@ -83,6 +84,28 @@ def test_client_admin_may_confirm_and_export(client_admin_a, acting):
         assert has("findings.export")
         assert has("users.manage")
         assert not has("takedown.draft")
+
+
+def test_a_client_classifies_its_own_assets_but_configures_none(client_admin_a, acting):
+    """The two asset capabilities are not the same right.
+
+    ``asset.configure`` is the operator's — what we monitor and how often.
+    ``asset.classify_own`` is FR-EASM-03/FR-POR-06: a client saying whether a
+    host *we* discovered is theirs. Collapsing them would either refuse the
+    portal control the specification asks for, or hand a client the cadence
+    and quota controls with it.
+    """
+    with acting(client_admin_a):
+        assert has("asset.classify_own")
+        assert not has("asset.configure")
+
+
+def test_an_operator_admin_holds_both_asset_capabilities(operator_admin, acting):
+    """An operator classifying on a client's behalf during onboarding is
+    ordinary; the narrower capability must not lock them out of it."""
+    with acting(operator_admin):
+        assert has("asset.configure")
+        assert has("asset.classify_own")
 
 
 def test_client_roles_never_see_other_tenants(client_admin_a, acting):

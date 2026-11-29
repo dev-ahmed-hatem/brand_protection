@@ -383,3 +383,102 @@ def test_no_literal_path_is_shadowed_by_a_parameterised_one():
                     )
 
     assert shadowed == []
+
+
+# ── The portal's own write path for asset classification ─────────────────
+
+
+def _discovered(tenant, host: str = "vpn.alpha-holdings.com"):
+    """One discovered host, recorded the way the EASM sweep records it."""
+    from apps.assets.services import record_discovered
+    from apps.common.context import system_context, tenant_context
+
+    with system_context("test fixture"), tenant_context(str(tenant.pk)):
+        asset, _ = record_discovered(tenant, host=host, source="ct", ip="203.0.113.9")
+        return asset
+
+
+@pytest.mark.django_db
+def test_a_client_admin_can_classify_their_own_discovered_asset(client_admin_a, tenant_a):
+    """FR-POR-06 — and it is the portal route that allows it, not the operator one.
+
+    The operator endpoint requires ``asset.configure``, which no tenant user
+    holds. A client_admin pressing "confirm as ours" on their own portal must
+    not be refused, so the portal carries its own narrower capability.
+    """
+    discovered = _discovered(tenant_a)
+    client = signed_in(client_admin_a)
+
+    response = client.post(
+        f"/api/v1/portal/assets/discovered/{discovered.pk}/classify",
+        data={"classification": "owned_confirmed"},
+        content_type="application/json",
+    )
+
+    assert response.status_code == 200, response.content
+    assert response.json()["classification"] == "owned_confirmed"
+
+    # AC-M2-05: confirming is the moment the inventory feeds the allowlist.
+    # Read inside a tenant context: the scoped manager yields nothing to an
+    # unbound principal, which is the isolation layer working, not a miss.
+    from apps.assets.models import AllowlistEntry
+    from apps.common.context import system_context, tenant_context
+
+    with system_context("test assertion"), tenant_context(str(tenant_a.pk)):
+        assert AllowlistEntry.objects.filter(
+            pattern=discovered.host, source="easm"
+        ).exists()
+
+
+@pytest.mark.django_db
+def test_a_client_viewer_may_not_classify(client_viewer_a, tenant_a):
+    """Reading the inventory and changing it are different rights.
+
+    Mirrors the matrix's treatment of remediation confirmation, where
+    client_admin holds it and client_viewer does not.
+    """
+    discovered = _discovered(tenant_a, "mail.alpha-holdings.com")
+    client = signed_in(client_viewer_a)
+
+    response = client.post(
+        f"/api/v1/portal/assets/discovered/{discovered.pk}/classify",
+        data={"classification": "not_ours"},
+        content_type="application/json",
+    )
+
+    assert response.status_code == 403, response.content
+
+
+@pytest.mark.django_db
+def test_another_tenants_discovered_asset_is_not_found_rather_than_refused(
+    client_admin_b, tenant_a, tenant_b
+):
+    """A 404, not a 403. A refusal would confirm the row exists."""
+    discovered = _discovered(tenant_a, "intranet.alpha-holdings.com")
+    client = signed_in(client_admin_b)
+
+    response = client.post(
+        f"/api/v1/portal/assets/discovered/{discovered.pk}/classify",
+        data={"classification": "owned_confirmed"},
+        content_type="application/json",
+    )
+
+    assert response.status_code == 404, response.content
+
+    discovered.refresh_from_db()
+    assert discovered.classification == "owned_unconfirmed"
+
+
+@pytest.mark.django_db
+def test_an_unknown_classification_is_rejected_by_the_schema(client_admin_a, tenant_a):
+    """The four names are a Literal, so a typo never reaches the service."""
+    discovered = _discovered(tenant_a, "cdn.alpha-holdings.com")
+    client = signed_in(client_admin_a)
+
+    response = client.post(
+        f"/api/v1/portal/assets/discovered/{discovered.pk}/classify",
+        data={"classification": "ours_probably"},
+        content_type="application/json",
+    )
+
+    assert response.status_code == 422, response.content

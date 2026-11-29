@@ -39,6 +39,16 @@ MATRIX: dict[str, frozenset[str]] = {
     "tenant.manage": frozenset({SUPER, OPADMIN}),
     "quota.override": frozenset({SUPER, OPADMIN}),
     "asset.configure": frozenset({SUPER, OPADMIN}),
+    # Not a row in §3.3. "Configure assets & scan cadence" above is the
+    # operator's act — adding what we monitor and how often. This is the
+    # narrower one FR-EASM-03 and FR-POR-06 ask for: a client saying "that
+    # subdomain is ours" about a host *we* discovered and showed them. The
+    # client is the only party who actually knows, and confirming feeds the
+    # allowlist (AC-M2-05), so withholding it would mean an operator
+    # guessing on their behalf. A client_viewer does not hold it, matching
+    # the matrix's treatment of remediation.confirm — reading the inventory
+    # and changing it are different rights.
+    "asset.classify_own": frozenset({SUPER, OPADMIN, CADMIN}),
     "escalation.configure": frozenset({SUPER, OPADMIN}),
     "report_template.edit": frozenset({SUPER, OPADMIN}),
     "cc_list.manage": frozenset({SUPER, OPADMIN}),

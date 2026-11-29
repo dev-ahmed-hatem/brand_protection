@@ -156,11 +156,11 @@ class DevAutoSignInMiddleware:
     * It is installed by ``config/settings/dev.py`` only, so a production
       process does not load it. The ``DEBUG and DEV_AUTH_BYPASS`` check below
       is therefore the second lock, not the first.
-    * It assigns ``request.user`` and touches nothing else. No session is
-      created, no cookie is issued, no ``UserSession`` row is tracked and no
-      audit record is written — so browsing does not bury the seeded audit
-      trail under thousands of synthetic sign-ins, which is the screen a
-      demonstration most needs to be legible.
+    * It assigns ``request.user`` and asks for a CSRF token. No session is
+      created, no ``UserSession`` row is tracked and no audit record is
+      written — so browsing does not bury the seeded audit trail under
+      thousands of synthetic sign-ins, which is the screen a demonstration
+      most needs to be legible.
     * It never overrides a real session. A genuine sign-in — including one
       from ``/api/v1/auth/dev-sign-in?as=…`` — wins, which is what makes
       switching identity work: the cookie you hold beats the default here.
@@ -186,8 +186,36 @@ class DevAutoSignInMiddleware:
         user = self._default_user(request)
         if user is not None:
             request.user = user
+            self._ensure_csrf_cookie(request)
 
         return self.get_response(request)
+
+    @staticmethod
+    def _ensure_csrf_cookie(request: HttpRequest) -> None:
+        """Give the fabricated identity a CSRF cookie, so it can post.
+
+        ``session_auth`` carries ``csrf = True``: the cookie path is
+        CSRF-protected, which is correct and not negotiable. The token
+        normally arrives because ``login()`` rotates it on a real sign-in —
+        and this middleware deliberately never logs anybody in. The result
+        was a bypass that could read every screen and submit no form: every
+        mutation came back ``CSRF check Failed``, which reads as a broken
+        feature rather than as a missing cookie.
+
+        ``get_token`` marks the cookie for update; ``CsrfViewMiddleware``
+        writes it on the way out, which works because that middleware sits
+        above this one and so its ``process_response`` runs after. The
+        frontend then echoes the cookie back as ``X-CSRFToken`` the way it
+        does for a real session, and nothing else has to know the difference.
+
+        This is not a weakening of CSRF: the check still runs and still
+        requires the header to match the cookie. It only supplies the cookie
+        that a sign-in would have supplied, under the same two locks as the
+        rest of this class.
+        """
+        from django.middleware.csrf import get_token
+
+        get_token(request)
 
     @staticmethod
     def _enabled() -> bool:

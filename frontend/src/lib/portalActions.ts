@@ -1,13 +1,12 @@
 "use server";
 
-/* The two things a client may write.
+/* The three things a client may write.
  *
  * A tenant user reads the portal. They do not triage, draft, approve or
  * submit — those are the operator's work, and the portal's case view has
  * them stripped out server-side rather than hidden client-side. What is
  * left is a short list, and it is short for a reason worth stating: these
- * are the two places where the client knows something the operator does
- * not.
+ * are the places where the client knows something the operator does not.
  *
  *   · A comment. The client can say "this is our own campaign microsite,
  *     not an impersonation", which no amount of detection can work out.
@@ -15,12 +14,22 @@
  *     that a page stopped responding; the client confirms the content is
  *     actually gone. Those are different claims, and the second is the one
  *     a removal rate should be built from.
+ *   · Classifying a discovered host (FR-EASM-03, FR-POR-06). We find a
+ *     subdomain on the client's own certificate; only the client can say
+ *     whether it is theirs, a supplier's, or nothing to do with them.
  *
- * Both go to `/portal/...`, never to the operator endpoints that do the
+ * All three go to `/portal/...`, never to the operator endpoints that do the
  * same job. The portal router resolves the tenant from the session rather
  * than from the request, so a client cannot reach another tenant's case by
  * naming its id — and that property is why these cannot simply reuse
  * `caseActions.ts`, whose endpoints take an operator's cross-tenant scope.
+ *
+ * The classification is the clearest case of why the duplication is real
+ * rather than tidy-minded: the operator endpoint for it requires
+ * `asset.configure`, which is super_admin and operator_admin only, so a
+ * client_admin pressing the portal's own button would be refused on every
+ * press. It is served under `asset.classify_own` instead — the right to say
+ * whether a host is yours, and nothing else about what is monitored.
  */
 
 import { redirect } from "next/navigation";
@@ -31,7 +40,7 @@ import { failure, localeOf, safeBack } from "./formResult";
 function returnTo(locale: string, form: FormData): string {
   return safeBack(
     form.get("return"),
-    [`/${locale}/portal/cases`, `/${locale}/portal`],
+    [`/${locale}/portal/cases`, `/${locale}/portal/assets`, `/${locale}/portal`],
     `/${locale}/portal/cases`,
   );
 }
@@ -82,6 +91,39 @@ export async function portalConfirmRemediationAction(form: FormData): Promise<vo
     await post(`/portal/cases/${id}/confirm-remediation`);
   } catch (error) {
     redirect(failure(back, error));
+  }
+
+  redirect(back);
+}
+
+/**
+ * Classify a host we discovered (FR-POR-06).
+ *
+ * The inventory is built passively, from certificate transparency and DNS.
+ * That tells us a hostname exists under a domain the client owns; it does
+ * not tell us whether the client runs it, a supplier runs it on their
+ * behalf, or somebody parked it years ago and forgot. Only they know, and
+ * confirming is what adds the host to the allowlist so it never raises a
+ * false positive again (AC-M2-05). The screen says so, because otherwise
+ * this is unpaid data entry.
+ *
+ * One press per row rather than a save button over the table. A client works
+ * through these a few at a time between other things, and a form that loses
+ * eleven decisions because the twelfth was wrong is a form people abandon.
+ *
+ * The four names are a `Literal` on the server, so a value this did not
+ * offer is a 422 rather than a silently stored string.
+ */
+export async function portalClassifyAssetAction(form: FormData): Promise<void> {
+  const back = returnTo(localeOf(form), form);
+  const id = encodeURIComponent(String(form.get("discoveredId") ?? ""));
+
+  try {
+    await post(`/portal/assets/discovered/${id}/classify`, {
+      classification: String(form.get("classification") ?? "").trim(),
+    });
+  } catch (error) {
+    redirect(failure(back, error, `&id=${id}`));
   }
 
   redirect(back);

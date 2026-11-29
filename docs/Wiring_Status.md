@@ -21,7 +21,7 @@ this file were true at the commit that last touched it.
 no mock modules left — `src/lib/mock/` is gone, and any instruction to edit
 it is out of date.
 
-**Writes: 48 of 92 mutating endpoints**, covering four slices:
+**Writes: 57 of 93 mutating endpoints**, covering five slices:
 
 | Slice | State |
 |---|---|
@@ -29,13 +29,17 @@ it is out of date.
 | Case & takedown lifecycle | done |
 | Account (profile, password, sessions, notifications) + portal writes | done |
 | Admin & tenancy (onboarding, configuration, quotas, users) | done |
-| Assets | **not started** |
+| Assets, allowlist, suppressions, discovered inventory | done |
 | Integrations & settings | **not started** |
 | Reports | **not started** |
 | Detection triggers | **not started** |
 | Notifications (read/poll/test) | **not started** |
 | Agents (triage, investigate, proposal review) | **not started** |
 | Scoring rules | **not started** |
+
+The endpoint count went from 92 to 93 because the assets slice added one:
+`POST /portal/assets/discovered/{id}/classify`. See below for why a second
+endpoint for the same act is not duplication.
 
 No screen claims to be inert any more: `common.unsavedHint` — "This is a
 demonstration build… nothing here saves" — has been removed from the
@@ -111,6 +115,11 @@ leaking into the API.
 - `invite_user` now creates the person, not just a token; `accept_invitation`
   activates that row; `POST /auth/accept-invitation` exposes it; both go
   through `start_session` so an operator still lands on MFA enrolment.
+- `asset.classify_own` in `apps/accounts/permissions.py`, and
+  `POST /portal/assets/discovered/{id}/classify` to go with it. The operator
+  endpoint for the same act requires `asset.configure`, which no tenant user
+  holds, so the portal control FR-POR-06 asks for would have been refused on
+  every press. See "A second classify endpoint" below.
 
 ---
 
@@ -128,8 +137,6 @@ Not oversights. Changing any of these back needs a reason.
 - **Portal report recipients** — `cc_list.manage` is super_admin/operator_admin
   only, so a client_admin's Edit button would be refused on every press. Shown
   read-only with "your account manager maintains these lists".
-- **Asset enable/cadence on the tenant screen** — belongs to the assets slice.
-  Shown as a status pill, not a switch.
 - **`POST /platform/seed-defaults`**, `escalations/expire-due`,
   `notifications/poll`, `detection/feeds/{feed}/ingest` — scheduled or
   operational jobs, not user actions. Leave them to the runner.
@@ -139,25 +146,111 @@ Not oversights. Changing any of these back needs a reason.
 
 ---
 
+## The assets slice, as built
+
+`frontend/src/lib/assetActions.ts` and
+`frontend/src/components/domain/assetForms.tsx`. Three screens carry it:
+`console/admin/[tenantId]` (assets, cadence, allowlist, discovered
+inventory), `console/operations` (suppressions) and `portal/assets`
+(the client's own classification).
+
+There is no `console/assets` route. The earlier plan named one; the asset
+controls belong on the screen where a client is configured, and a second
+cross-tenant asset screen would have had no question it answered that the
+tenant screen does not.
+
+**Four things here are not obvious from the endpoints.**
+
+1. **Deactivating is not deleting, and the switch says so.** `DELETE
+   /assets/{id}` deactivates — the verb is HTTP's, not the outcome's —
+   because findings reference the asset that produced them and a case with
+   no origin cannot be explained to a client or an auditor. The row control
+   is therefore a switch posting `isActive`, and the `DELETE` route sits
+   behind "Stop monitoring" in the edit panel with the reason written next
+   to it.
+2. **An asset's value is not editable.** The asset *is* the identity its
+   findings were raised against, so the panel shows the value as a read-out.
+   The endpoint accepts no such field either.
+3. **Blank is a real value for the two overrides.** Cadence and severity
+   floor are always posted, empty included, because empty is what clears an
+   override. A form that skipped empty fields could never put an asset back
+   on inherit. Everything else is posted only when filled, so the field-level
+   audit (FR-AST-07) records what actually moved.
+4. **Cadence is never computed in TypeScript.** FR-SCH-02 resolves through
+   four levels server-side and the payload names the level that won
+   (`cadenceSource`). The screens render that; a second implementation would
+   eventually disagree with the first.
+
+### A second classify endpoint, deliberately
+
+`POST /assets/discovered/{id}/classify` requires `asset.configure`, which is
+super_admin and operator_admin only. FR-EASM-03 and FR-POR-06 both put the
+classification decision with the *client* as well — and rightly: only they
+know whether a subdomain on their own certificate is theirs. A client_admin
+pressing the portal's own button would have been refused on every press, the
+same trap the portal report recipients avoided by going read-only.
+
+So the portal has `POST /portal/assets/discovered/{id}/classify`, scoped to
+the session like every other portal write, under a new capability:
+
+- **`asset.classify_own`** — super_admin, operator_admin, client_admin. Not a
+  row in specification §3.3. "Configure assets & scan cadence" there is the
+  operator's act: what we monitor and how often. This is the narrower one:
+  saying whether a host *we* discovered is yours. A client_viewer does not
+  hold it, matching the matrix's treatment of `remediation.confirm` — reading
+  the inventory and changing it are different rights.
+
+Confirming is the moment the host joins the allowlist (AC-M2-05), which is
+what makes the classification work worth doing and is why both screens say so
+rather than labelling the control and leaving it at that.
+
+### Still not wired, in this slice
+
+- **`POST /assets/discover`** — a passive sweep, scheduled or operational
+  rather than a user action. Same reasoning as `detection/feeds/{feed}/ingest`
+  below: left to the runner.
+
+---
+
+## Two things that were broken underneath
+
+Both found while verifying the write path above, both pre-existing, both now
+fixed with tests that fail without the fix.
+
+**The development bypass could not post.** `session_auth` carries
+`csrf = True`, the token comes from a cookie, and the only thing that ever set
+that cookie was `login()` rotating it on a real sign-in — which
+`DevAutoSignInMiddleware` deliberately never does. So every screen was
+readable and every form came back `CSRF check Failed`. The middleware now asks
+for a token (`get_token`), which marks the cookie for update;
+`CsrfViewMiddleware` sits above it and writes the cookie on the way out. The
+check itself is untouched and still requires the header to match the cookie
+(`tests/test_dev_auth.py`).
+
+**An eagerly-run Celery task unbound its caller's tenant.** `task_prerun`
+clears the principal so a task that forgets to bind its own tenant context
+sees zero rows — correct, and worth keeping. But under
+`CELERY_TASK_ALWAYS_EAGER` (development, the seed command, the test suite) a
+task runs *inline on the caller's stack*, so clearing without restoring took
+the caller's context with it. A signal handler firing a delivery task halfway
+through a scan left the rest of that scan unbound, and every remaining write
+was refused for having no tenant — a long way from its cause. `task_postrun`
+now resets the token that `task_prerun` took, keyed by task id so nested eager
+tasks unwind one level at a time (`tests/test_isolation.py`).
+
+Together those two are why `manage.py seed_demo` could not finish. `--reset`
+was broken too, separately: it filtered users on `is_superuser`, a field this
+User model does not have — authorisation here is the role matrix, so the model
+is `AbstractBaseUser` without `PermissionsMixin`. It now deletes the
+`OPERATOR_USERS` addresses by name, so an account made by hand with
+`createsuperuser` survives a reset, which is what the flag was reaching for.
+
+---
+
 ## What each remaining slice needs
 
 Endpoints are grouped the way the screens group them. Each line is a control
 that exists on a screen today and does nothing, unless marked otherwise.
-
-### Assets — `console/assets`, `portal/assets`, `console/admin/[tenantId]`
-```
-POST   /assets                                   add a monitored asset
-PATCH  /assets/{id}                              rename, retype, enable/disable
-DELETE /assets/{id}
-POST   /assets/cadence                           per-tenant / per-type override
-POST   /assets/allowlist                         suppress a known-good match
-DELETE /assets/allowlist/{id}
-POST   /assets/suppressions/{id}/lift            undo a false-positive suppression
-POST   /assets/discovered/{id}/classify          the portal's "needs you" queue
-POST   /assets/discover                          operational trigger
-```
-Note: the tenant admin screen's asset table turns read-only switches back into
-controls once this lands.
 
 ### Integrations & settings — `console/integrations/*`
 ```
@@ -234,7 +327,7 @@ POST   /cases/search                             saved searches
 ```bash
 # backend
 cd backend && .venv/Scripts/python.exe manage.py runserver        # :8000
-cd backend && .venv/Scripts/python.exe -m pytest tests/ -q        # 307 passing
+cd backend && .venv/Scripts/python.exe -m pytest tests/ -q        # 320 passing
 cd backend && .venv/Scripts/python.exe -m ruff check apps/ tests/
 
 # frontend
@@ -256,7 +349,14 @@ Signing in for real mints a session cookie that **overrides** the bypass, and
 a tenant session will bounce you out of the console. Sign out to get the dev
 identity back.
 
-`manage.py seed_demo` resets the demo data.
+The bypass issues a CSRF cookie, so forms submit under it. Until recently it
+did not, and every mutation came back `CSRF check Failed` — see "Two things
+that were broken underneath" above.
+
+`manage.py seed_demo --reset` rebuilds the demo data from nothing. Without
+`--reset` it seeds into whatever is already there, which works the first time
+and then fails on a case it expects to find in an earlier state — so reach for
+`--reset` by default.
 
 ## Still outstanding, unrelated to wiring
 

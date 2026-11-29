@@ -41,6 +41,9 @@ import {
   TenantMark,
 } from "@/components/ui/primitives";
 import { Sparkline } from "@/components/domain/charts";
+import { ActionLink } from "@/components/domain/formShell";
+import { LiftSuppressionPanel } from "@/components/domain/assetForms";
+import { errorMessage } from "@/lib/formResult";
 import { IconDownload, IconRetry } from "@/components/chrome/icons";
 
 /* Collection operations (FR-SCH-02…08, FR-FDB-03/04, FR-AST-04).
@@ -78,11 +81,23 @@ export const instant = false;
 
 export default async function OperationsPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ locale: string }>;
+  /* Which panel is open, on which suppression, and the refusal from the last
+     attempt at it. `id` is needed as well as `act` because the table has
+     many rows and each can hold an open panel. */
+  searchParams: Promise<{
+    act?: string;
+    id?: string;
+    error?: string;
+    m?: string;
+    mAr?: string;
+  }>;
 }) {
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
+  const query = await searchParams;
   const t = makeT(locale);
 
   /* The endpoints behind this screen each call `require('operations.view')` and
@@ -107,6 +122,19 @@ export default async function OperationsPage({
   const activeExports = jobs.filter((j) => j.status === "queued" || j.status === "running").length;
 
   const tenantOf = (id: string) => tenants.find((x) => x.id === id)!;
+
+  /* Lifting a suppression is case work, not operations: it puts a subject
+     back in front of an analyst. `operations.view` is held by every operator
+     role including operator_admin, who holds no `case.work` — so this screen
+     is readable by somebody who may not press this particular control, and
+     where that is so the row says why in words rather than greying out
+     silently. The endpoint re-checks regardless (FR-RBAC-02). */
+  const canLift = await can("case.work");
+
+  const base = `/${locale}/console/operations`;
+  const error = errorMessage(locale, query, t("actions.failed"));
+  const openSuppression =
+    query.act === "lift" ? suppressions.find((s) => s.id === query.id) : undefined;
 
   return (
     <div className="flex flex-col gap-5">
@@ -388,6 +416,17 @@ export default async function OperationsPage({
       </div>
 
       {/* ── Suppressions (FR-AST-04) ─────────────────────────────────── */}
+      {openSuppression ? (
+        <LiftSuppressionPanel
+          suppression={openSuppression}
+          t={t}
+          locale={locale}
+          back={base}
+          closeHref={base}
+          error={query.id === openSuppression.id ? error : undefined}
+        />
+      ) : null}
+      {error && !openSuppression ? <Note tone="bad">{error}</Note> : null}
       <Card>
         <CardHead
           title={t("operations.suppressions")}
@@ -395,7 +434,7 @@ export default async function OperationsPage({
           dense
         />
         <CardBody pad={false} className="px-2 py-2">
-          <TableWrap minWidth="920px">
+          <TableWrap minWidth="1024px">
             <thead>
               <tr>
                 <TH width="200px">{t("cases.identifier")}</TH>
@@ -405,6 +444,9 @@ export default async function OperationsPage({
                   {t("operations.suppressedBy")}
                 </TH>
                 <TH width="130px">{t("operations.lifts")}</TH>
+                <TH width="104px" align="end">
+                  {""}
+                </TH>
               </tr>
             </thead>
             <tbody>
@@ -451,6 +493,24 @@ export default async function OperationsPage({
                       <DateText className="text-body text-ink-2">
                         {fmtDate(sp.expiresAt, locale)}
                       </DateText>
+                    </TD>
+                    <TD align="end">
+                      {/* Three states, three different things to say. An
+                          entry already lifted is history and offers nothing;
+                          an operator_admin can read this table but does not
+                          hold case work, so they are told that rather than
+                          shown a control that would refuse them. */}
+                      {!sp.active ? (
+                        <Tag tone="neutral">{t("assets.lifted")}</Tag>
+                      ) : canLift ? (
+                        <ActionLink href={`${base}?act=lift&id=${encodeURIComponent(sp.id)}`}>
+                          {t("assets.liftAction")}
+                        </ActionLink>
+                      ) : (
+                        <span className="text-micro text-ink-3">
+                          {t("actions.needsCapability", { capability: "case.work" })}
+                        </span>
+                      )}
                     </TD>
                   </TR>
                 );
