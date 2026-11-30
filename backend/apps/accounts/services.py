@@ -141,11 +141,22 @@ def _record_attempt(
 # account.
 
 
+def mfa_available() -> bool:
+    """Whether this deployment offers a second factor at all.
+
+    Above both floors: with it off there is nothing to compel and nothing
+    to opt into. See ``settings.MFA_ENABLED``.
+    """
+    return bool(settings.MFA_ENABLED)
+
+
 def policy_requires_mfa(user: User) -> bool:
     """Whether a second factor is compelled for this account.
 
     The floor only. A user may hold one without being compelled to.
     """
+    if not mfa_available():
+        return False
     if user.is_operator:
         return bool(settings.MFA_OPERATOR_REQUIRED)
     if settings.MFA_TENANT_REQUIRED:
@@ -161,6 +172,8 @@ def mfa_enforced_by(user: User) -> str | None:
     ``tenant`` — this client compels it of its own users.
     ``None`` — nobody; the user decides.
     """
+    if not mfa_available():
+        return None
     if user.is_operator:
         return "role" if settings.MFA_OPERATOR_REQUIRED else None
     if settings.MFA_TENANT_REQUIRED:
@@ -177,7 +190,11 @@ def mfa_required_for(user: User) -> bool:
     anyone holding a confirmed factor is challenged for it even where no
     policy compels them to hold one.
     """
-    return policy_requires_mfa(user) or user.mfa_enrolled
+    # `mfa_available()` first, and not merely because `policy_requires_mfa`
+    # already checks it: the second half of this expression is the user's own
+    # standing opt-in, and a confirmed device left over from before the
+    # switch was thrown would otherwise still demand a code.
+    return mfa_available() and (policy_requires_mfa(user) or user.mfa_enrolled)
 
 
 def begin_sign_in(request: HttpRequest, *, email: str, password: str) -> SignInResult:
@@ -317,7 +334,19 @@ def begin_totp_enrolment(user: User, *, label: str = "Authenticator") -> TotpEnr
     a fresh secret on every call would mean that reloading the enrolment
     screen silently invalidates the code the user has just scanned, and leave
     a trail of unconfirmed devices behind each reload.
+
+    Refused outright where the deployment has no second factor. The profile
+    screen stops offering it too, but that is presentation: this is the
+    control (FR-RBAC-02). Letting somebody opt in while nothing challenges
+    anyone else would leave one account needing an authenticator nobody has
+    been told to set up.
     """
+    if not mfa_available():
+        raise Conflict(
+            "Two-factor authentication is switched off in this deployment.",
+            message_ar="المصادقة الثنائية معطّلة في هذا التثبيت.",
+        )
+
     pending = (
         user.mfa_devices.filter(method=MfaMethod.TOTP, confirmed_at__isnull=True)
         .order_by("-added_at")

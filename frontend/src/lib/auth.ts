@@ -93,11 +93,27 @@ function parseCookie(line: string): {
   };
 }
 
-/** Call an auth endpoint and carry its cookies into this response. */
+/**
+ * Call an auth endpoint and carry its cookies into this response.
+ *
+ * `duringRender` is for the one caller that is not an action. Next refuses
+ * a cookie write outside a Server Action or Route Handler, and it is right
+ * to: a render may be replayed, streamed or discarded, so a Set-Cookie
+ * raised there has no reliable response to travel on. The enrolment screen
+ * nevertheless has to POST while rendering, because the secret it displays
+ * is what the POST returns. That call sets no cookie it needs — the pending
+ * sign-in cookie already exists and the backend resumes rather than
+ * reissues — so the write is skipped rather than attempted and thrown.
+ *
+ * Skipped explicitly at the call site, not swallowed globally: every other
+ * caller here mints or clears a session, and one of those failing silently
+ * is a user who appears signed in and is not.
+ */
 async function callAuth<T>(
   path: string,
   body?: unknown,
   method = "POST",
+  duringRender = false,
 ): Promise<AuthResult<T>> {
   const store = await cookies();
 
@@ -142,6 +158,7 @@ async function callAuth<T>(
   }
 
   for (const line of response.headers.getSetCookie()) {
+    if (duringRender) break;
     const parsed = parseCookie(line);
     if (!parsed) continue;
     /* A deletion arrives as an empty value with an expiry in the past, and
@@ -269,6 +286,12 @@ export async function beginEnrolment(): Promise<
 > {
   const result = await callAuth<{ deviceId: string; secret: string; uri: string }>(
     "/auth/mfa/enrol/start",
+    undefined,
+    "POST",
+    /* During render: see `callAuth`. Without this the screen throws
+       "Cookies can only be modified in a Server Action or Route Handler"
+       before it can show anything. */
+    true,
   );
   return result.ok ? result.data : null;
 }

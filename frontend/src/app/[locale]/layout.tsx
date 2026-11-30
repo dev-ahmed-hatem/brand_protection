@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { IBM_Plex_Mono, IBM_Plex_Sans, IBM_Plex_Sans_Arabic } from "next/font/google";
 import { LOCALES, dirOf, isLocale, makeT } from "@/i18n";
+import Script from "next/script";
 import { RAIL_INIT_SCRIPT } from "@/components/chrome/nav";
 import "../globals.css";
 
@@ -75,9 +76,19 @@ export default async function LocaleLayout({
     >
       <head>
         {/* Applies the stored nav-rail width before first paint, so the
-            rail never flashes open then snap shut. ~90 bytes inline, no
-            network request, and it runs before the body exists. */}
-        <script dangerouslySetInnerHTML={{ __html: RAIL_INIT_SCRIPT }} />
+            rail never flashes open then snaps shut. ~90 bytes inline, no
+            network request, and it runs before the body exists.
+
+            `next/script` rather than a bare <script>: React does not run a
+            script element it renders on the client, and says so loudly in
+            the console. The element worked — it is in the server-rendered
+            HTML, which is the only pass that matters for this — but a
+            warning nobody can act on is a warning everybody learns to
+            scroll past. `beforeInteractive` is Next's name for exactly
+            this: injected into the initial HTML, run before hydration. */}
+        <Script id="rail-init" strategy="beforeInteractive">
+          {RAIL_INIT_SCRIPT}
+        </Script>
       </head>
       <body>{children}</body>
     </html>

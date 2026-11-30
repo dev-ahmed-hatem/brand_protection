@@ -86,6 +86,27 @@ DEV_AUTH_BYPASS = env_bool("DEV_AUTH_BYPASS", True)
 #: the client portal the default surface instead.
 DEV_AUTH_USER = env("DEV_AUTH_USER", "layla")
 
+# ── Second factor: off for this phase ─────────────────────────────────────
+# Email and password only. Flip either value back to True — or set the
+# environment variable — and the whole TOTP path returns: the challenge, the
+# enrolment screen, recovery codes and the per-tenant floor are all still
+# here and still tested. Nothing was removed to achieve this.
+#
+# The two questions stay separate, as `services.policy_requires_mfa` and
+# `services.mfa_required_for` explain. With both floors down, a sign-in
+# needs a code only if that user has enrolled a factor *themselves*, which
+# is why the profile screen stops offering enrolment while this is off —
+# opting in during a phase with no second factor would lock somebody out of
+# a platform that is not asking anyone else for one.
+#
+# NFR-SEC-04 compels a second factor for operator accounts in a real
+# deployment. This is a development default, and base.py still defaults
+# MFA_OPERATOR_REQUIRED to True, so a production process does not inherit
+# this by forgetting a variable.
+MFA_ENABLED = env_bool("MFA_ENABLED", False)
+MFA_OPERATOR_REQUIRED = env_bool("MFA_OPERATOR_REQUIRED", False)
+MFA_TENANT_REQUIRED = env_bool("MFA_TENANT_REQUIRED", False)
+
 SESSION_ABSOLUTE_HOURS = env_int("SESSION_ABSOLUTE_HOURS", 24 * 30)
 SESSION_IDLE_MINUTES = env_int("SESSION_IDLE_MINUTES", 60 * 24 * 30)
 SESSION_COOKIE_AGE = SESSION_ABSOLUTE_HOURS * 3600

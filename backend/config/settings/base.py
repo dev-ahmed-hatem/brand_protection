@@ -175,6 +175,20 @@ SESSION_INVALIDATE_ON_ROLE_CHANGE = env_bool("SESSION_INVALIDATE_ON_ROLE_CHANGE"
 
 # ── Multi-factor authentication (NFR-SEC-04) ──────────────────────────────
 
+#: Whether a second factor exists in this deployment at all.
+#:
+#: A third question, kept apart from the two floors below for the same
+#: reason they are kept apart from each other. The floors answer "who is
+#: compelled to hold one"; this answers "is one on offer". Off, nobody is
+#: challenged and nobody may enrol — including a user who already holds a
+#: confirmed device, who would otherwise still be challenged by their own
+#: standing opt-in and would find themselves the only person on the
+#: platform needing an authenticator.
+#:
+#: Devices are left in place when this is off. Turning it back on restores
+#: the factors people already had rather than making everyone enrol again.
+MFA_ENABLED = env_bool("MFA_ENABLED", True)
+
 MFA_OPERATOR_REQUIRED = env_bool("MFA_OPERATOR_REQUIRED", True)
 MFA_TENANT_REQUIRED = env_bool("MFA_TENANT_REQUIRED", False)
 MFA_ISSUER = env("MFA_ISSUER", "Brand Protection Platform")

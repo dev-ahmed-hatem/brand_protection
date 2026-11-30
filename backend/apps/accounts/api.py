@@ -187,11 +187,21 @@ def mfa_state(user: User) -> dict[str, Any]:
     organisation requires it" is a different message from "on, and we will
     not tell you why you cannot change it".
     """
+    available = services.mfa_available()
     return {
+        # Whether a second factor is on offer here at all. Distinct from
+        # `required`, which is a floor among people who could have one: off,
+        # the screen says the deployment does not use one rather than
+        # offering an enrolment the endpoint would refuse.
+        "available": available,
         "enrolled": user.mfa_enrolled,
         "required": services.policy_requires_mfa(user),
         "enforcedBy": services.mfa_enforced_by(user),
-        "canDisable": user.mfa_enrolled and not services.policy_requires_mfa(user),
+        "canDisable": (
+            available
+            and user.mfa_enrolled
+            and not services.policy_requires_mfa(user)
+        ),
     }
 
 

@@ -103,6 +103,39 @@ export async function TwoFactorSetting({
     </>
   );
 
+  /* Switched off for this phase. The endpoint refuses enrolment outright
+     (FR-RBAC-02), so offering a control here would be offering a refusal.
+     A sentence saying the deployment does not use one is the honest row —
+     and it does not say "disabled", which would read as this account
+     having turned something off.
+
+     Devices already enrolled are left alone and are not listed: they are
+     not in force, and showing them would invite somebody to manage a
+     factor that is not protecting anything. They come back when the
+     switch does. */
+  if (!mfa.available) {
+    return (
+      <Card>
+        <CardHead
+          title={t("security.twoFactor")}
+          dense
+          trailing={<StatusPill tone="idle" label={t("security.notInUse")} />}
+        />
+        <CardBody className="flex items-start gap-2.5 px-5 py-4">
+          <IconShieldCheck className="mt-0.5 size-[18px] shrink-0 text-ink-3" />
+          <span className="flex min-w-0 flex-col gap-0.5">
+            <span className="text-ui font-medium text-ink">
+              {t("security.authenticatorApp")}
+            </span>
+            <span className="text-body leading-relaxed text-ink-3">
+              {t("security.notInUseHint")}
+            </span>
+          </span>
+        </CardBody>
+      </Card>
+    );
+  }
+
   return (
     <Card>
       <CardHead

@@ -256,6 +256,7 @@ def test_me_reports_the_policy_that_applies_to_this_account(client_admin_a, sett
     mfa = signed_in(client_admin_a).get("/api/v1/me").json()["mfa"]
 
     assert mfa == {
+        "available": True,
         "enrolled": True,
         "required": False,
         "enforcedBy": None,
@@ -416,3 +417,95 @@ def test_reissue_is_refused_without_a_second_factor(client_admin_a):
     """
     with pytest.raises(Conflict):
         services.reissue_recovery_codes(Client().request().wsgi_request, client_admin_a)
+
+
+# ── Switched off for a phase (settings.MFA_ENABLED) ───────────────────────
+
+# A third question above the two floors: is a second factor on offer at all.
+# These are the cases that make it worth being a separate flag rather than
+# two floors lowered, because lowering the floors alone leaves two holes.
+
+
+@pytest.mark.django_db
+def test_nobody_is_challenged_when_the_factor_is_switched_off(approver, settings):
+    """The first hole: a user who already enrolled.
+
+    ``mfa_required_for`` is policy OR the user's own standing opt-in, and a
+    confirmed device IS that opt-in. Lowering the floors alone would leave
+    everybody who had already enrolled still being asked for a code — on a
+    platform asking nobody else for one.
+    """
+    from apps.accounts import services
+
+    enrol(approver)
+    assert approver.mfa_enrolled
+
+    settings.MFA_ENABLED = False
+
+    assert services.mfa_required_for(approver) is False
+    assert services.policy_requires_mfa(approver) is False
+    assert services.mfa_enforced_by(approver) is None
+
+
+@pytest.mark.django_db
+def test_an_operator_signs_in_with_a_password_alone(approver, settings):
+    """NFR-SEC-04 compels a second factor for operators; this suspends it.
+
+    The whole point of the switch: one step, no code, a usable session at
+    the end of it.
+    """
+    settings.MFA_ENABLED = False
+    settings.MFA_OPERATOR_REQUIRED = True
+
+    body = sign_in(Client(), approver.email)
+
+    # One step. No pending state, no code, and a destination to go to.
+    assert body["status"] == "authenticated", body
+    assert body["next"] == "/console"
+
+
+@pytest.mark.django_db
+def test_enrolment_is_refused_rather_than_merely_hidden(client_admin_a, settings):
+    """The profile screen stops offering it. This is the control.
+
+    Opting in while nothing challenges anyone else leaves one account
+    needing an authenticator nobody was told to set up (FR-RBAC-02).
+    """
+    from apps.accounts import services
+    from apps.common.errors import Conflict
+
+    settings.MFA_ENABLED = False
+
+    with pytest.raises(Conflict, match="switched off"):
+        services.begin_totp_enrolment(client_admin_a)
+
+
+@pytest.mark.django_db
+def test_the_screen_is_told_so_it_can_say_why(client_admin_a, settings):
+    """`available` is on the payload so the row reads as a statement about
+    the deployment rather than an enrolment control that does nothing."""
+    settings.MFA_ENABLED = False
+
+    mfa = signed_in(client_admin_a).get("/api/v1/me").json()["mfa"]
+
+    assert mfa["available"] is False
+    assert mfa["required"] is False
+    assert mfa["canDisable"] is False
+
+
+@pytest.mark.django_db
+def test_devices_survive_the_switch(approver, settings):
+    """Turning it back on restores the factors people already had.
+
+    Deliberate: a phase without a second factor should not cost everybody
+    their enrolment when the phase ends.
+    """
+    from apps.accounts import services
+
+    enrol(approver)
+    settings.MFA_ENABLED = False
+    assert services.mfa_required_for(approver) is False
+
+    settings.MFA_ENABLED = True
+    assert approver.mfa_devices.filter(confirmed_at__isnull=False).exists()
+    assert services.mfa_required_for(approver) is True

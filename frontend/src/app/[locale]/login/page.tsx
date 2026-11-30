@@ -117,7 +117,18 @@ export default async function LoginPage({
         </Button>
       </form>
 
-      <Note tone="accent">{t("login.mfaRequired")}</Note>
+      {/* `login.mfaRequired` — "operator accounts always sign in with a
+          second factor" — stood here and is currently false: MFA_ENABLED is
+          off for this phase and nobody is asked for a code. A reassurance
+          that is wrong is worse on a sign-in screen than no reassurance, so
+          it is removed rather than reworded.
+
+          Not made conditional, because this screen has no session and so no
+          honest way to ask the server what the policy is; an unauthenticated
+          endpoint for it, or a NEXT_PUBLIC_ copy of the flag, would both be
+          a second source of truth that can disagree with the first. The
+          string is kept in the dictionary: restoring this is one line, on
+          the same day MFA_ENABLED goes back to true. */}
 
       <AuthDivider label={t("auth.orDivider")} />
 

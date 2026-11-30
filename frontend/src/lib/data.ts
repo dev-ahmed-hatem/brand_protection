@@ -451,6 +451,14 @@ export interface Principal {
 }
 
 export interface MfaState {
+  /** Whether this deployment offers a second factor at all.
+   *
+   *  A different question from `required`, which is a floor among people
+   *  who could have one. False means nobody is challenged and nobody may
+   *  enrol — including somebody who already holds a device, whose standing
+   *  opt-in is suspended rather than deleted. Off for this phase; see
+   *  `settings.MFA_ENABLED`. */
+  available: boolean;
   /** Whether a confirmed factor exists. Enrolling IS the opt-in: there is no
    *  separate flag that could drift out of step with the devices. */
   enrolled: boolean;
