@@ -23,6 +23,7 @@ import type {
   ReportSection,
   TakedownDraft,
   Role,
+  ScanCandidate,
   ScanRun,
   ScoreSimulation,
   ScoringRule,
@@ -288,6 +289,36 @@ export async function takedownPipeline(
 
 export async function listScanRuns(tenantId?: string): Promise<ScanRun[]> {
   return get<ScanRun[]>("/detection/scans", { tenant: tenantId, limit: 60 });
+}
+
+/** One scan run, by id.
+ *
+ * This is what makes the outcome of a manual scan a link rather than
+ * something a screen has to remember. The trigger redirects carrying the run
+ * id; the page reads the run back, freshly, and renders what it actually did.
+ * Returns undefined for an id that no longer resolves, so a stale link shows
+ * an empty result rather than a crash. */
+export async function getScanRun(runId: string): Promise<ScanRun | undefined> {
+  const found = await getOrNull<ScanRun>(
+    `/detection/scans/${encodeURIComponent(runId)}`,
+  );
+  return found ?? undefined;
+}
+
+/** What one run looked at, rejections included.
+ *
+ * `rejectedOnly` is the usual way round: on a permutation sweep nearly every
+ * candidate is rejected, and the stored reason is the answer to "why did we
+ * not raise this?". The total is of the whole set either way, so a filtered
+ * read still says how much it is a slice of. */
+export async function scanCandidates(
+  runId: string,
+  options: { rejectedOnly?: boolean; limit?: number } = {},
+): Promise<{ total: number; items: ScanCandidate[] }> {
+  return get<{ total: number; items: ScanCandidate[] }>(
+    `/detection/scans/${encodeURIComponent(runId)}/candidates`,
+    { rejected_only: options.rejectedOnly, limit: options.limit },
+  );
 }
 
 export async function listReports(tenantId?: string): Promise<ReportInstance[]> {

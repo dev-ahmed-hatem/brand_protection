@@ -35,8 +35,15 @@ export function localeOf(form: FormData): Locale {
 }
 
 /** Query keys this convention owns. Stripped from a returned-to URL so a
- *  stale panel or a previous refusal is not carried back into the next one. */
-const OWNED = ["error", "m", "mAr", "act", "id"];
+ *  stale panel, a previous refusal or a previous *outcome* is not carried
+ *  back into the next one.
+ *
+ *  `ran` and `recap` are outcomes: the id of the scan run a trigger just
+ *  created, and the counts a re-capture pass just reported. Both are written
+ *  by an action onto its own destination, so a `return` that still carried
+ *  the last one would append a second copy of the key and the page would read
+ *  whichever came first — the stale one. */
+const OWNED = ["error", "m", "mAr", "act", "id", "ran", "recap"];
 
 /**
  * Where to go back to, refusing anything that is not an expected page.

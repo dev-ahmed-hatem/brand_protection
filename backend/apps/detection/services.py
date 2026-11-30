@@ -61,6 +61,7 @@ from apps.common.enums import (
     DetectionSource,
     HostingState,
 )
+from apps.common.errors import Conflict
 from apps.detection.permutations import generate, generate_for_term, is_confusable
 from apps.scoring.engine import Observation, hamming_distance
 from apps.scoring.services import apply_score
@@ -80,6 +81,17 @@ REJECT_IS_ASSET = "is_own_asset"
 #: unregistered permutation of a brand is not a finding; it is the normal
 #: state of 99% of the permutation space.
 RAISE_THRESHOLD = 10
+
+#: The most permutations per asset a *manual* scan may ask for.
+#:
+#: The scheduled path has no such ceiling — it runs on a worker with the
+#: configured ``PERMUTATION_CAP`` and nobody is waiting for it. A manual scan
+#: runs inline because the operator who pressed the button is waiting for the
+#: result, and an absurd cap there does not fail: it holds the request open
+#: for minutes, ties up a web worker and ends in a gateway timeout with the
+#: scan still running. The bound is small enough that a press returns while
+#: somebody is watching, which is the only reason the trigger is useful.
+MANUAL_PERMUTATION_CAP = 500
 
 HIGH_RISK_TLDS = {
     "xyz", "top", "icu", "sbs", "cfd", "click", "shop", "store", "site",
@@ -120,8 +132,17 @@ def run_scan(
     from apps.assets.models import Asset
 
     if not tenant.is_scanning:
-        raise ValueError(
-            f"{tenant.name} is {tenant.lifecycle}; scanning is stopped for this tenant"
+        # A refusal rather than a ValueError: this is reachable from the
+        # manual trigger, where an unhandled exception is a 500 with nothing
+        # for the screen to say. The scheduler checks the same thing before
+        # it gets here, so in that path this is the belt to its braces.
+        raise Conflict(
+            f"{tenant.name} is {tenant.lifecycle}; scanning is stopped for "
+            "this client (FR-TEN-05).",
+            message_ar=(
+                f"حالة {tenant.name_ar or tenant.name} هي {tenant.lifecycle}؛ "
+                "الفحص متوقف لهذا العميل."
+            ),
         )
 
     provider = feed_provider()
@@ -875,6 +896,26 @@ def recapture_open_cases(tenant, *, max_cases: int = 50) -> dict[str, Any]:
         if latest is None or distance > 6:
             store_capture(case=case, result=result, finding=finding)
             retained += 1
+
+    # A scan leaves a ``scan.completed`` record behind it; this left nothing,
+    # which made the one collection act an operator can trigger by hand the
+    # one with no account of itself. It touches evidence on open cases, so it
+    # is exactly the kind of thing somebody asks about later.
+    from apps.audit.services import record
+
+    record(
+        category="scan",
+        action="capture.refreshed",
+        action_ar="تحديث الالتقاط",
+        object_type="tenant",
+        object_id=str(tenant.pk),
+        tenant_id=str(tenant.pk),
+        after=(
+            f"{len(cases)} open case(s) considered, {recaptured} re-captured, "
+            f"{retained} retained"
+        ),
+        detail={"considered": len(cases), "recaptured": recaptured, "retained": retained},
+    )
 
     return {"considered": len(cases), "recaptured": recaptured, "retained": retained}
 

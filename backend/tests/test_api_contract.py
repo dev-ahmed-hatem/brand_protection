@@ -1818,3 +1818,266 @@ def test_an_analyst_may_read_the_catalogue_and_not_change_it(analyst, scoring_ru
     assert refused.status_code == 403, refused.content
 
     assert simulate(client, {"resolves": True}).status_code == 403
+
+
+# ── Detection triggers, over the wire (FR-SCH-07, FR-CAP-07) ──────────────
+#
+# Both of these endpoints had never been called. Between them they run the
+# only collection work an operator can start by hand, and the tests below are
+# the four things that were wrong with doing so: it ran beside a scheduled
+# pass instead of colliding with it, it answered 500 for a suspended client,
+# it read a cap of zero as "no cap", and it reported a finish time the schema
+# dropped on the way out.
+
+
+def scan(client: Client, tenant, **payload):
+    return client.post(
+        f"/api/v1/detection/scans?tenant={tenant.pk}",
+        data=payload,
+        content_type="application/json",
+    )
+
+
+def recapture(client: Client, tenant):
+    return client.post(
+        f"/api/v1/detection/recapture?tenant={tenant.pk}",
+        data={},
+        content_type="application/json",
+    )
+
+
+@pytest.mark.django_db
+def test_a_manual_scan_returns_the_run_it_created_and_the_run_is_readable(
+    super_admin, tenant_a, asset_a, scoring_rules, mailboxes
+):
+    """The press hands back a run id, and that id is a link.
+
+    The screen redirects carrying it rather than holding the result in memory,
+    so a second read of the same run has to answer — which is what
+    `GET /detection/scans/{id}` is for.
+    """
+    from django.core.cache import cache
+
+    cache.clear()
+    enrol(super_admin)
+    client = signed_in(super_admin)
+
+    response = scan(client, tenant_a, permutationCap=25)
+    assert response.status_code == 200, response.content
+    body = response.json()
+    assert_camel(body)
+
+    run = body["run"]
+    assert run["trigger"] == "manual"
+    assert run["tenantId"] == str(tenant_a.pk)
+    assert run["assetsChecked"] == 1
+    assert body["candidates"] > 0
+
+    # The key `scan_run_out` always built and the schema always dropped. A run
+    # with no finish time cannot be told from one still running.
+    assert run["finishedAt"], run
+
+    again = client.get(f"/api/v1/detection/scans/{run['id']}")
+    assert again.status_code == 200, again.content
+    assert again.json()["id"] == run["id"]
+    assert again.json()["findingsRaised"] == run["findingsRaised"]
+
+    missing = client.get("/api/v1/detection/scans/00000000-0000-0000-0000-000000000000")
+    assert missing.status_code == 404
+
+
+@pytest.mark.django_db
+def test_a_second_scan_while_one_runs_is_refused_rather_than_run_beside_it(
+    super_admin, tenant_a, asset_a, scoring_rules
+):
+    """The manual trigger takes the scheduler's own lock.
+
+    Two concurrent passes do not duplicate cases — `open_or_update_case` is
+    idempotent on identity — they count one detection twice on every case both
+    of them see, which is a number a client reads in a report.
+    """
+    from django.core.cache import cache
+
+    from apps.detection.models import ScanRun
+    from apps.detection.tasks import exclusive
+
+    cache.clear()
+    enrol(super_admin)
+    client = signed_in(super_admin)
+
+    before = ScanRun.unsafe.count()
+
+    with exclusive(f"scan:{tenant_a.pk}") as held:
+        assert held
+        refused = scan(client, tenant_a, permutationCap=5)
+
+    assert refused.status_code == 409, refused.content
+    body = refused.json()
+    assert body["code"] == "conflict"
+    assert body["messageAr"]
+    # Refused before the run row was written, not after it was abandoned.
+    assert ScanRun.unsafe.count() == before
+
+    # The lock was the holder's to release, so the next press works.
+    assert scan(client, tenant_a, permutationCap=5).status_code == 200
+
+
+@pytest.mark.django_db
+def test_a_suspended_client_refuses_a_manual_scan_rather_than_crashing(
+    super_admin, tenant_a, asset_a, scoring_rules
+):
+    """FR-TEN-05, as the screen meets it.
+
+    `run_scan` guards this so a manual trigger cannot bypass the scheduler's
+    own check — but it raised `ValueError`, which has no handler, so the one
+    path that could reach it answered 500 with nothing for the screen to say.
+    """
+    from django.core.cache import cache
+
+    from apps.common.context import system_context
+    from apps.tenancy.services import set_lifecycle
+
+    cache.clear()
+    enrol(super_admin)
+    client = signed_in(super_admin)
+
+    with system_context("test"):
+        set_lifecycle(tenant_a, "suspended")
+
+    refused = scan(client, tenant_a, permutationCap=5)
+    assert refused.status_code == 409, refused.content
+    body = refused.json()
+    assert "suspended" in body["message"]
+    assert body["messageAr"]
+
+    assert recapture(client, tenant_a).json()["considered"] == 0
+
+
+@pytest.mark.django_db
+def test_a_cap_of_zero_is_refused_rather_than_read_as_no_cap(
+    super_admin, tenant_a, asset_a, scoring_rules
+):
+    """`permutation_cap or settings.PERMUTATION_CAP` reads 0 as "unset".
+
+    So the one value that looks like "scan nothing" was the one that ran the
+    full configured cap inline, on a request somebody is waiting for. Both
+    ends of the bound are refused by name.
+    """
+    from django.core.cache import cache
+
+    from apps.detection.models import ScanRun
+    from apps.detection.services import MANUAL_PERMUTATION_CAP
+
+    cache.clear()
+    enrol(super_admin)
+    client = signed_in(super_admin)
+
+    # Strings as well as integers, because a browser form posts the value as
+    # the string it was chosen as — the panel sends it unconverted for exactly
+    # this reason: `Number("")` is 0, and 0 was the dangerous one.
+    for cap in (0, -5, MANUAL_PERMUTATION_CAP + 1, "0", str(MANUAL_PERMUTATION_CAP + 1)):
+        refused = scan(client, tenant_a, permutationCap=cap)
+        assert refused.status_code == 422, (cap, refused.content)
+        body = refused.json()
+        assert body["field"] == "permutationCap"
+        assert str(MANUAL_PERMUTATION_CAP) in body["message"]
+        assert body["messageAr"]
+
+    # A cap that is not a number at all is the schema's refusal, not the
+    # handler's, and still arrives as one envelope the screen can render.
+    nonsense = scan(client, tenant_a, permutationCap="forty")
+    assert nonsense.status_code == 422
+    assert nonsense.json()["code"] == "validation_failed"
+
+    # Nothing ran: every refusal above is before the run row is written.
+    assert ScanRun.unsafe.count() == 0
+
+    assert scan(client, tenant_a, permutationCap="15").status_code == 200
+
+    # Omitted entirely still means the configured cap, which is the scheduled
+    # behaviour and stays available to a caller that is not a browser. The
+    # console refuses it one layer up rather than posting without one.
+    assert scan(client, tenant_a, assetIds=[]).status_code == 200
+
+
+@pytest.mark.django_db
+def test_an_analyst_watches_collection_and_does_not_trigger_it(
+    analyst, tenant_a, asset_a, scoring_rules
+):
+    """`operations.view` reads the queues; `asset.configure` starts the work.
+
+    The operations screen is readable by all four operator roles and the two
+    triggers on it are held by two, so the rows say which capability is
+    missing rather than drawing a control that would be refused.
+    """
+    from django.core.cache import cache
+
+    cache.clear()
+    enrol(analyst)
+    client = signed_in(analyst)
+
+    assert client.get("/api/v1/detection/queues").status_code == 200
+    assert client.get("/api/v1/detection/scans").status_code == 200
+
+    assert scan(client, tenant_a, permutationCap=5).status_code == 403
+    assert recapture(client, tenant_a).status_code == 403
+
+
+@pytest.mark.django_db
+def test_a_recapture_reports_what_it_did_and_leaves_a_record(
+    super_admin, tenant_a, case_a, scoring_rules
+):
+    """FR-CAP-07 by hand.
+
+    A scan leaves `scan.completed` behind it; this left nothing, which made
+    the one collection act an operator triggers by hand the only one with no
+    account of itself. It touches evidence on open cases.
+    """
+    from django.core.cache import cache
+
+    from apps.audit.models import AuditEvent
+
+    cache.clear()
+    enrol(super_admin)
+    client = signed_in(super_admin)
+
+    response = recapture(client, tenant_a)
+    assert response.status_code == 200, response.content
+    body = response.json()
+    assert body["considered"] >= 1
+    assert set(body) == {"considered", "recaptured", "retained"}
+
+    row = AuditEvent.objects.filter(action="capture.refreshed").first()
+    assert row is not None
+    assert row.category == "scan"
+    assert row.actor_id == str(super_admin.pk)
+    assert row.detail["considered"] == body["considered"]
+
+
+@pytest.mark.django_db
+def test_the_candidates_of_a_run_include_the_ones_it_rejected(
+    super_admin, tenant_a, asset_a, scoring_rules
+):
+    """"Why did we not raise this?" is answered from a stored reason.
+
+    The rejection half is the useful half, and it is what makes a manual scan
+    that raised nothing legible instead of looking like a scan that failed.
+    """
+    from django.core.cache import cache
+
+    cache.clear()
+    enrol(super_admin)
+    client = signed_in(super_admin)
+
+    run = scan(client, tenant_a, permutationCap=25).json()["run"]
+
+    everything = client.get(f"/api/v1/detection/scans/{run['id']}/candidates").json()
+    assert everything["total"] == run["candidates"]
+    assert_camel(everything)
+
+    rejected = client.get(
+        f"/api/v1/detection/scans/{run['id']}/candidates?rejected_only=true"
+    ).json()
+    assert rejected["total"] > 0, "a 25-permutation scan rejects nearly all of them"
+    assert all(item["rejectedReason"] for item in rejected["items"])
+    assert all(item["raised"] is False for item in rejected["items"])

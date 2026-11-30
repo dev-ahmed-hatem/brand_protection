@@ -352,12 +352,47 @@ export interface ScanRun {
   tenantId: string;
   trigger: "scheduled" | "manual" | "retry";
   startedAt: string;
+  /** Null only while the run is still going. The API builds this field and
+   *  its schema used to drop it, so for a while every run looked unfinished
+   *  to anything that asked. */
+  finishedAt: string | null;
   durationSec: number;
   status: "succeeded" | "failed" | "running" | "partial";
   assetsChecked: number;
   candidates: number;
+  /** Candidates that became findings. `candidates` counts everything the run
+   *  looked at, which on a permutation sweep is overwhelmingly rejections —
+   *  so showing one without the other reads as a scan that found nothing. */
+  findingsRaised: number;
   errors: number;
+  /** The first few failures, newline separated, as the run recorded them. A
+   *  run can be `partial` with real findings in it (FR-SCH-06), and this is
+   *  the difference between "some of it did not work" and "it did not run". */
+  errorSummary: string;
   source: DetectionSource;
+  /** The feed implementation in force — `mock` in this deployment. Shown so a
+   *  green scan history cannot imply a live upstream. */
+  provider: string;
+}
+
+/** One thing a scan looked at, raised or rejected (Architecture §4.1).
+ *
+ * The rejections are the useful half. "Why did we not raise this?" is asked
+ * far more often than it sounds, and the reason is recorded at the moment of
+ * the decision rather than re-derived later from a domain that has since
+ * changed hands. */
+export interface ScanCandidate {
+  id: string;
+  rawValue: string;
+  normalisedValue: string;
+  source: string;
+  permutationKind: string;
+  observedAt: string;
+  raised: boolean;
+  rejectedReason: string | null;
+  rejectedDetail: string | null;
+  /** The monitored asset the candidate was generated from, by label. */
+  asset: string | null;
 }
 
 export type ReportFormat = "pdf" | "csv" | "xlsx";

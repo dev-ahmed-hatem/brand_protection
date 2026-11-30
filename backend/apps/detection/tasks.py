@@ -21,6 +21,8 @@ a configurable number of consecutive failures (default 3).
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import timedelta
 
 from celery import shared_task
@@ -36,6 +38,9 @@ logger = logging.getLogger(__name__)
 #: enough for a full permutation sweep, short enough that a crashed worker
 #: does not block the next cycle for an hour.
 SCAN_LOCK_SECONDS = 1800
+#: Shorter than a scan lock: a re-capture pass is bounded by its own
+#: ``max_cases`` rather than by the permutation space.
+RECAPTURE_LOCK_SECONDS = 900
 MAX_CONCURRENT_SCANS_PER_TENANT = 2
 
 
@@ -46,6 +51,28 @@ def _lock(key: str, *, seconds: int = SCAN_LOCK_SECONDS) -> bool:
 
 def _unlock(key: str) -> None:
     cache.delete(f"lock:{key}")
+
+
+@contextmanager
+def exclusive(key: str, *, seconds: int = SCAN_LOCK_SECONDS) -> Iterator[bool]:
+    """Hold ``key`` for the duration of the block, or yield ``False`` at once.
+
+    One lock namespace for the scheduler and for the operator pressing "run
+    now", which is the point of it being public rather than private: the two
+    paths *have* to collide. Two concurrent passes over one tenant do not
+    produce duplicate cases — ``open_or_update_case`` is idempotent on
+    identity — they produce a doubled ``detections`` count on every case both
+    passes see, and that is a number a client reads in a report.
+
+    The lock is released only by the holder, so a caller that was refused it
+    cannot end its own block by freeing somebody else's.
+    """
+    held = _lock(key, seconds=seconds)
+    try:
+        yield held
+    finally:
+        if held:
+            _unlock(key)
 
 
 @shared_task(
@@ -63,35 +90,37 @@ def scan_tenant(self, tenant_id: str, *, trigger: str = "scheduled", source: str
 
     from .services import run_scan
 
-    if not _lock(f"scan:{tenant_id}"):
-        # Already running. Skipping is correct rather than queueing: the
-        # running pass will see whatever this one would have seen.
-        return {"skipped": True, "reason": "a scan is already running for this tenant"}
-
-    try:
-        with system_context("scheduled scan"), tenant_context(tenant_id):
-            tenant = Tenant.unsafe.filter(pk=tenant_id).first()
-            if tenant is None:
-                return {"skipped": True, "reason": "tenant not found"}
-            if not tenant.is_scanning:
-                return {"skipped": True, "reason": f"tenant is {tenant.lifecycle}"}
-
-            summary = run_scan(tenant, trigger=trigger, source=source)
-            _reset_failures(tenant_id)
-
+    with exclusive(f"scan:{tenant_id}") as held:
+        if not held:
+            # Already running. Skipping is correct rather than queueing: the
+            # running pass will see whatever this one would have seen.
             return {
-                "tenantId": tenant_id,
-                "status": summary.run.status,
-                "candidates": summary.candidates,
-                "raised": summary.raised,
-                "updated": summary.updated,
-                "rejected": summary.rejected,
+                "skipped": True,
+                "reason": "a scan is already running for this tenant",
             }
-    except Exception:
-        _note_failure(tenant_id)
-        raise
-    finally:
-        _unlock(f"scan:{tenant_id}")
+
+        try:
+            with system_context("scheduled scan"), tenant_context(tenant_id):
+                tenant = Tenant.unsafe.filter(pk=tenant_id).first()
+                if tenant is None:
+                    return {"skipped": True, "reason": "tenant not found"}
+                if not tenant.is_scanning:
+                    return {"skipped": True, "reason": f"tenant is {tenant.lifecycle}"}
+
+                summary = run_scan(tenant, trigger=trigger, source=source)
+                _reset_failures(tenant_id)
+
+                return {
+                    "tenantId": tenant_id,
+                    "status": summary.run.status,
+                    "candidates": summary.candidates,
+                    "raised": summary.raised,
+                    "updated": summary.updated,
+                    "rejected": summary.rejected,
+                }
+        except Exception:
+            _note_failure(tenant_id)
+            raise
 
 
 def _note_failure(tenant_id: str) -> None:
@@ -275,17 +304,15 @@ def recapture_task(tenant_id: str) -> dict[str, object]:
 
     from .services import recapture_open_cases
 
-    if not _lock(f"recapture:{tenant_id}", seconds=900):
-        return {"skipped": True, "reason": "already running"}
+    with exclusive(f"recapture:{tenant_id}", seconds=RECAPTURE_LOCK_SECONDS) as held:
+        if not held:
+            return {"skipped": True, "reason": "already running"}
 
-    try:
         with system_context("recapture"), tenant_context(tenant_id):
             tenant = Tenant.unsafe.filter(pk=tenant_id).first()
             if tenant is None or not tenant.is_scanning:
                 return {"skipped": True}
             return recapture_open_cases(tenant)
-    finally:
-        _unlock(f"recapture:{tenant_id}")
 
 
 @shared_task(name="detection.queue_snapshot")

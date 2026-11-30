@@ -21,7 +21,7 @@ this file were true at the commit that last touched it.
 no mock modules left — `src/lib/mock/` is gone, and any instruction to edit
 it is out of date.
 
-**Writes: 75 of 93 non-GET endpoints**, covering nine slices:
+**Writes: 77 of 93 non-GET endpoints**, covering ten slices:
 
 | Slice | State |
 |---|---|
@@ -34,7 +34,7 @@ it is out of date.
 | Integrations, SIEM, distribution lists, test notification | done |
 | Reports, templates, downloads | done |
 | Scoring rules and simulation | done |
-| Detection triggers | **not started** |
+| Detection triggers (scan, re-capture) | done |
 | Takedown playbooks | **not started** |
 | Cases (bulk, saved searches) | **not started** |
 | Notifications (mark read) | **not started** |
@@ -43,7 +43,12 @@ The endpoint count went from 92 to 93 because the assets slice added one:
 `POST /portal/assets/discovered/{id}/classify`. See below for why a second
 endpoint for the same act is not duplication. The agents slice added none —
 all three endpoints already existed and had nothing calling them, and
-neither did the reports slice.
+neither did the reports slice or the detection one.
+
+The detection slice added a *read* instead: `GET /detection/scans/{id}`,
+because the outcome of a manual scan is a run id in the URL and the page has
+to be able to ask what that run did. It also removed two controls — see that
+slice below.
 
 The count is of non-GET endpoints, which is not the same as the number of
 controls wired. The reports slice moved it by five while connecting eight,
@@ -141,6 +146,22 @@ leaking into the API.
   report that had been sent from one that had not, and "an issued report is
   never re-sent" would have been a sentence rather than a behaviour. See
   "Publication has three states, not two" below.
+- `apps/detection/tasks.exclusive()`, and both detection triggers taking
+  the scheduler's own per-tenant lock through it. The manual endpoints did
+  not take it, so "run now" during a scheduled pass ran a second pass beside
+  the first. That does not duplicate cases — `open_or_update_case` is
+  idempotent on identity — it doubles the `detections` count on every case
+  both passes see, which is a number a client reads in a report.
+- `apps/detection/services.MANUAL_PERMUTATION_CAP`, and `run_scan` refusing a
+  stopped client with a `Conflict` rather than a `ValueError`. Both are about
+  the one path that reaches them: see "Four things found by wiring it" below.
+- `finished_at` on `ScanRunOut`, and `GET /detection/scans/{id}`. The first is
+  the django-ninja trap in its pure form — `scan_run_out` had always built the
+  key and the schema had always dropped it. The second exists because a manual
+  scan's result is a link.
+- An audit record on `recapture_open_cases`. A scan leaves `scan.completed`
+  behind it; this left nothing, which made the one collection act an operator
+  triggers by hand the only one with no account of itself.
 - `apps/scoring.services.WEIGHT_LIMIT`, and `Body(...)` plus per-field
   coercion on `POST /scoring/simulate`. The simulate endpoint had never been
   called and did not work: django-ninja read its bare `dict` parameter as
@@ -736,6 +757,156 @@ down to 1 first: the arithmetic lands under 60, the severity is still `high`,
 and `floorFrom` names the rule that did it. That is the property FR-SCORE-04
 is actually asking for.
 
+## The detection slice, as built
+
+`frontend/src/lib/detectionActions.ts` and
+`components/domain/detectionForms.tsx`. One screen carries it:
+`console/operations`. Two endpoints, and they are the only two an operator
+drives — `detection/feeds/{feed}/ingest` stays the runner's, for the reason
+in "Deliberately not wired".
+
+A scan looks for *new* subjects; a re-capture refreshes the evidence on
+subjects already open (FR-SCH-07, FR-CAP-07). Both are per client, both are
+panels rather than one-press buttons, and not because either needs a reason
+typed: they need context, and a button with a confirm dialog would have
+carried none of it.
+
+**The header's "Run now" is gone rather than wired.** It had no tenant and
+could not have had one. A scan spends that client's feed budget, is recorded
+on that client's audit chain and is refused if that client's lifecycle has
+stopped scanning — so a single control that fanned out to everybody is an
+action nobody could explain afterwards. The reason now sits under the queues
+table, beside the per-client triggers that replaced it.
+
+**A manual scan asks how much of the permutation space to generate, and that
+is the whole reason it is a panel.** It runs *inline* — the operator who
+pressed it is waiting for the result — while the scheduled pass generates the
+configured 3,000 per asset on a worker nobody is watching. Generation is
+deterministic and ordered by class priority (FR-DOM-03), so the panel can say
+the true thing: a smaller number is fewer permutation *classes*, not a
+different sample of them. At 25 per asset a run is combosquats only, which the
+result then shows, so the priority order is visible rather than documented.
+
+**The asset picker offers only what a scan actually sweeps.** `run_scan`
+filters to domains, brand terms and email domains; a social handle in the
+list would have produced a scan of zero assets reporting `succeeded`, which
+is the worst available answer. A client with none of the three says so in the
+panel instead of offering a press.
+
+**The result of a scan is a run id in the URL.** The action redirects with
+`?ran=…`, and the page reads that run back from the API — the numbers, the
+rejections and their reasons. So a result survives a reload, is pasteable
+into a message, and is re-read rather than restated. That is the same
+reasoning as `?sim=` on the scoring screen, and like `sim` it is not `act`:
+`safeBack` strips `act` from a returned-to URL, which is right for a panel
+and wrong for a result. `ran` and `recap` are in `OWNED` for the opposite
+reason — an outcome must not be *inherited* by the next press, or the page
+would read a stale one.
+
+**New cases are not the same as findings, and the tile says the narrower
+thing.** `findingsRaised` counts cases the pass opened; a repeat detection
+attaches a finding to the case that subject already has (AC-M1-05), and a
+closed one reopens rather than duplicating (FR-CASE-07). The first run on
+seeded data produced fifty candidates, zero new cases and five findings — so
+a tile reading "findings raised: 0" above five rows tagged as findings would
+have read as a contradiction rather than as the specification working.
+
+**The rejections are the body of the result.** A capped sweep rejects nearly
+everything, so "candidates: 50, new cases: 0" reads as a broken scan until
+the reasons are visible: 45 not registered, 5 became findings. The counts are
+a breakdown; the rows beneath are every finding plus three examples of each
+rejection reason, because forty identical rows of "not registered" buried the
+five anybody opened the card for.
+
+**The re-capture panel exists for one sentence**, and it is the one people
+have backwards: a pass does not keep what it captures. A new capture is
+retained only when the perceptual hash moved far enough to mean the page
+changed, on a first capture, or on a hosting-state change — which is what
+keeps evidence storage bounded (Architecture §4.2). There is deliberately no
+threshold control: a capture retained because somebody relaxed a threshold by
+hand is evidence nobody can rely on afterwards.
+
+**Its result is three numbers with nowhere durable to live.** A pass writes
+evidence objects, not a run row, so unlike a scan there is no id to link to.
+The counts travel in `?recap=considered.recaptured.retained` and render as a
+past-tense sentence about the press that produced them — the same shape, and
+the same staleness on a reload, as the refusal notes this convention already
+carries. If a re-capture ever gains a durable row, that key should become an
+id like `ran`.
+
+### Five things found by wiring it
+
+**A manual scan ran beside a scheduled one.** `scan_tenant` takes a
+per-tenant lock and skips if it cannot have it; `POST /detection/scans` took
+nothing. Both endpoints now go through `tasks.exclusive()` — one lock
+namespace, released only by the holder — and refuse with the cost named.
+
+**A stopped client answered 500.** `run_scan` guards `is_scanning` so a
+manual trigger cannot bypass the scheduler's own check (FR-TEN-05), and
+raised `ValueError` to do it. Nothing handles `ValueError`, and the manual
+trigger is the only path that reaches the guard — so the one case it exists
+for was an unhandled exception with nothing for the screen to say. It is a
+`Conflict` now, naming the lifecycle in both languages. The screen does not
+draw the trigger for a stopped client anyway, and the row says why: before
+this slice the queues table showed `paused` nowhere at all, so a suspended
+client looked like one waiting its turn.
+
+**A permutation cap of zero meant "no cap".** `permutation_cap or
+settings.PERMUTATION_CAP` reads a falsy cap as unset, so the one value that
+looks like "scan nothing" ran the full 3,000 per asset inline, on a request
+somebody is waiting for. `MANUAL_PERMUTATION_CAP` is 500 with the reason in
+the refusal, and the form posts the cap as the string it was chosen as rather
+than through `Number()` — the same reasoning as the scoring weight, and the
+same trap: `Number("")` is 0.
+
+**`finishedAt` never left the building.** `scan_run_out` built it and
+`ScanRunOut` did not declare it, so django-ninja dropped it from every
+response — the trap in the conventions section above, in its pure form. The
+frontend `ScanRun` was missing `findingsRaised`, `errorSummary` and
+`provider` as well, all three of them served and none of them read.
+
+**The fifth is on the screen rather than behind an endpoint.** `sharePct` is
+a percentage, 0–100, as its name says. It was being passed to `fmtPct`, which
+multiplies by 100, and to a `Meter` whose default `max` is 1 — so a client
+taking all the worker time read as 10,000% with a full bar beside it. It is
+invisible in development, where Celery is eager and nothing is ever running,
+which is exactly why it survived.
+
+### Tested over the wire
+
+`tests/test_api_contract.py`, seven cases: that a manual scan hands back a run
+whose id resolves on its own endpoint and carries `finishedAt`; that a second
+scan while one holds the lock is refused before a run row is written, and that
+the lock is then free; that a suspended client is a 409 with `messageAr` and
+not a 500; that 0, −5, over the ceiling and `"forty"` are each refused by name
+while an omitted cap still means the configured one; that an analyst reads the
+queues and the scan history and is refused both triggers; that a re-capture
+reports its three counts and leaves a `capture.refreshed` record attributed to
+the operator; and that a run's candidates come back with the rejections that
+explain them.
+
+The cap cases post strings as well as integers, because a browser form posts
+the value as the string it was chosen as — which is the whole reason the
+action does not convert it.
+
+### Three reads with no screen, still
+
+Not oversights, and not this slice's to fix — but they are the reason the
+next person should not assume `data.ts` being API-backed means everything the
+API serves is on a screen somewhere.
+
+- `GET /detection/feeds` has a reader (`listFeeds` in `data.ts`) and no
+  caller. A feed cursor that has not advanced is the difference between
+  "nothing new" and "nothing arriving", which is what FR-API-07 exists for,
+  and nothing on any screen says it.
+- `GET /detection/permutations/preview` has neither. It answers "what will
+  actually be monitored for this asset, and which classes is the cap
+  dropping?" — the question the scan panel's priority note now raises and
+  cannot answer in place.
+- `GET /detection/scans/{id}/candidates` had no caller until this slice and
+  now has exactly one, on the result card. It is per-run; there is still no
+  way to ask it about a *scheduled* run from the health screen's scan table.
+
 ---
 
 ## Two things that were broken underneath
@@ -782,12 +953,6 @@ that exists on a screen today and does nothing, unless marked otherwise.
 ```
 POST   /notifications/read                       mark read
 POST   /notifications/messages/{id}/resolve      already wired, from the review queue
-```
-
-### Detection — `console/operations`
-```
-POST   /detection/scans                          run a scan now
-POST   /detection/recapture                      re-capture evidence for a case
 ```
 
 ### Takedown playbooks — `console/admin/playbooks`

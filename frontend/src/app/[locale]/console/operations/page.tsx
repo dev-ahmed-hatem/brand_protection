@@ -4,10 +4,13 @@ import { NotPermitted } from "@/components/chrome/guard";
 import {
   can,
   exportDownloadHref,
+  getScanRun,
+  listAssets,
   listExportJobs,
   listSuppressions,
   listTenantQueues,
   listTenants,
+  scanCandidates,
 } from "@/lib/data";
 import { workerView } from "@/lib/data";
 import {
@@ -22,7 +25,6 @@ import {
   sevHex,
 } from "@/lib/format";
 import {
-  Button,
   Card,
   CardBody,
   CardHead,
@@ -44,8 +46,14 @@ import {
 import { Sparkline } from "@/components/domain/charts";
 import { ActionLink } from "@/components/domain/formShell";
 import { LiftSuppressionPanel } from "@/components/domain/assetForms";
+import {
+  RecapturePanel,
+  RecaptureResult,
+  RunScanPanel,
+  ScanResult,
+} from "@/components/domain/detectionForms";
 import { errorMessage } from "@/lib/formResult";
-import { IconDownload, IconRetry } from "@/components/chrome/icons";
+import { IconDownload } from "@/components/chrome/icons";
 
 /* Collection operations (FR-SCH-02…08, FR-FDB-03/04, FR-AST-04).
  *
@@ -65,6 +73,12 @@ import { IconDownload, IconRetry } from "@/components/chrome/icons";
  *   · Deferral, not loss. A tenant in backoff shows when it retries. Work
  *     is deferred and never dropped — if it were dropped, this screen would
  *     be the only place that could tell you, so it says so.
+ *
+ * It is also where the two triggers live: scan this client now (FR-SCH-07)
+ * and re-capture their open cases (FR-CAP-07). Both are per client, both are
+ * panels because the press needs context rather than a reason, and the
+ * outcome of a scan is a run id in the URL that is read back from the API
+ * rather than held here. See `components/domain/detectionForms.tsx`.
  */
 
 const JOB_TONE = {
@@ -74,6 +88,22 @@ const JOB_TONE = {
   expired: "idle",
   failed: "bad",
 } as const;
+
+/** The three counts a re-capture reported, or undefined.
+ *
+ *  `considered.recaptured.retained`, in one key: they are one answer and are
+ *  read back together. Anything that is not three non-negative integers is
+ *  not rendered at all — a hand-edited query string does not deserve a
+ *  message, and a half-parsed outcome would be worse than none. */
+function parseRecap(
+  value: string | undefined,
+): { considered: number; recaptured: number; retained: number } | undefined {
+  if (!value) return undefined;
+  const parts = value.split(".");
+  if (parts.length !== 3 || parts.some((n) => !/^\d{1,6}$/.test(n))) return undefined;
+  const [considered, recaptured, retained] = parts.map(Number);
+  return { considered, recaptured, retained };
+}
 
 /* Per-viewer and per-tenant: this reads the session cookie, so it is never
    prerendered. Blocking rather than streamed, because a half-rendered
@@ -85,12 +115,21 @@ export default async function OperationsPage({
   searchParams,
 }: {
   params: Promise<{ locale: string }>;
-  /* Which panel is open, on which suppression, and the refusal from the last
-     attempt at it. `id` is needed as well as `act` because the table has
-     many rows and each can hold an open panel. */
+  /* Which panel is open, on which row, and the refusal from the last attempt
+     at it. `id` is needed as well as `act` because both tables have many rows
+     and each can hold an open panel.
+
+     `ran` and `recap` are outcomes rather than panels: the id of a scan run
+     that has just finished, and the counts a re-capture pass reported. A run
+     id is enough because the run is durable and is re-read; a re-capture
+     writes evidence rather than a row, so its three numbers travel. Both are
+     stripped from a returned-to URL by `safeBack`, so neither is inherited by
+     the next press. */
   searchParams: Promise<{
     act?: string;
     id?: string;
+    ran?: string;
+    recap?: string;
     error?: string;
     m?: string;
     mAr?: string;
@@ -132,23 +171,91 @@ export default async function OperationsPage({
      silently. The endpoint re-checks regardless (FR-RBAC-02). */
   const canLift = await can("case.work");
 
+  /* The triggers are narrower than the screen. `asset.configure` is
+     super_admin and operator_admin; an analyst or approver holds
+     `operations.view` and watches collection without starting it. Same
+     treatment as the suppression lift above — the row says which capability
+     is missing rather than drawing a control that would be refused. */
+  const canTrigger = await can("asset.configure");
+
   const base = `/${locale}/console/operations`;
   const error = errorMessage(locale, query, t("actions.failed"));
   const openSuppression =
     query.act === "lift" ? suppressions.find((s) => s.id === query.id) : undefined;
 
+  /* Both triggers open on a tenant id, so one lookup serves either panel. */
+  const openTenant =
+    query.act === "scan" || query.act === "recapture"
+      ? tenants.find((x) => x.id === query.id)
+      : undefined;
+
+  /* The asset picker is only read when the scan panel is actually open: it is
+     a per-tenant list and nothing else on this screen needs it. */
+  const scanAssets =
+    openTenant && query.act === "scan" ? await listAssets(openTenant.id) : [];
+
+  /* A finished run, read back rather than remembered. An id that no longer
+     resolves renders nothing instead of failing the page — a stale link is a
+     link somebody kept, not an error. */
+  const ranRun = query.ran ? await getScanRun(query.ran) : undefined;
+  /* Enough rows to cover a console-triggered run whole (the server caps a
+     manual scan at 500 per asset); `ScanResult` says so when it is a slice. */
+  const ranCandidates = ranRun
+    ? await scanCandidates(ranRun.id, { limit: 500 })
+    : undefined;
+
+  /* Three integers in one key. Anything malformed is simply not rendered —
+     a hand-edited query string is not worth a message. */
+  const recapCounts = parseRecap(query.recap);
+
+  const openPanel = Boolean(openSuppression || openTenant);
+
   return (
     <div className="flex flex-col gap-5">
-      <SectionHead
-        title={t("operations.title")}
-        caption={t("operations.subtitle")}
-        trailing={
-          <Button size="sm" variant="subtle">
-            <IconRetry className="size-4" />
-            {t("operations.runNow")}
-          </Button>
-        }
-      />
+      {/* No trailing control. The header's "Run now" posted nowhere and could
+          not have: a scan is per client, spends that client's feed budget and
+          lands on their audit chain, so there is no cross-tenant form of it.
+          The reason sits under the queues table, next to the per-client
+          triggers that replaced it. */}
+      <SectionHead title={t("operations.title")} caption={t("operations.subtitle")} />
+
+      {/* Panels and outcomes, above the table they belong to. */}
+      {openTenant && query.act === "scan" ? (
+        <RunScanPanel
+          tenant={openTenant}
+          assets={scanAssets}
+          t={t}
+          locale={locale}
+          back={base}
+          closeHref={base}
+          error={error}
+        />
+      ) : null}
+      {openTenant && query.act === "recapture" ? (
+        <RecapturePanel
+          tenant={openTenant}
+          t={t}
+          locale={locale}
+          back={base}
+          closeHref={base}
+          error={error}
+        />
+      ) : null}
+      {ranRun && ranCandidates ? (
+        <ScanResult
+          run={ranRun}
+          tenant={tenants.find((x) => x.id === ranRun.tenantId)}
+          candidates={ranCandidates.items}
+          total={ranCandidates.total}
+          t={t}
+          locale={locale}
+          base={base}
+        />
+      ) : null}
+      {recapCounts ? (
+        <RecaptureResult counts={recapCounts} t={t} locale={locale} base={base} />
+      ) : null}
+      {error && !openPanel ? <Note tone="bad">{error}</Note> : null}
 
       <Card>
         <CardBody className="grid grid-cols-2 gap-x-6 gap-y-6 px-5 py-5 sm:grid-cols-4 sm:gap-x-8">
@@ -180,7 +287,7 @@ export default async function OperationsPage({
       <Card>
         <CardHead title={t("operations.queues")} caption={t("operations.queuesHint")} dense />
         <CardBody pad={false} className="px-2 py-2">
-          <TableWrap minWidth="980px">
+          <TableWrap minWidth="1080px">
             <thead>
               <tr>
                 <TH>{t("cases.tenant")}</TH>
@@ -196,7 +303,7 @@ export default async function OperationsPage({
                   {t("operations.lastRun")}
                 </TH>
                 <TH width="150px">{t("operations.nextRun")}</TH>
-                <TH width="104px" align="end" />
+                <TH width="188px" align="end" />
               </tr>
             </thead>
             <tbody>
@@ -224,9 +331,22 @@ export default async function OperationsPage({
                       </span>
                     </TD>
                     <TD>
+                      {/* `sharePct` is a percentage, 0-100, as its name says.
+                          It was being passed to `fmtPct`, which multiplies by
+                          100, and to a Meter whose default max is 1 — so a
+                          tenant taking all the worker time read as 10,000%
+                          with a full bar beside it. Same shape of mistake as
+                          the export job's `progress` below. */}
                       <span className="flex flex-col gap-1">
-                        <Num className="text-body text-ink-2">{fmtPct(q.sharePct, locale)}</Num>
-                        <Meter value={q.sharePct} max={1} tone="accent" label={t("operations.share")} />
+                        <Num className="text-body text-ink-2">
+                          {fmtPct(q.sharePct / 100, locale, 1)}
+                        </Num>
+                        <Meter
+                          value={q.sharePct}
+                          max={100}
+                          tone="accent"
+                          label={t("operations.share")}
+                        />
                       </span>
                     </TD>
                     <TD align="end">
@@ -241,7 +361,18 @@ export default async function OperationsPage({
                       <span className="text-meta text-ink-3">{relative(q.lastRunAt, t)}</span>
                     </TD>
                     <TD>
-                      {q.backoffUntil ? (
+                      {q.paused ? (
+                        /* Lifecycle has stopped scanning (FR-TEN-05). The
+                           scheduled time is meaningless here and the row said
+                           nothing at all about it before — so a suspended
+                           client looked like one simply waiting its turn. */
+                        <span className="flex min-w-0 flex-col gap-0.5">
+                          <StatusPill tone="idle" label={t("operations.scanningStopped")} />
+                          <span className="text-meta text-ink-3">
+                            {t(`admin.${tenant.lifecycle}`)}
+                          </span>
+                        </span>
+                      ) : q.backoffUntil ? (
                         /* In backoff: the retry time is the useful fact, not
                            the scheduled next run, which will not happen
                            first. */
@@ -263,9 +394,34 @@ export default async function OperationsPage({
                       )}
                     </TD>
                     <TD align="end">
-                      <Button size="sm" variant="quiet" title={lri(t("operations.runNowHint"))}>
-                        {t("operations.runNow")}
-                      </Button>
+                      {/* Three states, three different things to say — the
+                          same rule the suppressions table below follows. A
+                          stopped client's trigger would be refused by the
+                          endpoint, so the row says why instead of drawing it;
+                          the reason is in the Next run cell already, so this
+                          one stays quiet. */}
+                      {q.paused ? (
+                        <span className="text-micro text-ink-3">
+                          {t("operations.scanningStoppedHint").split(".")[0]}
+                        </span>
+                      ) : canTrigger ? (
+                        <span className="flex flex-wrap items-center justify-end gap-1.5">
+                          <ActionLink
+                            href={`${base}?act=scan&id=${encodeURIComponent(q.tenantId)}`}
+                          >
+                            {t("operations.runNow")}
+                          </ActionLink>
+                          <ActionLink
+                            href={`${base}?act=recapture&id=${encodeURIComponent(q.tenantId)}`}
+                          >
+                            {t("operations.recaptureLink")}
+                          </ActionLink>
+                        </span>
+                      ) : (
+                        <span className="text-micro text-ink-3">
+                          {t("actions.needsCapability", { capability: "asset.configure" })}
+                        </span>
+                      )}
                     </TD>
                   </TR>
                 );
@@ -281,6 +437,7 @@ export default async function OperationsPage({
             </p>
           </div>
           <Note tone="warn">{t("operations.backoffHint")}</Note>
+          <Note tone="neutral">{t("operations.runNowPerClient")}</Note>
         </CardBody>
       </Card>
 
@@ -452,7 +609,6 @@ export default async function OperationsPage({
           error={query.id === openSuppression.id ? error : undefined}
         />
       ) : null}
-      {error && !openSuppression ? <Note tone="bad">{error}</Note> : null}
       <Card>
         <CardHead
           title={t("operations.suppressions")}

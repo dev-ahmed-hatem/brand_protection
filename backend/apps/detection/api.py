@@ -8,22 +8,32 @@ from django.http import HttpRequest
 
 from apps.accounts.permissions import require
 from apps.common.auth import current_user, operator_scope, session_auth
+from apps.common.errors import Conflict, ValidationFailed
 from apps.common.schemas import CamelRouter, CamelSchema
 from apps.tenancy.services import get_tenant
 
 from . import services
 from .models import Candidate, ScanRun
+from .tasks import RECAPTURE_LOCK_SECONDS, exclusive
 
 detection_router = CamelRouter(auth=session_auth)
 
 
 class ScanRunOut(CamelSchema):
-    """Mirrors ScanRun in frontend/src/lib/types.ts."""
+    """Mirrors ScanRun in frontend/src/lib/types.ts.
+
+    ``finished_at`` is declared because django-ninja filters a response
+    through this schema and silently drops what it does not name:
+    :func:`scan_run_out` has always built the key and it has never left the
+    building. A run with no finish time cannot be told from one still running
+    except by its status, which is the thing a caller wants to cross-check.
+    """
 
     id: str
     tenant_id: str
     trigger: str
     started_at: Any
+    finished_at: Any = None
     duration_sec: float
     status: str
     assets_checked: int
@@ -38,7 +48,10 @@ class ScanRunOut(CamelSchema):
 class ManualScanIn(CamelSchema):
     asset_ids: list[str] | None = None
     #: Lowered in a demo so a manual scan finishes while somebody is watching;
-    #: the scheduled path uses the configured cap.
+    #: the scheduled path uses the configured cap. Bounded by
+    #: ``MANUAL_PERMUTATION_CAP`` in the handler rather than here, so the
+    #: refusal can say why the bound exists instead of reading as a schema
+    #: complaint about a number.
     permutation_cap: int | None = None
 
 
@@ -74,6 +87,31 @@ def list_scans(request: HttpRequest, tenant: str | None = None, limit: int = 50)
         return [scan_run_out(run) for run in qs.order_by("-started_at")[:limit]]
 
 
+@detection_router.get("/scans/{run_id}", response=ScanRunOut)
+def get_scan(request: HttpRequest, run_id: str):  # type: ignore[no-untyped-def]
+    """One scan run, by id.
+
+    Exists so the outcome of a manual scan is a *link* rather than something
+    a screen has to remember. The trigger redirects carrying the run id and
+    this is what that page reads, so the result survives a reload, can be
+    sent to somebody else, and is re-read live rather than restated from the
+    query string.
+    """
+    require("operations.view")
+
+    with operator_scope(request, reason="scan run"):
+        # Plain ``objects`` inside the cross-tenant block, as the candidates
+        # read below does: the widening is the context manager's, not the
+        # queryset's, so it stays audited and fails closed without one.
+        run = ScanRun.objects.filter(pk=run_id).first()
+        if run is None:
+            from apps.common.errors import NotFound
+
+            raise NotFound(f"No scan run {run_id}")
+
+    return scan_run_out(run)
+
+
 @detection_router.post("/scans", response=dict)
 def run_manual_scan(request: HttpRequest, tenant: str, payload: ManualScanIn):  # type: ignore[no-untyped-def]
     """Trigger a scan now (FR-SCH-07, trigger ``manual``).
@@ -81,16 +119,64 @@ def run_manual_scan(request: HttpRequest, tenant: str, payload: ManualScanIn):  
     Runs inline rather than queued, because the operator who pressed the
     button is waiting for the result. With Celery eager in development the
     two paths are the same anyway.
+
+    It takes the scheduler's own per-tenant lock, so pressing this while a
+    pass is already running is refused rather than run alongside it. See
+    :func:`apps.detection.tasks.exclusive` for what the collision costs.
     """
     require("asset.configure")
 
-    with operator_scope(request, tenant, reason="manual scan"):
+    cap = payload.permutation_cap
+    if cap is not None and not 1 <= cap <= services.MANUAL_PERMUTATION_CAP:
+        # Zero is the quiet one: ``permutation_cap or settings.PERMUTATION_CAP``
+        # reads a falsy cap as "unset", so a cap of 0 would run the full
+        # configured cap inline rather than nothing at all.
+        raise ValidationFailed(
+            "A manual scan generates between 1 and "
+            f"{services.MANUAL_PERMUTATION_CAP} permutations per asset. It "
+            "runs while you wait, so the ceiling is what keeps the press "
+            "useful; the scheduled pass uses the configured cap.",
+            message_ar=(
+                "الفحص اليدوي "
+                "يولّد بين ١ و"
+                f"{services.MANUAL_PERMUTATION_CAP} "
+                "تبديلاً لكل "
+                "أصل، لأنّه "
+                "يُنفّذ أثناء "
+                "انتطارك. أمّا "
+                "الفحص المجدول "
+                "فيستخدم الحد "
+                "المضبوط."
+            ),
+            field="permutationCap",
+        )
+
+    with operator_scope(request, tenant, reason="manual scan"), exclusive(
+        f"scan:{tenant}"
+    ) as held:
+        if not held:
+            raise Conflict(
+                "A scan is already running for this client. Two passes at "
+                "once would count one detection twice on every case both of "
+                "them see.",
+                message_ar=(
+                    "هناك فحص قيد "
+                    "التنفيذ لهذا "
+                    "العميل بالفعل، "
+                    "وتشغيل فحصين "
+                    "معاً يحسب الرصد "
+                    "مرتين على كل "
+                    "حالة يراها "
+                    "كلاهما."
+                ),
+            )
+
         summary = services.run_scan(
             get_tenant(tenant),
             trigger=ScanRun.Trigger.MANUAL,
             asset_ids=payload.asset_ids,
             triggered_by_id=str(current_user(request).pk),
-            permutation_cap=payload.permutation_cap,
+            permutation_cap=cap,
         )
         return {
             "run": scan_run_out(summary.run),
@@ -349,10 +435,29 @@ def ingest(request: HttpRequest, feed: str):  # type: ignore[no-untyped-def]
 
 @detection_router.post("/recapture", response=dict)
 def recapture(request: HttpRequest, tenant: str):  # type: ignore[no-untyped-def]
-    """Re-capture open cases on the FR-CAP-07 schedule."""
+    """Re-capture open cases on the FR-CAP-07 schedule.
+
+    Shares the scheduled pass's lock, so a manual press during one is refused
+    rather than racing it: both would ask the capture provider for the same
+    hosts and each would decide on its own whether the result is a material
+    change worth storing.
+    """
     require("asset.configure")
 
-    with operator_scope(request, tenant, reason="recapture"):
+    with operator_scope(request, tenant, reason="recapture"), exclusive(
+        f"recapture:{tenant}", seconds=RECAPTURE_LOCK_SECONDS
+    ) as held:
+        if not held:
+            raise Conflict(
+                "A re-capture pass is already running for this client.",
+                message_ar=(
+                    "هناك جولة "
+                    "التقاط قيد "
+                    "التنفيذ لهذا "
+                    "العميل بالفعل."
+                ),
+            )
+
         return services.recapture_open_cases(get_tenant(tenant))
 
 
