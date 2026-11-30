@@ -2546,3 +2546,514 @@ def test_an_analyst_reads_the_playbooks_and_changes_none_of_them(analyst, playbo
 
     playbook.refresh_from_db()
     assert playbook.is_active is True
+
+
+# ── Notifications, over the wire (FR-COM-10) ──────────────────────────────
+#
+# `POST /notifications/read` had never been called. It takes an optional list
+# of ids and the difference between its two forms is the whole of this slice:
+# with ids it marks those rows, without it marks every unread notification the
+# caller has — including rows past the fifty the screen fetched, which a list
+# of ids could never reach. There is no way back from either, because
+# `read_at` is a timestamp rather than a flag.
+
+
+def make_notification(user, tenant, **overrides):
+    from apps.common.context import system_context, tenant_context
+    from apps.comms.services import notify
+
+    fields = {
+        "kind": "escalation",
+        "title": "A case passed its hold",
+        "title_ar": "تجاوزت الحالة مهلتها",
+        "email": False,
+        **overrides,
+    }
+    with system_context("test fixture"), tenant_context(str(tenant.pk)):
+        return notify(user, tenant_id=str(tenant.pk), **fields)
+
+
+def mark_read(client: Client, ids=None):
+    return client.post(
+        "/api/v1/notifications/read",
+        data={} if ids is None else {"ids": ids},
+        content_type="application/json",
+    )
+
+
+@pytest.mark.django_db
+def test_marking_named_notifications_read_leaves_the_others(approver, tenant_a):
+    """The scoped form, which is what a filtered screen posts.
+
+    A press from a view of six escalations must not also mark read the
+    approvals nobody has looked at, so the screen sends the ids it is showing
+    and this is the half of the endpoint that serves it.
+    """
+    enrol(approver)
+    client = signed_in(approver)
+
+    escalation = make_notification(approver, tenant_a)
+    approval = make_notification(
+        approver, tenant_a, kind="approval", title="A draft needs approval"
+    )
+
+    listed = client.get("/api/v1/notifications")
+    assert listed.status_code == 200, listed.content
+    assert_camel(listed.json())
+    assert listed.json()["unread"] == 2
+
+    response = mark_read(client, [str(escalation.pk)])
+    assert response.status_code == 200, response.content
+    assert response.json() == {"marked": 1, "unread": 1}
+
+    rows = {n["id"]: n for n in client.get("/api/v1/notifications").json()["items"]}
+    assert rows[str(escalation.pk)]["read"] is True
+    assert rows[str(approval.pk)]["read"] is False
+
+
+@pytest.mark.django_db
+def test_marking_with_no_ids_marks_everything_the_caller_has(approver, tenant_a):
+    """The unscoped form, and the only one that reaches past the page.
+
+    The screen lists fifty rows. "Mark all read" from an unfiltered view has
+    to mean every unread notification, not every unread notification that
+    happened to be fetched — so it posts no ids at all.
+    """
+    enrol(approver)
+    client = signed_in(approver)
+
+    for n in range(3):
+        make_notification(approver, tenant_a, title=f"Notice {n}")
+
+    assert client.get("/api/v1/notifications").json()["unread"] == 3
+
+    response = mark_read(client)
+    assert response.status_code == 200, response.content
+    assert response.json() == {"marked": 3, "unread": 0}
+
+    assert all(
+        row["read"] for row in client.get("/api/v1/notifications").json()["items"]
+    )
+
+    # A second press moves nothing and says so, rather than refusing. Two tabs
+    # open on the same screen make this the ordinary case.
+    assert mark_read(client).json() == {"marked": 0, "unread": 0}
+
+
+@pytest.mark.django_db
+def test_one_persons_notification_is_not_markable_by_another(
+    approver, other_approver, tenant_a
+):
+    """The endpoint takes ids from the caller and trusts none of them.
+
+    `mark_read` filters on `recipient=user` before it filters on the ids, so a
+    posted id belonging to somebody else matches nothing. A notification list
+    that took a user id in the URL would be the other way to build this, and
+    is how an IDOR gets built — which is why `GET /notifications` takes none
+    either.
+    """
+    enrol(approver)
+    enrol(other_approver)
+
+    theirs = make_notification(other_approver, tenant_a, title="Not yours")
+    mine = make_notification(approver, tenant_a, title="Mine")
+
+    client = signed_in(approver)
+    response = mark_read(client, [str(theirs.pk)])
+
+    assert response.status_code == 200, response.content
+    assert response.json()["marked"] == 0
+    assert response.json()["unread"] == 1
+
+    theirs.refresh_from_db()
+    assert theirs.read_at is None
+
+    # And the reader does not show it either.
+    ids = {row["id"] for row in client.get("/api/v1/notifications").json()["items"]}
+    assert ids == {str(mine.pk)}
+
+
+@pytest.mark.django_db
+def test_the_unread_filter_and_the_count_agree_after_a_mark(approver, tenant_a):
+    """The badge and the list are two reads of one number.
+
+    The screen renders the count in the nav and the rows in the list from
+    separate calls, so a mark that moved one and not the other would show a
+    badge of 2 above an empty list — which reads as a bug in the list.
+    """
+    enrol(approver)
+    client = signed_in(approver)
+
+    first = make_notification(approver, tenant_a, title="First")
+    second = make_notification(approver, tenant_a, title="Second")
+
+    unread_only = client.get("/api/v1/notifications?unread_only=true").json()
+    assert unread_only["unread"] == 2
+    assert len(unread_only["items"]) == 2
+
+    mark_read(client, [str(first.pk)])
+
+    after = client.get("/api/v1/notifications?unread_only=true").json()
+    assert after["unread"] == 1
+    assert [row["id"] for row in after["items"]] == [str(second.pk)]
+
+
+# ── The case queue's list actions, over the wire ──────────────────────────
+#
+# Three endpoints, none of which had a caller: the bulk action, the export,
+# and the search assistant. The export is the one that changed shape — it was
+# a GET that created a row, spent a worker and wrote a data-access audit
+# record, which is a thing a link prefetch does. It is a POST now, and it
+# carries the filters the worker had always been able to read and the
+# endpoint had never sent.
+
+
+def bulk(client: Client, case_ids, action, **extra):
+    return client.post(
+        "/api/v1/cases/bulk",
+        data={"caseIds": case_ids, "action": action, **extra},
+        content_type="application/json",
+    )
+
+
+def export(client: Client, tenant, **extra):
+    return client.post(
+        "/api/v1/findings/export",
+        data={"tenantId": str(tenant.pk), **extra},
+        content_type="application/json",
+    )
+
+
+@pytest.mark.django_db
+def test_a_bulk_action_applies_what_it_can_and_names_what_it_refused(
+    analyst, tenant_a, case_a, scoring_rules
+):
+    """FR-CASE-08, and the property the screen is built around.
+
+    Closing nine of ten is the useful outcome, so a case the state machine
+    refuses is reported back rather than rolling the others back. The screen
+    leaves exactly the refused ones selected afterwards, which is only
+    sensible because the refusal set is what comes back.
+    """
+    from apps.cases.services import identity_key, open_or_update_case
+    from apps.common.context import system_context, tenant_context
+
+    enrol(analyst)
+    client = signed_in(analyst)
+
+    with system_context("test"), tenant_context(str(tenant_a.pk)):
+        other = open_or_update_case(
+            tenant=tenant_a,
+            identity=identity_key(asset_type="domain", normalised_identifier="alpha-pay.com"),
+            identifier="alpha-pay.com",
+            severity="medium",
+            abuse_type="typosquat",
+            hosting_state="parked",
+            source="ct",
+        ).case
+
+    response = bulk(
+        client,
+        [str(case_a.pk), str(other.pk), "00000000-0000-0000-0000-000000000000"],
+        "close_no_action",
+        reason="Monitored, not worth pursuing",
+        reasonAr="رُصدت ولا جدوى من متابعتها",
+    )
+
+    assert response.status_code == 200, response.content
+    body = response.json()
+    assert_camel(body)
+
+    assert body["total"] == 3
+    assert sorted(body["applied"]) == sorted([str(case_a.pk), str(other.pk)])
+    assert [row["id"] for row in body["refused"]] == [
+        "00000000-0000-0000-0000-000000000000"
+    ]
+    assert body["refused"][0]["error"]
+
+    case_a.refresh_from_db()
+    other.refresh_from_db()
+    assert case_a.state == "closed_no_action"
+    assert other.state == "closed_no_action"
+
+
+@pytest.mark.django_db
+def test_every_case_a_bulk_action_touches_gets_its_own_audit_record(
+    analyst, tenant_a, case_a
+):
+    """One record per affected case, not one per press.
+
+    "Who closed this case, and why" is asked of a single case months later,
+    and an audit trail that answered it with "a bulk action touched forty
+    cases" would not be an answer.
+    """
+    from apps.audit.models import AuditEvent
+
+    enrol(analyst)
+    client = signed_in(analyst)
+
+    bulk(
+        client,
+        [str(case_a.pk)],
+        "close_no_action",
+        reason="Monitored, not worth pursuing",
+    )
+
+    entries = AuditEvent.objects.filter(object_id=str(case_a.pk))
+    assert entries.exists()
+    assert any("Monitored" in (e.after or "") + (e.before or "") or e.action for e in entries)
+
+
+@pytest.mark.django_db
+def test_an_unknown_bulk_action_is_refused_per_case_rather_than_applied(
+    analyst, case_a
+):
+    """The action is a closed vocabulary and the service holds it.
+
+    It refuses inside the per-case loop, so an unknown action produces a
+    refusal naming every case rather than a 500 — which is why the frontend
+    checks the reason field itself before posting: twelve identical refusals
+    read as the feature being broken rather than as one blank field.
+    """
+    enrol(analyst)
+    client = signed_in(analyst)
+
+    response = bulk(client, [str(case_a.pk)], "delete_everything")
+    assert response.status_code == 200, response.content
+    assert response.json()["applied"] == []
+    assert response.json()["refused"][0]["id"] == str(case_a.pk)
+
+    case_a.refresh_from_db()
+    assert case_a.state != "closed_no_action"
+
+
+@pytest.mark.django_db
+def test_a_client_viewer_may_not_bulk_act(client_viewer_a, case_a):
+    """`case.work` is the capability, and it is checked on the call.
+
+    The screen draws the reason instead of the controls for a viewer who does
+    not hold it, which decides what is rendered and nothing else.
+    """
+    client = signed_in(client_viewer_a)
+
+    response = bulk(
+        client, [str(case_a.pk)], "close_no_action", reason="because"
+    )
+    assert response.status_code == 403, response.content
+
+    case_a.refresh_from_db()
+    assert case_a.state != "closed_no_action"
+
+
+@pytest.mark.django_db
+def test_requesting_an_export_is_a_post_and_a_get_no_longer_queues_one(
+    operator_admin, tenant_a
+):
+    """The shape change this slice exists for.
+
+    As a GET, fetching the URL created a row, spent a worker and wrote a
+    `data_access` audit record — so a link prefetch, a crawler or a
+    double-click queued exports nobody asked for. That is why the two buttons
+    on the findings screen were left inert rather than pointed at it.
+    """
+    from apps.reporting.models import ExportJob
+
+    enrol(operator_admin)
+    client = signed_in(operator_admin)
+
+    # `unsafe`, because `objects` on a tenant-scoped model narrows to the
+    # bound tenant and this test has none bound — the scoping manager working
+    # as designed, and not what is being measured here.
+    before = ExportJob.unsafe.count()
+
+    stale = client.get(f"/api/v1/findings/export?tenant={tenant_a.pk}")
+    assert stale.status_code == 405, stale.status_code
+    assert ExportJob.unsafe.count() == before, "a GET must not create a job"
+
+    response = export(client, tenant_a)
+    assert response.status_code == 200, response.content
+    body = response.json()
+    assert_camel(body)
+    assert body["id"]
+    assert ExportJob.unsafe.count() == before + 1
+
+
+@pytest.mark.django_db
+def test_an_export_carries_the_filters_the_screen_was_showing(
+    operator_admin, tenant_a
+):
+    """`perform_export` always read these; the endpoint never sent them.
+
+    So an export taken from a view of critical open cases quietly contained
+    every case the client had — a file that does not match the screen it came
+    from, found after it has been sent to someone.
+    """
+    from apps.reporting.models import ExportJob
+
+    enrol(operator_admin)
+    client = signed_in(operator_admin)
+
+    response = export(
+        client,
+        tenant_a,
+        severities=["critical", "high"],
+        states=["new", "triaged"],
+        openOnly=True,
+        q="alpha",
+    )
+    assert response.status_code == 200, response.content
+
+    job = ExportJob.unsafe.get(pk=response.json()["id"])
+    assert job.filters["severities"] == ["critical", "high"]
+    assert job.filters["states"] == ["new", "triaged"]
+    assert job.filters["openOnly"] is True
+    assert job.filters["q"] == "alpha"
+
+    # An unfiltered export stores nulls rather than empty lists, so the
+    # worker's own "no filter" branch applies instead of "filter on nothing".
+    plain = export(client, tenant_a)
+    unfiltered = ExportJob.unsafe.get(pk=plain.json()["id"])
+    assert unfiltered.filters["severities"] is None
+    assert unfiltered.filters["states"] is None
+
+
+@pytest.mark.django_db
+def test_an_export_format_outside_the_vocabulary_is_refused_before_it_is_queued(
+    operator_admin, tenant_a
+):
+    """Otherwise it is a queued job that fails in a worker nobody watches.
+
+    Django checks `choices` in a form and in neither `save()` nor
+    django-ninja, so without this the failure surfaces as "the export button
+    does nothing".
+    """
+    from apps.reporting.models import ExportJob
+
+    enrol(operator_admin)
+    client = signed_in(operator_admin)
+    before = ExportJob.unsafe.count()
+
+    refused = export(client, tenant_a, fmt="pdf")
+    assert refused.status_code == 422, refused.content
+    assert refused.json()["field"] == "format"
+    assert refused.json()["messageAr"]
+
+    bad_kind = export(client, tenant_a, kind="everything")
+    assert bad_kind.status_code == 422, bad_kind.content
+    assert bad_kind.json()["field"] == "kind"
+
+    assert ExportJob.unsafe.count() == before
+
+
+@pytest.mark.django_db
+def test_an_export_is_recorded_against_the_client_whose_data_left(
+    operator_admin, tenant_a
+):
+    """A data-access event, not a configuration one.
+
+    The audit question an export answers is "what left the platform, and who
+    took it", which is also why there is no cross-tenant form of it: a file
+    spanning three clients is one nobody can account for afterwards.
+    """
+    from apps.audit.models import AuditEvent
+
+    enrol(operator_admin)
+    client = signed_in(operator_admin)
+
+    response = export(client, tenant_a, kind="summary", fmt="json")
+    entry = AuditEvent.objects.filter(
+        action="export.requested", object_id=response.json()["id"]
+    ).first()
+
+    assert entry is not None
+    assert entry.category == "data_access"
+    assert str(entry.tenant_id) == str(tenant_a.pk)
+    assert entry.after == "summary.json"
+
+
+@pytest.mark.django_db
+def test_a_client_viewer_may_not_export(client_viewer_a, tenant_a):
+    """`findings.export` is the capability the endpoint asks for.
+
+    Every operator role holds it and so does a client_admin — taking the
+    findings database away as a file is ordinary work, not an administrative
+    act. A client_viewer is the role that does not, which is the one the
+    portal's read-only seat uses.
+    """
+    client = signed_in(client_viewer_a)
+
+    assert export(client, tenant_a).status_code == 403
+
+
+@pytest.mark.django_db
+def test_the_search_assistant_answers_with_a_filter_and_its_results(
+    operator_admin, tenant_a, case_a
+):
+    """FR-AI-03 / AC-M2-04 — words become a constrained filter, never SQL.
+
+    The filter comes back with the answer because "what did it think I meant"
+    is the question an operator has about any answer whose filter they did not
+    write, and an answer that cannot be checked has to be trusted instead.
+    """
+    enrol(operator_admin)
+    client = signed_in(operator_admin)
+
+    response = client.post(
+        f"/api/v1/cases/search?tenant={tenant_a.pk}",
+        data={"question": "critical cases still open"},
+        content_type="application/json",
+    )
+    assert response.status_code == 200, response.content
+    body = response.json()
+    assert_camel(body)
+
+    assert body["question"] == "critical cases still open"
+    assert "filter" in body and "interpretation" in body
+    assert body["count"] == len(body["items"])
+    # Scoped to the one client it was asked about, whatever the model emitted.
+    assert all(row["tenantId"] == str(tenant_a.pk) for row in body["items"])
+
+
+@pytest.mark.django_db
+def test_the_search_assistant_refuses_without_a_client(operator_admin):
+    """One client per question, and the server decides that rather than the UI.
+
+    A filter run across every tenant is the one shape of this feature that
+    could leak between them, so an operator who has not chosen a client is
+    refused by name rather than answered globally.
+    """
+    enrol(operator_admin)
+    client = signed_in(operator_admin)
+
+    response = client.post(
+        "/api/v1/cases/search",
+        data={"question": "anything at all"},
+        content_type="application/json",
+    )
+    assert response.status_code == 422, response.content
+    assert response.json()["field"] == "tenant"
+    assert response.json()["messageAr"]
+
+
+@pytest.mark.django_db
+def test_a_tenant_user_asking_is_scoped_to_their_own_client(
+    client_admin_a, tenant_a, tenant_b, case_a
+):
+    """The tenant is read from the session, not from the query.
+
+    A tenant user cannot widen the question by naming somebody else's client,
+    because the endpoint takes the id from the signed-in user when the scope
+    is `tenant` and ignores the parameter entirely.
+    """
+    client = signed_in(client_admin_a)
+
+    response = client.post(
+        f"/api/v1/cases/search?tenant={tenant_b.pk}",
+        data={"question": "everything"},
+        content_type="application/json",
+    )
+
+    assert response.status_code == 200, response.content
+    assert all(
+        row["tenantId"] == str(tenant_a.pk) for row in response.json()["items"]
+    )

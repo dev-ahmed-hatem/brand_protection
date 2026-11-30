@@ -93,6 +93,42 @@ class SearchIn(CamelSchema):
     question: str
 
 
+class ExportIn(CamelSchema):
+    """What to export, and from which view of it.
+
+    Mirrors the filter vocabulary of the case list rather than inventing a
+    second one, because the whole point of the control is "give me what I am
+    looking at". `perform_export` already understood `severities` and
+    `states`; only the endpoint did not pass them on.
+    """
+
+    tenant_id: str
+    kind: str = "detailed"
+    fmt: str = "csv"
+    severities: list[str] = []
+    states: list[str] = []
+    open_only: bool = False
+    q: str = ""
+
+
+def _one_of(value: str, allowed: list[str], field: str) -> None:
+    """Refuse a value outside a closed vocabulary, by name.
+
+    Django checks `choices` in a form and in neither `save()` nor
+    django-ninja, so without this an unknown `fmt` is a queued job that fails
+    in a worker nobody is watching — the kind of failure that is reported as
+    "the export button does nothing".
+    """
+    if value not in allowed:
+        from apps.common.errors import ValidationFailed
+
+        raise ValidationFailed(
+            f"{value!r} is not one of {', '.join(sorted(allowed))}.",
+            message_ar="قيمة غير مقبولة.",
+            field=field,
+        )
+
+
 # ── Console: lists and aggregates ─────────────────────────────────────────
 
 
@@ -549,27 +585,44 @@ def list_findings(request: HttpRequest, filters: CaseFilterIn = Query(...)):  # 
     return list_cases(request, filters)
 
 
-@findings_router.get("/export", response=dict)
-def request_export(  # type: ignore[no-untyped-def]
-    request: HttpRequest,
-    tenant: str,
-    kind: str = "detailed",
-    fmt: str = "csv",
-    open_only: bool = False,
-    q: str | None = None,
-):
-    """FR-FDB-03 — queue an asynchronous export."""
+@findings_router.post("/export", response=dict)
+def request_export(request: HttpRequest, payload: ExportIn):  # type: ignore[no-untyped-def]
+    """FR-FDB-03 — queue an asynchronous export.
+
+    A POST, and it was a GET until this slice. Queueing an export creates a
+    row, spends a worker and writes a `data_access` audit record, so as a GET
+    it was a URL that did all three on being *fetched* — by a link prefetch,
+    a crawler, a double-click, or anything that retries. None of those are
+    exotic: the console's own router prefetches links on hover. That is why
+    the two buttons on `console/findings` were left inert rather than pointed
+    at it, and why this moved before they were wired.
+
+    The filters now travel in full. `perform_export` has always read
+    `severities` and `states` out of the stored filter, and the endpoint has
+    always stored only `openOnly` and `q` — so an export taken from a view of
+    critical open cases quietly contained every case the client had. What the
+    export contains and what the screen was showing are the same thing again.
+    """
     require("findings.export")
 
+    from apps.reporting.models import ExportJob
     from apps.reporting.services import request_export as queue
     from apps.tenancy.services import get_tenant
 
-    with operator_scope(request, tenant, reason="findings export"):
+    _one_of(payload.kind, ExportJob.Kind.values, "kind")
+    _one_of(payload.fmt, ExportJob.Format.values, "format")
+
+    with operator_scope(request, payload.tenant_id, reason="findings export"):
         job = queue(
-            get_tenant(tenant),
-            kind=kind,
-            fmt=fmt,
-            filters={"openOnly": open_only, "q": q},
+            get_tenant(payload.tenant_id),
+            kind=payload.kind,
+            fmt=payload.fmt,
+            filters={
+                "severities": payload.severities or None,
+                "states": payload.states or None,
+                "openOnly": payload.open_only,
+                "q": payload.q or None,
+            },
         )
         return {
             "id": str(job.pk),

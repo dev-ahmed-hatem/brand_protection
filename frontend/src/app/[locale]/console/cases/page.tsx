@@ -1,9 +1,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { isLocale, makeT } from "@/i18n";
-import { listCases, listTenants } from "@/lib/data";
+import { askSearch, listCases, listTenants, listUsers } from "@/lib/data";
+import { can } from "@/lib/data";
+import { errorMessage } from "@/lib/formResult";
 import { SEVERITY_ORDER, type Case, type CaseState, type Severity } from "@/lib/types";
-import { age, fmtNum } from "@/lib/format";
+import { age, fmtNum, lri } from "@/lib/format";
+import { exportDownloadHref, listExportJobs } from "@/lib/data";
 import {
   makeHref,
   paginate,
@@ -14,9 +17,22 @@ import {
 } from "@/lib/tableState";
 import { DataTable, tableLabels, type Column } from "@/components/ui/DataTable";
 import {
-  Button,
+  BULK_ACTIONS,
+  BulkBar,
+  BulkPanel,
+  BulkResult,
+  ExportPanel,
+  ExportResult,
+  SearchAnswerCard,
+  SearchPanel,
+  SelectCell,
+  type BulkActionName,
+} from "@/components/domain/bulkForms";
+import { ActionLink } from "@/components/domain/formShell";
+import {
   LinkButton,
   Card,
+  Note,
   CardBody,
   FilterChip,
   Identifier,
@@ -26,11 +42,36 @@ import {
   StateChip,
   TenantMark,
 } from "@/components/ui/primitives";
-import { IconDownload, IconFilter } from "@/components/chrome/icons";
+import { IconDownload, IconFilter, IconSearch } from "@/components/chrome/icons";
 
 /* The case queue — the reference implementation for every table in this
  * app. Filters, sorting, page and page size all live in the URL; see
- * lib/tableState.ts for why. */
+ * lib/tableState.ts for why.
+ *
+ * This slice added three things to it, and all three are the same idea: the
+ * URL is the state, including the state that is usually client-side.
+ *
+ * **The selection is `?sel=`.** The checkbox column is a set of links that
+ * toggle an id, exactly as the severity chips toggle `?sev=`. So a selection
+ * is shareable — "these eleven, please" is a link — survives a reload, and
+ * needs no hydration. The bulk bar appears only once something is selected,
+ * because a row of disabled buttons above an empty selection is how a screen
+ * teaches people its buttons are decorative.
+ *
+ * **A bulk press is partial by design.** `bulk_action` applies what it can
+ * and names what it refused, one audit record per case (FR-CASE-08). The
+ * refused cases come back *still selected*, so what remains on screen is
+ * exactly what still needs dealing with, in rows showing the states that
+ * refused them.
+ *
+ * **Export is per client and carries the filters.** The endpoint takes one
+ * tenant — an export is a data-access record on one client's chain — so there
+ * is no cross-tenant form of it, and the panel says which client and what
+ * filters are travelling. It became a POST in this slice; see the endpoint.
+ *
+ * The search assistant is the fourth control and the odd one: asking is a
+ * read, so it is a `method="get"` form and the question lives in the query
+ * string. */
 
 export const instant = false;
 
@@ -69,12 +110,54 @@ export default async function CasesPage({
 
   const state = readTableState(sp, {
     defaultSort: "severity",
-    listKeys: ["sev", "state", "tenant"],
+    listKeys: ["sev", "state", "tenant", "sel"],
   });
 
   const tenants = await listTenants();
   const href = (patch: Record<string, string | number | null | undefined>) =>
     makeHref(base, sp, patch);
+
+  const query = {
+    act: typeof sp.act === "string" ? sp.act : undefined,
+    do: typeof sp.do === "string" ? sp.do : undefined,
+    bulk: typeof sp.bulk === "string" ? sp.bulk : undefined,
+    job: typeof sp.job === "string" ? sp.job : undefined,
+    ask: typeof sp.ask === "string" ? sp.ask : undefined,
+    question: typeof sp.question === "string" ? sp.question : "",
+    st: typeof sp.st === "string" ? sp.st : "",
+    error: typeof sp.error === "string" ? sp.error : undefined,
+    m: typeof sp.m === "string" ? sp.m : undefined,
+    mAr: typeof sp.mAr === "string" ? sp.mAr : undefined,
+  };
+  const error = errorMessage(locale, query, t("actions.failed"));
+
+  /* Where a form returns to: this view with the panel and any outcome
+     stripped, and the filters, sort, page and selection kept. A bulk press
+     rewrites `sel` itself — it is the one action whose result *is* a
+     selection. */
+  const view = href({
+    act: null,
+    do: null,
+    bulk: null,
+    job: null,
+    error: null,
+    m: null,
+    mAr: null,
+  });
+
+  const selected = state.lists.sel;
+
+  /* A `method="get"` form replaces the entire query string with its own
+     fields, so anything the view depends on has to ride along as a hidden
+     input or asking a question would silently clear the filters behind the
+     answer. */
+  const carry: Array<[string, string]> = Object.entries(sp)
+    .flatMap(([key, value]): Array<[string, string]> => {
+      const one = Array.isArray(value) ? value[0] : value;
+      return one && !["ask", "question", "st", "act", "do", "error", "m", "mAr"].includes(key)
+        ? [[key, one]]
+        : [];
+    });
 
   // Filter, then sort, then page — in that order, so the page count
   // reflects the filtered set rather than the whole table.
@@ -101,7 +184,91 @@ export default async function CasesPage({
     state.lists.tenant.length +
     (sp.open === "1" ? 1 : 0);
 
+  /* ── Panels, and the data only they need ──────────────────────────────
+     Each of these is fetched only when its panel is open. They are cheap,
+     but they are requests, and a list screen that fetched the operator
+     roster on every load to fill a picker nobody opened would be paying for
+     a control that is shut. */
+
+  const canWork = await can("case.work");
+  const bulkAction =
+    query.act === "bulk" && query.do && (BULK_ACTIONS as readonly string[]).includes(query.do)
+      ? (query.do as BulkActionName)
+      : undefined;
+
+  const assignees = bulkAction === "assign"
+    ? (await listUsers({ scope: "operator" })).map((u) => ({
+        id: u.id,
+        name: locale === "ar" && u.nameAr ? u.nameAr : u.name,
+      }))
+    : [];
+
+  /* Only the selected cases on *this* page can be named. The rest are on
+     other pages of the same filtered set and are still acted on — the panel
+     says how many rather than pretending the selection is smaller. */
+  const selectedOnPage = sorted.filter((c) => selected.includes(c.id));
+
+  /* An export belongs to one client. Defaulted from the tenant filter when
+     exactly one is active, which is how the control is usually reached. */
+  const exportTenantId = state.lists.tenant.length === 1 ? state.lists.tenant[0] : "";
+  const exportFilters = {
+    severities: state.lists.sev as Severity[],
+    states: state.lists.state as CaseState[],
+    openOnly: sp.open === "1",
+    q: state.q,
+  };
+  const filterSummary = [
+    exportFilters.severities.length
+      ? exportFilters.severities.map((x) => t(`severity.${x}`)).join(", ")
+      : t("findings.exportAllSeverities"),
+    exportFilters.states.length
+      ? exportFilters.states.map((x) => t(`state.${x}`)).join(", ")
+      : t("findings.exportAllStates"),
+    exportFilters.openOnly ? t("portal.openNow") : null,
+    exportFilters.q ? `"${exportFilters.q}"` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  /* The queued job is read back rather than remembered: an export is
+     genuinely asynchronous, so the only honest thing to show is its state
+     now. */
+  const job = query.job
+    ? (await listExportJobs()).find((x) => x.id === query.job)
+    : undefined;
+
+  /* Asking is a read, so the question is in the URL and the answer is
+     recomputed on every load — which is what makes it linkable and
+     re-runnable against today's cases. */
+  const asking = query.ask === "1" && Boolean(query.question) && Boolean(query.st);
+  let answer: Awaited<ReturnType<typeof askSearch>> | undefined;
+  let askError: string | undefined;
+  if (asking) {
+    try {
+      answer = await askSearch(query.question, query.st);
+    } catch {
+      /* The assistant being unavailable is the expected failure and it is
+         not the screen's: the ordinary filters above are unaffected, which
+         is what the message says. */
+      askError = t("search.unavailable");
+    }
+  }
+
   const columns: Array<Column<Case>> = [
+    {
+      /* A link drawn as a checkbox. See `SelectCell` for why it is not an
+         `<input type="checkbox">`. */
+      key: "select",
+      label: "",
+      width: "36px",
+      cell: (c) => (
+        <SelectCell
+          href={href({ sel: toggleInList(selected, c.id) })}
+          selected={selected.includes(c.id)}
+          label={lri(t("bulk.selectRow", { ref: c.ref }))}
+        />
+      ),
+    },
     {
       key: "severity",
       label: t("severity.label"),
@@ -206,12 +373,107 @@ export default async function CasesPage({
         title={t("cases.title")}
         caption={t("cases.subtitle")}
         trailing={
-          <Button size="sm">
-            <IconDownload className="size-[15px]" />
-            {t("common.export")}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <ActionLink href={href({ act: "ask", do: null })}>
+              <IconSearch className="size-[15px]" />
+              {t("search.ask")}
+            </ActionLink>
+            {/* A panel, not a press. An export is per client and carries the
+                filters, and neither of those is something a button can ask. */}
+            <ActionLink href={href({ act: "export", do: null })}>
+              <IconDownload className="size-[15px]" />
+              {t("common.export")}
+            </ActionLink>
+          </div>
         }
       />
+
+      {/* A refusal from a one-press control has nowhere else to go. Panels
+          render their own. */}
+      {error && !query.act ? <Note tone="bad">{error}</Note> : null}
+
+      {query.bulk ? (
+        <BulkResult
+          applied={Number(query.bulk.split(".")[0]) || 0}
+          refused={Number(query.bulk.split(".")[1]) || 0}
+          t={t}
+          locale={locale}
+          base={view}
+        />
+      ) : null}
+
+      {job ? (
+        <ExportResult
+          job={job}
+          downloadHref={exportDownloadHref(job.id)}
+          t={t}
+          locale={locale}
+          base={view}
+        />
+      ) : null}
+
+      {bulkAction ? (
+        <BulkPanel
+          action={bulkAction}
+          caseIds={selected}
+          cases={selectedOnPage}
+          assignees={assignees}
+          t={t}
+          locale={locale}
+          back={view}
+          closeHref={view}
+          error={error}
+        />
+      ) : null}
+
+      {query.act === "export" ? (
+        <ExportPanel
+          tenants={tenants}
+          defaultTenantId={exportTenantId}
+          defaultKind="detailed"
+          filters={exportFilters}
+          filterSummary={filterSummary}
+          t={t}
+          locale={locale}
+          back={view}
+          closeHref={view}
+          error={error}
+        />
+      ) : null}
+
+      {query.act === "ask" || asking ? (
+        <SearchPanel
+          question={query.question}
+          tenants={tenants}
+          tenantId={query.st || exportTenantId}
+          hidden={carry}
+          t={t}
+          locale={locale}
+          closeHref={view}
+          error={askError}
+        />
+      ) : null}
+
+      {answer ? (
+        <SearchAnswerCard
+          interpretation={answer.interpretation}
+          filter={answer.filter}
+          count={answer.count}
+          t={t}
+          locale={locale}
+        />
+      ) : null}
+
+      {selected.length ? (
+        <BulkBar
+          count={selected.length}
+          openHref={(action) => href({ act: "bulk", do: action })}
+          clearHref={href({ sel: null })}
+          canWork={canWork}
+          t={t}
+          locale={locale}
+        />
+      ) : null}
 
       {/* Filter toolbar — one row above the table. */}
       <Card>
@@ -281,11 +543,11 @@ export default async function CasesPage({
 
       <Card>
         <DataTable
-          rows={rows}
+          rows={answer ? answer.items : rows}
           columns={columns}
           state={state}
-          page={page}
-          total={total}
+          page={answer ? 1 : page}
+          total={answer ? answer.count : total}
           href={href}
           labels={tableLabels(t)}
           rowKey={(c) => c.id}

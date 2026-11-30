@@ -888,6 +888,37 @@ export async function templatePlaceholders(): Promise<string[]> {
   return placeholders;
 }
 
+/** One case list as the search assistant answered it. */
+export interface SearchAnswer {
+  question: string;
+  /** The constrained filter the model emitted — never SQL. Shown, because
+   *  "what did it think I meant" is the question an operator has about any
+   *  answer they did not write the filter for themselves. */
+  filter: Record<string, unknown>;
+  interpretation: string;
+  count: number;
+  items: Case[];
+}
+
+/**
+ * Ask the search assistant a question in words (FR-AI-03).
+ *
+ * A read, despite being a POST, for the same reason as `simulateScore`:
+ * nothing is written and the model never touches the database. It emits a
+ * constrained filter, the filter is run through the ordinary authorised
+ * query path, and the asker therefore sees only what their role and tenant
+ * permit (AC-M2-04).
+ *
+ * Scoped to one client and the server refuses without one, because a filter
+ * run across every tenant is the one shape of this feature that could leak
+ * between them. The question itself lives in the URL, which is what makes an
+ * answer linkable and re-runnable — the same reasoning as `?sim=` on the
+ * scoring screen.
+ */
+export async function askSearch(question: string, tenantId: string): Promise<SearchAnswer> {
+  return post<SearchAnswer>("/cases/search", { question }, { tenant: tenantId });
+}
+
 export async function listScoringRules(): Promise<ScoringRule[]> {
   return get<ScoringRule[]>("/scoring/rules");
 }

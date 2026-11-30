@@ -423,7 +423,86 @@
       "meta": "Meta API",
       "easm": "EASM discovery",
       "manual": "Analyst entry"
+    },
+    "exportTitle": "Export findings",
+    "exportPanelHint": "Queues a file of the view below. An export is recorded on one client's chain as a data-access event — what left the platform, and who took it.",
+    "exportTenantHint": "One client per export. A file spanning three is one nobody can account for afterwards.",
+    "exportChooseTenant": "Choose a client",
+    "exportKind": "Contents",
+    "exportKindHint": "Detailed is one row per case with its history; summary aggregates.",
+    "exportFormat": "Format",
+    "exportFormatHint": "CSV opens anywhere; XLSX keeps column types; JSON is for another system to read.",
+    "exportContents": "What this will contain",
+    "exportAllSeverities": "all severities",
+    "exportAllStates": "all states",
+    "exportSourceIgnored": "the detection-source filter is not applied to exports",
+    "exportAsyncHint": "The file is built in the background and arrives as a time-limited download. Reload this page to see it when it is ready.",
+    "exportAction": "Queue export",
+    "exportRows": "Rows",
+    "exportExpires": "Link expires",
+    "exportPending": "Building…",
+    "exportPendingHint": "A worker is assembling the file. The download appears here once it is ready.",
+    "kinds": {
+      "detailed": "Detailed",
+      "summary": "Summary"
+    },
+    "jobStatus": {
+      "queued": "Queued",
+      "running": "Running",
+      "ready": "Ready",
+      "expired": "Link expired",
+      "failed": "Failed"
     }
+  },
+  "bulk": {
+    "selected": "selected",
+    "clear": "Clear selection",
+    "selectRow": "Select case {ref}",
+    "notPermitted": "Your role does not include working cases, so these are read-only.",
+    "affected": "Cases this will act on",
+    "onOtherPages": "+{n} on other pages",
+    "severityHint": "Overrides the engine's score for each case, and is recorded against your name.",
+    "assigneeHint": "Leave unassigned to take the owner off each case.",
+    "reasonAr": "Reason (Arabic)",
+    "reasonArHint": "Used in the Arabic report. Left blank, the English reason is shown in both.",
+    "partialHint": "Cases that cannot take this action are reported back and left untouched — nine of ten closing is the useful outcome, so the tenth is named rather than rolling the nine back.",
+    "suppressHint": "A false positive also suppresses the identifier from future detection for 180 days.",
+    "resultAll": "{applied} case(s) updated.",
+    "resultPartial": "{applied} updated, {refused} refused. The refused cases are still selected — their current state is why.",
+    "actions": {
+      "assign": "Assign",
+      "change_severity": "Change severity",
+      "close_false_positive": "Close as false positive",
+      "close_no_action": "Close, no action"
+    },
+    "titles": {
+      "assign": "Assign {n} case(s)",
+      "change_severity": "Change severity on {n} case(s)",
+      "close_false_positive": "Close {n} case(s) as false positive",
+      "close_no_action": "Close {n} case(s) with no action"
+    },
+    "hints": {
+      "assign": "Sets the owner on each case. No reason is recorded, because an assignment is not a judgement about the case.",
+      "change_severity": "Overrides the scored severity. The engine's own factors are kept and remain visible on each case.",
+      "close_false_positive": "Says these are not abuse. Each is closed, suppressed from re-detection, and the reason is read back in the client's report.",
+      "close_no_action": "Closes without a takedown — monitored and judged not worth pursuing."
+    }
+  },
+  "search": {
+    "title": "Ask in words",
+    "hint": "A question becomes a filter, never a database query, and the filter runs through the ordinary authorised path.",
+    "ask": "Ask",
+    "question": "Question",
+    "questionHint": "Plain language. The assistant answers with a filter you can read, not with an opinion.",
+    "placeholder": "critical phishing on this client in the last week",
+    "tenantHint": "Answers are always scoped to one client; the server refuses without one.",
+    "constrainedHint": "Only recognised filter keys are honoured — anything else the model emits is discarded server-side, and you see only what your role and client permit.",
+    "interpretation": "Read as",
+    "noInterpretation": "The assistant did not explain its reading.",
+    "filter": "Filter applied",
+    "noFilter": "No filter — every case for this client.",
+    "matched": "matching case(s)",
+    "unavailable": "The search assistant is unavailable. The ordinary filters above are unaffected."
   },
   "takedowns": {
     "title": "Takedowns",
@@ -1072,7 +1151,11 @@
       "system": "System",
       "quota": "Quota"
     },
-    "preferencesLink": "Change what you are told about"
+    "preferencesLink": "Change what you are told about",
+    "markRead": "Mark read",
+    "markShownRead": "Mark {n} shown read",
+    "markAllHint": "Marks every unread notification you have, including any beyond the rows listed here.",
+    "markShownHint": "Marks only the unread rows this filter is showing. Notifications of other kinds are left alone."
   },
   "operations": {
     "title": "Collection operations",

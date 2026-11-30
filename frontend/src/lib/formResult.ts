@@ -38,13 +38,18 @@ export function localeOf(form: FormData): Locale {
  *  stale panel, a previous refusal or a previous *outcome* is not carried
  *  back into the next one.
  *
- *  `ran`, `recap`, `created` and `recomputed` are outcomes: the id of the
- *  scan run a trigger just created, the counts a re-capture pass reported,
- *  the id of a record that was just added, and how many playbooks a
- *  recomputation touched. Each is written by an action onto its own
- *  destination, so a `return` that still carried the last one would append a
- *  second copy of the key and the page would read whichever came first — the
- *  stale one. */
+ *  `ran`, `recap`, `created`, `recomputed`, `bulk` and `job` are outcomes:
+ *  the id of the scan run a trigger just created, the counts a re-capture
+ *  pass reported, the id of a record that was just added, how many playbooks
+ *  a recomputation touched, how a bulk action divided, and the export job a
+ *  press queued. Each is written by an action onto its own destination, so a
+ *  `return` that still carried the last one would append a second copy of the
+ *  key and the page would read whichever came first — the stale one.
+ *
+ *  `sel` is deliberately *not* here. A selection is the view rather than an
+ *  outcome, and every control on the case queue has to preserve it; the one
+ *  action that replaces it — a bulk press, which leaves the refused cases
+ *  selected — rewrites it itself. */
 const OWNED = [
   "error",
   "m",
@@ -55,6 +60,9 @@ const OWNED = [
   "recap",
   "created",
   "recomputed",
+  "bulk",
+  "job",
+  "do",
 ];
 
 /**

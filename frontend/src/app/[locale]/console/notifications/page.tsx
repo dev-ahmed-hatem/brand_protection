@@ -2,10 +2,11 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { isLocale, makeT } from "@/i18n";
 import { listNotifications, listTenants, unreadNotificationCount } from "@/lib/data";
+import { errorMessage } from "@/lib/formResult";
 import { makeHref, toggleInList, type RawParams } from "@/lib/tableState";
-import { fmtDateTime, relative } from "@/lib/format";
+import { MarkReadButton } from "@/components/domain/notificationForms";
+import { fmtDateTime, fmtNum, lri, relative } from "@/lib/format";
 import {
-  Button,
   Card,
   CardBody,
   CardHead,
@@ -30,7 +31,24 @@ import { IconAlert, IconBell, IconClock, IconMail, IconReports } from "@/compone
  * diverged is the failure this makes visible.
  *
  * Read state and the kind filter live in the URL, like every other list
- * here, so "my unread escalations" is a link. */
+ * here, so "my unread escalations" is a link.
+ *
+ * **"Mark all read" means what the viewer is looking at.** The endpoint takes
+ * an optional list of ids, and which of its two forms a press sends is the
+ * only interesting decision on this screen. Unfiltered, it sends none and
+ * marks every unread notification — including the ones past the fifty rows
+ * fetched, which a list of ids could never reach. Filtered by kind, it sends
+ * the ids on screen, because a button pressed from a view of six escalations
+ * must not also mark read twenty approvals nobody has looked at. The label
+ * says which it is about to do, and the count in it is the number it will
+ * actually move.
+ *
+ * That asymmetry matters because there is no way back: `read_at` is a
+ * timestamp rather than a flag, so there is no "mark unread" and could not
+ * be one without making "when did this person first see this" unanswerable.
+ *
+ * The unread filter alone is not a subset for this purpose — it hides read
+ * rows, and those are already read. */
 
 const KIND_ICON = {
   escalation: IconAlert,
@@ -72,10 +90,33 @@ export default async function NotificationsPage({
   const kindFilter = (Array.isArray(sp.kind) ? sp.kind[0] : sp.kind)?.split(",").filter(Boolean) ?? [];
   const unreadOnly = sp.unread !== undefined;
 
+  const error = errorMessage(
+    locale,
+    {
+      error: typeof sp.error === "string" ? sp.error : undefined,
+      m: typeof sp.m === "string" ? sp.m : undefined,
+      mAr: typeof sp.mAr === "string" ? sp.mAr : undefined,
+    },
+    t("actions.failed"),
+  );
+
+  /* Where a press returns to: this view, with a refusal stripped but the
+     filters kept — marking six escalations read lands back on the same six
+     escalations rather than on an unfiltered list. */
+  const view = href({ error: null, m: null, mAr: null });
+
   const tenants = await listTenants();
   const unread = await unreadNotificationCount();
   const all = await listNotifications({ unreadOnly });
   const rows = kindFilter.length ? all.filter((n) => kindFilter.includes(n.kind)) : all;
+
+  /* What the header button will actually move. With a kind filter on, that is
+     the unread rows rendered below it and nothing else; without one, it is
+     every unread notification this user has, which is a number the page can
+     report but not enumerate — the list stops at fifty. */
+  const shownUnread = rows.filter((n) => !n.read).map((n) => n.id);
+  const scoped = kindFilter.length > 0;
+  const markCount = scoped ? shownUnread.length : unread;
 
   return (
     <div className="flex flex-col gap-5">
@@ -90,12 +131,29 @@ export default async function NotificationsPage({
             >
               {t("notifications.preferencesLink")}
             </Link>
-            <Button size="sm" disabled={unread === 0}>
-              {t("notifications.markAllRead")}
-            </Button>
+            {/* The label names the scope, because the two scopes differ by
+                more than a filter and the difference cannot be undone. */}
+            <MarkReadButton
+              ids={scoped ? shownUnread : null}
+              label={
+                scoped
+                  ? t("notifications.markShownRead", { n: fmtNum(markCount, locale) })
+                  : t("notifications.markAllRead")
+              }
+              locale={locale}
+              back={view}
+              disabled={markCount === 0}
+              title={lri(
+                scoped ? t("notifications.markShownHint") : t("notifications.markAllHint"),
+              )}
+            />
           </div>
         }
       />
+
+      {/* A one-press control has no panel to reopen into, so a refusal is
+          stated here. */}
+      {error ? <Note tone="bad">{error}</Note> : null}
 
       <Card>
         <CardHead
@@ -204,16 +262,42 @@ export default async function NotificationsPage({
                 );
 
                 return (
-                  <li key={n.id} className="border-b border-border-subtle last:border-0">
+                  <li
+                    key={n.id}
+                    className="relative flex items-start border-b border-border-subtle last:border-0"
+                  >
+                    {/* The row stays a link rather than becoming a form that
+                        marks read on the way through. Following a
+                        notification is a navigation: it has to middle-click,
+                        open in a new tab and be pasteable, and none of those
+                        survive a POST. Marking read is therefore its own
+                        press, beside it. */}
                     {n.href ? (
                       <Link
                         href={`/${locale}${n.href}`}
-                        className="row-hover t-fast relative flex gap-3 px-5 py-3.5 ps-6"
+                        className="row-hover t-fast relative flex min-w-0 flex-1 gap-3 px-5 py-3.5 ps-6"
                       >
                         {body}
                       </Link>
                     ) : (
-                      <div className="relative flex gap-3 px-5 py-3.5 ps-6">{body}</div>
+                      <div className="relative flex min-w-0 flex-1 gap-3 px-5 py-3.5 ps-6">
+                        {body}
+                      </div>
+                    )}
+                    {/* Only on unread rows. On a read one the control would
+                        be present on every row and do nothing on any of
+                        them, which is how a screen teaches people that its
+                        buttons are decorative. */}
+                    {n.read ? null : (
+                      <span className="flex shrink-0 items-center self-stretch pe-4 ps-2">
+                        <MarkReadButton
+                          ids={[n.id]}
+                          label={t("notifications.markRead")}
+                          locale={locale}
+                          back={view}
+                          variant="quiet"
+                        />
+                      </span>
                     )}
                   </li>
                 );

@@ -1,7 +1,14 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { isLocale, makeT } from "@/i18n";
-import { caseCounts, listCases, listTenants } from "@/lib/data";
+import {
+  caseCounts,
+  exportDownloadHref,
+  listCases,
+  listExportJobs,
+  listTenants,
+} from "@/lib/data";
+import { errorMessage } from "@/lib/formResult";
 import { SEVERITY_ORDER, type Case, type DetectionSource, type Severity } from "@/lib/types";
 import { fmtDate, fmtNum } from "@/lib/format";
 import {
@@ -13,8 +20,9 @@ import {
   type RawParams,
 } from "@/lib/tableState";
 import { DataTable, tableLabels, type Column } from "@/components/ui/DataTable";
+import { ExportPanel, ExportResult } from "@/components/domain/bulkForms";
+import { ActionLink } from "@/components/domain/formShell";
 import {
-  Button,
   LinkButton,
   Card,
   CardBody,
@@ -33,7 +41,15 @@ import { IconDownload, IconFilter } from "@/components/chrome/icons";
 
 /* The findings database, distinct from reporting: a complete queryable
  * record with on-demand export, available at any time independently of the
- * scheduled client report (FR-FDB). */
+ * scheduled client report (FR-FDB).
+ *
+ * The two export buttons were inert until this slice, and deliberately so:
+ * `GET /findings/export` queued a job, so pointing an `<a href>` at it meant
+ * a prefetch, a crawler or a double-click creating export jobs nobody asked
+ * for. It is a POST now, and the two buttons became one panel — because the
+ * endpoint needs a client, the summary/detailed choice is one field rather
+ * than two controls, and the filters have to travel so that the file matches
+ * the screen it was taken from. */
 
 export const instant = false;
 
@@ -67,9 +83,50 @@ export default async function FindingsPage({
   const href = (patch: Record<string, string | number | null | undefined>) =>
     makeHref(base, sp, patch);
 
+  const query = {
+    act: typeof sp.act === "string" ? sp.act : undefined,
+    job: typeof sp.job === "string" ? sp.job : undefined,
+    error: typeof sp.error === "string" ? sp.error : undefined,
+    m: typeof sp.m === "string" ? sp.m : undefined,
+    mAr: typeof sp.mAr === "string" ? sp.mAr : undefined,
+  };
+  const error = errorMessage(locale, query, t("actions.failed"));
+  const view = href({ act: null, job: null, error: null, m: null, mAr: null });
+
   const counts = await caseCounts();
   const tenants = await listTenants();
   const all = await listCases();
+
+  /* An export belongs to one client — it is a data-access record on that
+     client's chain — so the picker defaults to the tenant filter only when
+     exactly one is active, and the panel refuses rather than guessing when
+     none is. */
+  const exportTenantId = state.lists.tenant.length === 1 ? state.lists.tenant[0] : "";
+
+  /* The source filter does not travel. `perform_export` reads severities,
+     states, `openOnly` and `q` from the stored filter and knows nothing
+     about a detection source, so sending one would be a field the worker
+     silently drops — which is the bug this slice fixed in the other
+     direction. The summary below says what is actually going. */
+  const exportFilters = {
+    severities: state.lists.sev as Severity[],
+    states: [] as never[],
+    openOnly: false,
+    q: state.q,
+  };
+  const filterSummary = [
+    exportFilters.severities.length
+      ? exportFilters.severities.map((x) => t(`severity.${x}`)).join(", ")
+      : t("findings.exportAllSeverities"),
+    exportFilters.q ? `"${exportFilters.q}"` : null,
+    state.lists.src.length ? t("findings.exportSourceIgnored") : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  const job = query.job
+    ? (await listExportJobs()).find((x) => x.id === query.job)
+    : undefined;
 
   const filtered = all
     .filter((c) => !state.lists.sev.length || state.lists.sev.includes(c.severity))
@@ -174,15 +231,42 @@ export default async function FindingsPage({
         title={t("findings.title")}
         caption={t("findings.subtitle")}
         trailing={
-          <div className="flex gap-1.5">
-            <Button size="sm">{t("findings.exportSummary")}</Button>
-            <Button variant="primary" size="sm">
-              <IconDownload className="size-[15px]" />
-              {t("findings.exportDetailed")}
-            </Button>
-          </div>
+          /* One control, not two. The endpoint needs a client and the
+             summary/detailed choice is one field of the same form — two
+             buttons would have been two ways into the same panel. */
+          <ActionLink href={href({ act: "export" })} variant="primary">
+            <IconDownload className="size-[15px]" />
+            {t("common.export")}
+          </ActionLink>
         }
       />
+
+      {error && !query.act ? <Note tone="bad">{error}</Note> : null}
+
+      {job ? (
+        <ExportResult
+          job={job}
+          downloadHref={exportDownloadHref(job.id)}
+          t={t}
+          locale={locale}
+          base={view}
+        />
+      ) : null}
+
+      {query.act === "export" ? (
+        <ExportPanel
+          tenants={tenants}
+          defaultTenantId={exportTenantId}
+          defaultKind="detailed"
+          filters={exportFilters}
+          filterSummary={filterSummary}
+          t={t}
+          locale={locale}
+          back={view}
+          closeHref={view}
+          error={error}
+        />
+      ) : null}
 
       <Card>
         <CardBody className="grid grid-cols-2 gap-x-6 gap-y-6 px-5 py-5 sm:grid-cols-3 sm:gap-x-8 lg:grid-cols-5">

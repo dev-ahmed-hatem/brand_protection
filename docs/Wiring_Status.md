@@ -21,7 +21,9 @@ this file were true at the commit that last touched it.
 no mock modules left — `src/lib/mock/` is gone, and any instruction to edit
 it is out of date.
 
-**Writes: 80 of 93 non-GET endpoints**, covering eleven slices:
+**Writes: 84 of 94 non-GET endpoints**, covering thirteen slices. Every
+slice is now wired; what remains is listed under "Still unwired" below
+and is four endpoints, not a slice:
 
 | Slice | State |
 |---|---|
@@ -36,8 +38,8 @@ it is out of date.
 | Scoring rules and simulation | done |
 | Detection triggers (scan, re-capture) | done |
 | Takedown playbooks | done |
-| Cases (bulk, saved searches) | **not started** |
-| Notifications (mark read) | **not started** |
+| Cases (bulk, export, search assistant) | done |
+| Notifications (mark read) | done |
 
 The endpoint count went from 92 to 93 because the assets slice added one:
 `POST /portal/assets/discovered/{id}/classify`. See below for why a second
@@ -52,6 +54,12 @@ slice below. The playbooks slice added a read too,
 `GET /takedowns/playbooks/placeholders`, for the same kind of reason: the
 editor has to offer exactly the placeholder names the renderer substitutes,
 and a copy of that list in TypeScript is a copy that drifts.
+
+The count went from 93 to 94 in the cases slice without an endpoint being
+added: `GET /findings/export` became `POST /findings/export`, so an endpoint
+the audit script had never counted — a GET is not a write, whatever it does
+— became one it does. That is the whole reason the change was made; see
+below.
 
 The count is of non-GET endpoints, which is not the same as the number of
 controls wired. The reports slice moved it by five while connecting eight,
@@ -187,6 +195,13 @@ leaking into the API.
 - An audit record on `recompute_outcomes`. The same figures also move
   incrementally as takedowns resolve, so a change in them had two possible
   causes and no way to tell them apart.
+- `POST /findings/export` in place of the GET, with `ExportIn` carrying the
+  case list's own filter vocabulary. The verb was wrong — queueing an export
+  creates a row, spends a worker and writes a `data_access` audit record, and
+  as a GET it did all three on being fetched. The filters are the second
+  half: `perform_export` had always read `severities` and `states` out of the
+  stored filter and the endpoint had never put them there, so an export taken
+  from a filtered view quietly contained everything.
 - `apps/scoring.services.WEIGHT_LIMIT`, and `Body(...)` plus per-field
   coercion on `POST /scoring/simulate`. The simulate endpoint had never been
   called and did not work: django-ninja read its bare `dict` parameter as
@@ -1187,40 +1202,213 @@ action does not convert it.
 
 ---
 
-## What each remaining slice needs
+## The notifications slice, as built
 
-Endpoints are grouped the way the screens group them. Each line is a control
-that exists on a screen today and does nothing, unless marked otherwise.
+`frontend/src/lib/notificationActions.ts` and
+`components/domain/notificationForms.tsx`. One screen,
+`console/notifications`, and one endpoint — `POST /notifications/read`, which
+takes an optional list of ids.
 
-### Notifications — `console/notifications`
-```
-POST   /notifications/read                       mark read
-POST   /notifications/messages/{id}/resolve      already wired, from the review queue
-```
+Which of its two forms a press sends is the whole of this slice.
 
-### Cases, remaining
-```
-POST   /cases/bulk                               bulk assign / transition
-POST   /cases/search                             saved searches
-GET    /findings/export                          a GET that writes; see below
-```
-`GET /findings/export` queues an export job, so it is a GET with a side
-effect — which is why the audit script does not count it and why the two
-buttons on `console/findings` were left inert by the reports slice rather
-than wired. Wiring it as it stands means putting a row-creating URL in an
-`<a href>`, where a prefetch, a crawler or a double-click creates jobs
-nobody asked for. It should become `POST /findings/export` first, with the
-cases slice that owns that router. The *download* half of exports is wired:
-`GET /reports/exports/{id}/download` returns a file and is a link.
+**"Mark all read" has to mean what the viewer is looking at.** The list
+filters by kind and by unread and pages at fifty. A single button that always
+posted no ids would, from a screen showing six escalations, also mark read
+twenty approvals nobody had looked at. So the screen sends ids whenever it is
+showing a subset and posts none when it is not, and the label says which it
+is about to do with the count in it. Unfiltered, "mark all read" correctly
+reaches past the fifty rows fetched, which a list of ids could not.
+
+That asymmetry matters because there is no way back. `read_at` is a timestamp
+rather than a flag, so there is no "mark unread" and there could not be one
+without making "when did this person first see this" unanswerable.
+
+**The row stays a link.** Following a notification is a navigation — it has
+to middle-click, open in a new tab and be pasteable — and none of that
+survives a POST, so marking read did not become a side effect of clicking
+through. It is a separate press beside the row, rendered only on unread rows:
+on a read one it would be a control present on every row and doing nothing on
+any of them, which is how a screen teaches people its buttons are decorative.
+
+**The unread filter is not a subset for this purpose.** It hides read rows,
+and those are already read.
+
+### Tested over the wire
+
+`tests/test_api_contract.py`, four cases: that naming ids marks those and
+leaves the others, returning the new unread count; that naming none marks
+every unread notification the caller has and that a second press reports zero
+rather than refusing; that an id belonging to somebody else matches nothing,
+because `mark_read` filters on `recipient=user` before it filters on the ids
+— the same reason `GET /notifications` takes no user id, since a user id in a
+URL is how an IDOR gets built; and that the badge and the list agree after a
+mark, which they must, because the nav count and the rows are two separate
+reads of one number.
 
 ---
+
+## The cases slice, as built
+
+`frontend/src/lib/bulkActions.ts` and `components/domain/bulkForms.tsx`, over
+`console/cases` and `console/findings`. Three endpoints, and they share a
+module because they share the property that makes them awkward: what they act
+on is defined by the view the operator is looking at, rather than by an id in
+a path.
+
+### The selection lives in the URL
+
+`?sel=id,id,id`, toggled by a checkbox column that is a set of links — the
+same mechanism as the severity chips. A real `<input type="checkbox">`
+outside a form does nothing without script, and inside one it needs a submit
+on change; a link needs neither. So a selection survives a reload, is
+pasteable into a message — "these eleven, please" — and costs no hydration.
+`aria-pressed` tells a screen reader what it actually is.
+
+The bulk bar appears only once something is selected. A row of disabled
+buttons above an empty selection is the other way to do it, and it teaches
+people that the buttons are decorative.
+
+Select-all is per page on purpose. The table pages at twenty-five and a
+filtered set is often hundreds; a control that silently selected four hundred
+rows and then closed them is not one anybody can supervise.
+
+### A bulk result is two numbers, not a success
+
+`bulk_action` applies what it can and names what it refused, one audit record
+per affected case (FR-CASE-08). Closing nine of ten is the useful outcome and
+rolling the nine back because the tenth was in the wrong state is not — so
+the result is `?bulk=applied.refused`, and **the refused cases come back
+selected**. What is left on the screen afterwards is exactly what still needs
+dealing with, in rows showing the states that refused them.
+
+That is also why `sel` is not one of `safeBack`'s owned keys. A selection is
+the view rather than an outcome and every other control has to preserve it;
+the bulk action is the one that replaces it, so it rewrites it itself.
+
+The per-case refusal reasons do not travel. They are the server's words and
+they are specific, but there is one per case and a query string is the wrong
+place for twelve of them. What refused a case is nearly always its state,
+which is in the row.
+
+**The reason is checked in this layer as well as on the server**, which is
+not the usual arrangement here. On a bulk action the server's refusal arrives
+*per case*, so a missing reason would come back as twelve identical refusals
+with nothing applied — which reads as the feature being broken rather than as
+one field being blank.
+
+### The export was a GET that wrote
+
+`GET /findings/export` queued a job: it created a row, spent a worker and
+wrote a `data_access` audit record. As a GET, anything that *fetched* the URL
+did all three — a link prefetch, a crawler, a double-click, a retry. That is
+why the two buttons on `console/findings` were left inert by the reports
+slice rather than pointed at it, and why the verb moved before they were
+wired. It is `POST /findings/export` now.
+
+**The filters travel with it, and that was a second bug.**
+`perform_export` has always read `severities` and `states` out of the stored
+filter; the endpoint only ever stored `openOnly` and `q`. So an export taken
+from a view of critical open cases quietly contained every case the client
+had — a file that does not match the screen it came from, found after it has
+been sent to someone. Measured on the demo data: an export of Saafi's
+critical cases is 4 rows, where it would previously have been all 32.
+
+**One client per export, and no cross-tenant form.** An export is recorded on
+one client's chain as a data-access event — what left the platform and who
+took it — so a file spanning three clients is one nobody can account for
+afterwards. The picker defaults to the tenant filter when exactly one is
+active, which is how the control is usually reached, and refuses rather than
+guessing when none is.
+
+**Two buttons became one panel.** "Summary" and "Detailed" were two controls
+for one field of a form that also needs a client and a format; as separate
+presses neither could have asked for either.
+
+**The findings screen's source filter does not travel, and the panel says
+so.** `perform_export` knows nothing about a detection source, so sending one
+would be a field the worker silently drops — which is the bug above in the
+other direction.
+
+### `POST /cases/search` is the search assistant, not saved searches
+
+Worth correcting in writing, because this document said otherwise until now:
+`/cases/search` is FR-AI-03, a question in words turned into a *constrained
+filter* by the model and then run through the ordinary authorised query path.
+There is no saved-search feature and nothing was built for one.
+
+It is wired as a **read**, like `POST /scoring/simulate`: nothing is written,
+so the caller is `askSearch` in `data.ts` rather than an action module, the
+panel is a `method="get"` form, and the question lives in the query string.
+That makes an answer linkable and re-runnable against today's cases.
+
+**The emitted filter is shown next to the answer.** The claim this feature
+makes is that the model never touches the database and only recognised filter
+keys are honoured (AC-M2-04) — and "what did it think I meant" is the
+question an operator has about any answer whose filter they did not write.
+An answer that cannot be checked has to be trusted instead.
+
+**A `method="get"` form replaces the whole query string**, so everything the
+view depends on rides along as a hidden input. Without that, asking a
+question would silently clear the filters behind the answer.
+
+### Three things found by wiring it
+
+**An export format outside the vocabulary was a job that failed in a
+worker.** `choices` is checked by a Django form and by neither `save()` nor
+django-ninja — the same hole the playbooks slice found — so `fmt="pdf"` was
+accepted, queued, and failed somewhere nobody was watching. It is refused by
+name now, before a row is written.
+
+**`findings.export` is held by every operator role and by `client_admin`.**
+Taking the findings database away as a file is ordinary work rather than an
+administrative act, which is worth knowing before drawing the control: the
+role that does *not* hold it is `client_viewer`, the portal's read-only seat.
+
+**An unfiltered export stores nulls rather than empty lists**, so the
+worker's own "no filter" branch applies instead of "filter on nothing". The
+distinction is invisible until a filter list is empty for a reason.
+
+### Tested over the wire
+
+`tests/test_api_contract.py`, twelve cases: that a bulk action applies what
+it can and names what it refused, including a case id that does not exist;
+that each affected case gets its own audit record, because "who closed this
+case, and why" is asked of one case months later; that an unknown action is
+refused per case rather than applied or crashing; that a `client_viewer` is
+refused outright; that a GET to the export path is a 405 and creates no job
+while the POST creates exactly one; that the severities, states, `openOnly`
+and `q` all reach the stored filter and that an unfiltered export stores
+nulls; that `fmt="pdf"` and `kind="everything"` are each refused by name with
+`messageAr` before a row is written; that the export's audit record is a
+`data_access` event on the exporting client's chain naming `kind.format`;
+that the search assistant answers with its filter, its interpretation and a
+count matching the rows, all scoped to the one client asked about; that it
+refuses without a client, by name, in both languages; and that a tenant user
+naming somebody else's client in the query is answered about their own,
+because the endpoint reads the tenant from the session when the scope is
+`tenant` and ignores the parameter.
+
+---
+
+## Still unwired
+
+Every slice is wired. Four non-GET endpoints have no caller and are not a
+slice; three of them are deliberate and the fourth is a gap.
+
+| Endpoint | Why |
+|---|---|
+| `POST /escalations/decide/{token}` | The signed-link surface, decided from an email rather than the console. Same reasoning as `POST /public/cases/{ref}/confirm-remediation`: the console's own path is `POST /escalations/{id}/decide`, session authenticated, and already wired. |
+| `POST /assets/discover`, `POST /notifications/poll`, `POST /detection/feeds/{feed}/ingest`, `POST /escalations/expire-due`, `POST /platform/seed-defaults` | Scheduled or operational jobs. Left to the runner — see "Deliberately not wired". |
+| `DELETE /me/mfa-devices/{id}` | Wire it when the UI offers more than one device. |
+| **`POST /escalations/contacts/{tenant_id}`** | **A genuine gap.** The escalation contact ladder (FR-ESC-01, FR-ESC-08) is readable and not editable: `GET /escalations/contacts/{tenant_id}` has a caller and the write does not, so a tenant's contacts can only be set by the seed command. It belongs on the tenant admin screen beside the other per-client configuration. |
+| `POST /audit/integrity/run` | Arguably a control rather than a job: it verifies every audit chain and every evidence object across every tenant (FR-AUD-06) and its output is a compliance artefact. There is nowhere on `console/admin/health` that starts one, and running it by hand is the thing an auditor asks for. Wire it or write down why not. |
 
 ## Running it locally
 
 ```bash
 # backend
 cd backend && .venv/Scripts/python.exe manage.py runserver        # :8000
-cd backend && .venv/Scripts/python.exe -m pytest tests/ -q        # 386 passing
+cd backend && .venv/Scripts/python.exe -m pytest tests/ -q        # 402 passing
 cd backend && .venv/Scripts/python.exe -m ruff check apps/ tests/
 
 # frontend
