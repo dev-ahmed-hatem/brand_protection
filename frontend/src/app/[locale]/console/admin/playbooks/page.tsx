@@ -2,10 +2,18 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { isLocale, makeT } from "@/i18n";
 import { NotPermitted } from "@/components/chrome/guard";
-import { can, listPlaybooks } from "@/lib/data";
+import { can, listPlaybooks, templatePlaceholders } from "@/lib/data";
+import { errorMessage } from "@/lib/formResult";
+import { makeHref, type RawParams } from "@/lib/tableState";
 import { fmtDate, fmtNum, fmtPct, lri } from "@/lib/format";
+import type { ProviderPlaybook } from "@/lib/types";
+import { ActionButton, ActionLink } from "@/components/domain/formShell";
+import { PlaybookPanel, RecomputeResult } from "@/components/domain/playbookForms";
 import {
-  Button,
+  recomputeOutcomesAction,
+  setPlaybookActiveAction,
+} from "@/lib/playbookActions";
+import {
   Card,
   CardBody,
   CardHead,
@@ -43,9 +51,50 @@ import { IconAlert, IconLock, IconMail, IconPlaybook, IconPlus } from "@/compone
  * Brand-seed dependency is shown per playbook: submission is blocked at
  * configuration time for a tenant with no stored authorisation, rather than
  * refused at submit time after an analyst has done all the work.
+ *
+ * Four things about this screen are worth knowing before changing it.
+ *
+ * **A playbook with no submissions has no removal rate, and the screen says
+ * so rather than computing one.** `removed / submitted` is `NaN` at zero and
+ * `NaN < 0.5` is false, so the arithmetic neither failed nor flagged: before
+ * the writes were wired every playbook had seeded outcomes and the case never
+ * arose. Now the first thing an operator does on this screen produces one, and
+ * a brand-new provider reading "NaN%" beside an empty bar would be the first
+ * thing they ever saw it do.
+ *
+ * **Retiring is not deleting, and the row stays.** A playbook holds ninety
+ * days of observed outcomes and is referenced by every takedown ever sent
+ * through it, so there is no delete — only a stop to being selected for new
+ * drafts. Retired rows are dimmed and tagged, and they stay in the submitted
+ * and removed totals because those ninety days happened.
+ *
+ * **"Needs review" counts only live playbooks.** A retired one with a low
+ * removal rate is not an outstanding decision; it is a decision already taken.
+ *
+ * **The outcome figures say when they were written.** Recomputing may leave
+ * every number identical, which is an answer — nothing has resolved since the
+ * last pass — and indistinguishable from a press that did nothing without a
+ * timestamp beside it.
  */
 
 const CHANNEL_ICON = { email: IconMail, api: IconPlaybook, web_form_manual: IconAlert } as const;
+
+/** Below this, a playbook is marked for review. */
+const WEAK_RATE = 0.5;
+
+/** The removal rate, or null where there is nothing to divide by.
+ *
+ *  Null is not zero. A provider that has been asked twenty times and removed
+ *  nothing and a provider that has never been asked are both "0 removals",
+ *  and only one of them is an argument for changing the escalation path. */
+function rateOf(playbook: ProviderPlaybook): number | null {
+  return playbook.submitted90d ? playbook.removed90d / playbook.submitted90d : null;
+}
+
+function isWeak(playbook: ProviderPlaybook): boolean {
+  const rate = rateOf(playbook);
+  return rate !== null && rate < WEAK_RATE;
+}
 
 /* Per-viewer and per-tenant: this reads the session cookie, so it is never
    prerendered. Blocking rather than streamed, because a half-rendered
@@ -54,11 +103,14 @@ export const instant = false;
 
 export default async function PlaybooksPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ locale: string }>;
+  searchParams: Promise<RawParams>;
 }) {
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
+  const sp = await searchParams;
   const t = makeT(locale);
 
   /* The endpoints behind this screen each call `require('playbook.manage')` and
@@ -70,13 +122,69 @@ export default async function PlaybooksPage({
   }
 
   const ar = locale === "ar";
+  const base = `/${locale}/console/admin/playbooks`;
+  const href = (patch: Record<string, string | number | null | undefined>) =>
+    makeHref(base, sp, patch);
+
+  const query = {
+    act: typeof sp.act === "string" ? sp.act : undefined,
+    id: typeof sp.id === "string" ? sp.id : undefined,
+    created: typeof sp.created === "string" ? sp.created : undefined,
+    recomputed: typeof sp.recomputed === "string" ? sp.recomputed : undefined,
+    error: typeof sp.error === "string" ? sp.error : undefined,
+    m: typeof sp.m === "string" ? sp.m : undefined,
+    mAr: typeof sp.mAr === "string" ? sp.mAr : undefined,
+  };
+  const error = errorMessage(locale, query, t("actions.failed"));
+
+  /* Where a form returns to: this view with the panel, the refusal and any
+     previous outcome stripped. `safeBack` would strip them anyway — this is
+     so the hidden field says what it means. */
+  const view = href({
+    act: null,
+    id: null,
+    created: null,
+    recomputed: null,
+    error: null,
+    m: null,
+    mAr: null,
+  });
 
   const playbooks = await listPlaybooks();
+
+  const editing =
+    query.act === "edit" && query.id
+      ? playbooks.find((p) => p.id === query.id)
+      : undefined;
+  const panelOpen = query.act === "new" || Boolean(editing);
+
+  /* Only fetched when a panel is open. The list is small and the request is
+     cheap, but it is a request: the names are needed by the editor and by
+     nothing else on the screen. */
+  const placeholders = panelOpen ? await templatePlaceholders() : [];
+
+  const live = playbooks.filter((p) => p.isActive);
+
+  /* Over every playbook, retired ones included: those ninety days happened,
+     and a total that dropped when a provider was retired would read as
+     submissions having been withdrawn. */
   const submitted = playbooks.reduce((s, p) => s + p.submitted90d, 0);
   const removed = playbooks.reduce((s, p) => s + p.removed90d, 0);
-  const weakest = playbooks.reduce((worst, p) =>
-    p.removed90d / p.submitted90d < worst.removed90d / worst.submitted90d ? p : worst,
+
+  /* Only live ones, because a retired playbook with a low removal rate is a
+     decision already taken rather than one outstanding. */
+  const needsReview = live.filter(isWeak);
+  const weakest = needsReview.reduce<ProviderPlaybook | undefined>(
+    (worst, p) => (!worst || rateOf(p)! < rateOf(worst)! ? p : worst),
+    undefined,
   );
+
+  /* The oldest figure on the screen, which is the one that decides whether
+     any of them can be relied on. */
+  const asOf = playbooks
+    .map((p) => p.outcomesAsOf)
+    .filter((at): at is string => Boolean(at))
+    .sort()[0];
 
   return (
     <div className="flex flex-col gap-5">
@@ -92,12 +200,50 @@ export default async function PlaybooksPage({
         title={t("playbooks.title")}
         caption={t("playbooks.subtitle")}
         trailing={
-          <Button variant="primary" size="sm">
-            <IconPlus className="size-4" />
-            {t("playbooks.newPlaybook")}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Writes no configuration: it re-reads the takedown rows and
+                replaces the numbers the configuration is judged by. A button
+                rather than a panel, because there is nothing to decide. */}
+            <ActionButton
+              action={recomputeOutcomesAction}
+              fields={{}}
+              locale={locale}
+              back={view}
+              label={t("playbooks.recompute")}
+              title={lri(t("playbooks.recomputeHint"))}
+            />
+            <ActionLink href={href({ act: "new", id: null })} variant="primary">
+              <IconPlus className="size-4" />
+              {t("playbooks.newPlaybook")}
+            </ActionLink>
+          </div>
         }
       />
+
+      {query.recomputed ? (
+        <RecomputeResult
+          count={Number(query.recomputed)}
+          t={t}
+          locale={locale}
+          base={view}
+        />
+      ) : null}
+
+      {/* A refusal from a one-press control has no panel to reopen into, so
+          it is stated here. The panel renders its own. */}
+      {error && !panelOpen ? <Note tone="bad">{error}</Note> : null}
+
+      {panelOpen ? (
+        <PlaybookPanel
+          playbook={editing}
+          placeholders={placeholders}
+          t={t}
+          locale={locale}
+          back={view}
+          closeHref={view}
+          error={error}
+        />
+      ) : null}
 
       <Card>
         <CardBody className="grid grid-cols-2 gap-x-6 gap-y-6 px-5 py-5 sm:grid-cols-4 sm:gap-x-8">
@@ -109,16 +255,18 @@ export default async function PlaybooksPage({
           />
           <StatTile
             caption={t("playbooks.removalRate")}
-            value={fmtPct(removed / submitted, locale)}
+            value={submitted ? fmtPct(removed / submitted, locale) : "—"}
+            hint={
+              asOf
+                ? t("playbooks.asOf", { at: fmtDate(asOf, locale) })
+                : t("playbooks.neverComputed")
+            }
           />
           <StatTile
             caption={t("playbooks.needsReview")}
-            value={fmtNum(
-              playbooks.filter((p) => p.removed90d / p.submitted90d < 0.5).length,
-              locale,
-            )}
-            hint={ar ? weakest.providerAr : weakest.provider}
-            tone="crit"
+            value={fmtNum(needsReview.length, locale)}
+            hint={weakest ? (ar ? weakest.providerAr : weakest.provider) : undefined}
+            tone={needsReview.length ? "crit" : "ink"}
           />
         </CardBody>
       </Card>
@@ -153,15 +301,28 @@ export default async function PlaybooksPage({
             </thead>
             <tbody>
               {playbooks.map((p) => {
-                const rate = p.removed90d / p.submitted90d;
-                const weak = rate < 0.5;
+                const rate = rateOf(p);
+                const weak = isWeak(p);
                 const Channel = CHANNEL_ICON[p.channel];
                 return (
                   <TR key={p.id}>
                     <TD>
-                      <span className="flex min-w-0 flex-col gap-0.5">
-                        <span className="truncate text-ui font-medium text-ink">
-                          {ar ? p.providerAr : p.provider}
+                      <span
+                        className={cn(
+                          "flex min-w-0 flex-col gap-0.5",
+                          !p.isActive && "opacity-55",
+                        )}
+                      >
+                        <span className="flex min-w-0 items-center gap-2">
+                          <Link
+                            href={href({ act: "edit", id: p.id })}
+                            className="truncate text-ui font-medium text-ink hover:text-accent-text hover:underline"
+                          >
+                            {ar ? p.providerAr : p.provider}
+                          </Link>
+                          {p.isActive ? null : (
+                            <Tag tone="neutral">{t("playbooks.retired")}</Tag>
+                          )}
                         </span>
                         <span className="truncate text-meta text-ink-3">
                           {t(`playbooks.kinds.${p.kind}`)}
@@ -185,25 +346,35 @@ export default async function PlaybooksPage({
                       </Num>
                     </TD>
                     <TD>
-                      <span className="flex flex-col gap-1">
-                        <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                          <Num
-                            className={cn(
-                              "text-body font-medium",
-                              weak ? "text-crit-ink" : "text-ok-ink",
-                            )}
-                          >
-                            {fmtPct(rate, locale)}
-                          </Num>
-                          {weak ? <Tag tone="bad">{t("playbooks.needsReview")}</Tag> : null}
+                      {/* Nothing submitted is not a rate of zero: the
+                          difference between "asked twenty times, removed
+                          nothing" and "never asked" is the whole argument
+                          this column exists to make. */}
+                      {rate === null ? (
+                        <span className="text-body text-ink-3">
+                          {t("playbooks.noSubmissions")}
                         </span>
-                        <Meter
-                          value={p.removed90d}
-                          max={p.submitted90d}
-                          tone={weak ? "crit" : "ok"}
-                          label={t("playbooks.removalRate")}
-                        />
-                      </span>
+                      ) : (
+                        <span className="flex flex-col gap-1">
+                          <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                            <Num
+                              className={cn(
+                                "text-body font-medium",
+                                weak ? "text-crit-ink" : "text-ok-ink",
+                              )}
+                            >
+                              {fmtPct(rate, locale)}
+                            </Num>
+                            {weak ? <Tag tone="bad">{t("playbooks.needsReview")}</Tag> : null}
+                          </span>
+                          <Meter
+                            value={p.removed90d}
+                            max={p.submitted90d}
+                            tone={weak ? "crit" : "ok"}
+                            label={t("playbooks.removalRate")}
+                          />
+                        </span>
+                      )}
                     </TD>
                     <TD align="end">
                       <Num
@@ -212,7 +383,7 @@ export default async function PlaybooksPage({
                           p.medianHours > 120 ? "font-medium text-med-ink" : "text-ink-2",
                         )}
                       >
-                        {fmtNum(p.medianHours, locale)}h
+                        {p.submitted90d ? `${fmtNum(p.medianHours, locale)}h` : "—"}
                       </Num>
                     </TD>
                     <TD className="hidden lg:table-cell">
@@ -231,10 +402,10 @@ export default async function PlaybooksPage({
       {/* ── Playbook detail cards ──────────────────────────────────── */}
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
         {playbooks.map((p) => {
-          const rate = p.removed90d / p.submitted90d;
-          const weak = rate < 0.5;
+          const weak = isWeak(p);
+          const isNew = query.created === p.id;
           return (
-            <Card key={p.id}>
+            <Card key={p.id} className={cn(isNew && "border-accent-border")}>
               <CardHead
                 dense
                 title={
@@ -245,13 +416,24 @@ export default async function PlaybooksPage({
                 }
                 trailing={
                   <div className="flex flex-wrap items-center gap-1.5">
+                    {p.isActive ? null : (
+                      <Tag tone="neutral">{t("playbooks.retired")}</Tag>
+                    )}
                     <Tag>{t(`playbooks.kinds.${p.kind}`)}</Tag>
                     <Tag tone="accent">{t(`playbooks.channels.${p.channel}`)}</Tag>
                     <MilestoneTag milestone="M3" />
                   </div>
                 }
               />
-              <CardBody className="flex flex-col gap-3.5 px-5 py-4">
+              <CardBody
+                className={cn(
+                  "flex flex-col gap-3.5 px-5 py-4",
+                  !p.isActive && "opacity-75",
+                )}
+              >
+                {isNew ? <Note tone="good">{t("playbooks.createdNote")}</Note> : null}
+                {p.isActive ? null : <Note tone="neutral">{t("playbooks.retiredHint")}</Note>}
+
                 <div className="flex flex-col gap-1">
                   <span className="label">{t("playbooks.destination")}</span>
                   {/* Not a mailto link. Nothing on an operator screen should
@@ -264,13 +446,22 @@ export default async function PlaybooksPage({
 
                 <div className="flex flex-col gap-1.5">
                   <span className="label">{t("playbooks.appliesTo")}</span>
-                  <ul className="flex flex-wrap gap-1.5">
-                    {p.appliesTo.map((a) => (
-                      <li key={a}>
-                        <Tag>{t(`abuse.${a}`)}</Tag>
-                      </li>
-                    ))}
-                  </ul>
+                  {/* "Any" is shown as the one thing it is, not as eleven
+                      tags. The read expands an empty selection to the whole
+                      vocabulary so that a reader sees what will match, and
+                      eleven tags is the right answer to a different
+                      question. */}
+                  {p.appliesToAll ? (
+                    <span className="text-body text-ink-2">{t("playbooks.anyAbuseType")}</span>
+                  ) : (
+                    <ul className="flex flex-wrap gap-1.5">
+                      {p.appliesTo.map((a) => (
+                        <li key={a}>
+                          <Tag>{t(`abuse.${a}`)}</Tag>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
 
                 <div className="flex flex-col gap-1">
@@ -289,7 +480,12 @@ export default async function PlaybooksPage({
                         : "border-s-border-strong bg-sunken/60 text-ink-2",
                     )}
                   >
-                    {ar ? p.escalationPathAr : p.escalationPath}
+                    {/* Empty until somebody writes one, and an escalation
+                        path is the field a weak removal rate is an argument
+                        for changing — so say it is missing rather than
+                        rendering an empty box. */}
+                    {(ar ? p.escalationPathAr : p.escalationPath) ||
+                      t("playbooks.noEscalationPath")}
                   </p>
                 </div>
 
@@ -309,11 +505,26 @@ export default async function PlaybooksPage({
                       </span>
                     ) : null}
                   </span>
-                  <span className="flex items-center gap-2">
+                  <span className="flex flex-wrap items-center gap-2">
                     <span className="text-meta text-ink-3">
-                      {p.updatedBy} · <DateText>{fmtDate(p.updatedAt, locale)}</DateText>
+                      {p.updatedBy ?? t("playbooks.updatedBySystem")} ·{" "}
+                      <DateText>{fmtDate(p.updatedAt, locale)}</DateText>
                     </span>
-                    <Button size="sm">{t("common.edit")}</Button>
+                    {/* Retiring, not deleting: the row and its ninety days
+                        stay. Posts the state it wants rather than "flip
+                        this", so a double press is idempotent. */}
+                    <ActionButton
+                      action={setPlaybookActiveAction}
+                      fields={{ playbookId: p.id, isActive: p.isActive ? "0" : "1" }}
+                      locale={locale}
+                      back={view}
+                      label={p.isActive ? t("playbooks.retire") : t("playbooks.restore")}
+                      variant={p.isActive ? "default" : "primary"}
+                      title={lri(t("playbooks.retireHint"))}
+                    />
+                    <ActionLink href={href({ act: "edit", id: p.id })}>
+                      {t("common.edit")}
+                    </ActionLink>
                   </span>
                 </div>
               </CardBody>

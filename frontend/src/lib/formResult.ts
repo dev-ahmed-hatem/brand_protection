@@ -38,12 +38,24 @@ export function localeOf(form: FormData): Locale {
  *  stale panel, a previous refusal or a previous *outcome* is not carried
  *  back into the next one.
  *
- *  `ran` and `recap` are outcomes: the id of the scan run a trigger just
- *  created, and the counts a re-capture pass just reported. Both are written
- *  by an action onto its own destination, so a `return` that still carried
- *  the last one would append a second copy of the key and the page would read
- *  whichever came first — the stale one. */
-const OWNED = ["error", "m", "mAr", "act", "id", "ran", "recap"];
+ *  `ran`, `recap`, `created` and `recomputed` are outcomes: the id of the
+ *  scan run a trigger just created, the counts a re-capture pass reported,
+ *  the id of a record that was just added, and how many playbooks a
+ *  recomputation touched. Each is written by an action onto its own
+ *  destination, so a `return` that still carried the last one would append a
+ *  second copy of the key and the page would read whichever came first — the
+ *  stale one. */
+const OWNED = [
+  "error",
+  "m",
+  "mAr",
+  "act",
+  "id",
+  "ran",
+  "recap",
+  "created",
+  "recomputed",
+];
 
 /**
  * Where to go back to, refusing anything that is not an expected page.

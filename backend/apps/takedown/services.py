@@ -18,15 +18,25 @@ command or a bulk action cannot route around them.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
 
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.core.validators import validate_email
 from django.db import transaction
 from django.utils import timezone
 
 from apps.common.context import current_principal
-from apps.common.enums import CaseState, TakedownState
+from apps.common.enums import (
+    AbuseType,
+    CaseState,
+    Locale,
+    PlaybookKind,
+    TakedownChannel,
+    TakedownState,
+)
 from apps.common.errors import Conflict, NotFound, PermissionDenied, ValidationFailed
 from apps.tenancy.models import LimitName
 
@@ -797,7 +807,19 @@ def _bump_outcome(
 
 
 def recompute_outcomes() -> int:
-    """Recompute 90-day playbook effectiveness from the takedown rows."""
+    """Recompute 90-day playbook effectiveness from the takedown rows.
+
+    The numbers this writes are the ones an operator decides a provider on —
+    whether a playbook is worth keeping, and whether a low removal rate is the
+    escalation path's fault. Replacing them therefore leaves a record: between
+    two recomputations the figures also move incrementally as takedowns
+    resolve (``_bump_outcome``), so "the removal rate dropped on Tuesday" has
+    two possible causes and no way to tell them apart without one.
+
+    It reads every tenant's takedowns, which is what ``cross_tenant_read``
+    is for, and the record lands on the operator chain rather than any
+    tenant's: a playbook is platform-wide and so is this.
+    """
     from apps.common.context import cross_tenant_read
 
     cutoff = timezone.now() - timedelta(days=90)
@@ -836,6 +858,18 @@ def recompute_outcomes() -> int:
             outcome.recomputed_at = timezone.now()
             outcome.save()
             updated += 1
+
+    from apps.audit.services import record
+
+    record(
+        category="config",
+        action="playbook.outcomes_recomputed",
+        action_ar="إعادة حساب نتائج أدلة الإجراءات",
+        object_type="playbook",
+        object_id="all",
+        after=f"{updated} playbook(s) recomputed over 90 days",
+        detail={"playbooks": updated, "windowDays": 90},
+    )
 
     return updated
 
@@ -900,6 +934,180 @@ def count_submitted_this_month(tenant) -> int:
 # ── Playbook administration ───────────────────────────────────────────────
 
 
+#: Upper bound on a playbook's day windows. ``PositiveSmallIntegerField``
+#: would take 32,767, and both ends of that range are a misconfiguration
+#: rather than a choice: zero days means every submission is due for
+#: escalation the moment it is sent, and a window longer than the outcome
+#: window the provider is judged in is a playbook that never escalates.
+PLAYBOOK_DAY_LIMIT = 90
+
+#: The placeholders :func:`render_from_template` substitutes, and the only
+#: ones a playbook template may contain.
+#:
+#: Unknown placeholders are refused rather than left alone, because the
+#: renderer is plain string replacement: ``{{identifer}}`` is not an error at
+#: render time, it is two braces and a typo sent verbatim to a provider's
+#: abuse desk over our own signature. The editor lists this tuple, so what is
+#: offered and what is accepted cannot drift.
+TEMPLATE_PLACEHOLDERS: tuple[str, ...] = (
+    "identifier",
+    "punycode",
+    "case_ref",
+    "tenant_name",
+    "tenant_name_ar",
+    "abuse_type",
+    "severity",
+    "first_detected",
+    "registrar",
+    "ip",
+    "provider",
+    "policy_citation",
+    "evidence_count",
+)
+
+_PLACEHOLDER = re.compile(r"\{\{\s*([^}]*?)\s*\}\}")
+
+_TEMPLATE_FIELDS = (
+    "subject_template",
+    "body_template",
+    "subject_template_ar",
+    "body_template_ar",
+)
+
+PLAYBOOK_LANGUAGES = (*Locale.values, "both")
+
+_DAY_LABEL = {
+    "escalate_after_days": "The escalation window",
+    "expected_response_days": "The expected response time",
+}
+
+
+def assert_playbook_coherent(playbook: Playbook) -> None:
+    """Refuse a playbook that cannot do the job it describes.
+
+    Every check here is on a field Django will not check itself. ``choices``
+    is validated by a form and by ``full_clean``, and by neither ``save()``
+    nor django-ninja — so before this, ``channel="pigeon"`` was a 200 from the
+    API, a row in the database, and a crash on the screen that renders it,
+    because the console maps a channel to an icon and an unknown key maps to
+    nothing. A refusal naming the field is the whole of the fix.
+
+    The destination check is the one worth reading. On the ``email`` channel
+    the destination is used directly as the recipient of the submission
+    (``comms.send_takedown``), so a typo there is caught neither at
+    configuration time nor at submission: the mail is accepted, goes nowhere,
+    and the case sits in ``submitted`` waiting for a reply from an address
+    that does not exist. Checking it here is the argument the screen already
+    makes about brand-seed authorisation — block it at configuration time
+    rather than refuse it after an analyst has done all the work.
+    """
+    if not (playbook.provider or "").strip():
+        raise ValidationFailed(
+            "A playbook needs the provider's name — it is how an operator "
+            "finds it and how the request addresses them.",
+            message_ar="يجب تحديد اسم المزوّد لدليل الإجراءات.",
+            field="provider",
+        )
+
+    _one_of(playbook.kind, PlaybookKind.values, "kind", "نوع المزوّد")
+    _one_of(playbook.channel, TakedownChannel.values, "channel", "قناة التقديم")
+    _one_of(playbook.language, PLAYBOOK_LANGUAGES, "language", "لغة المراسلة")
+
+    unknown = sorted(set(playbook.applies_to or []) - set(AbuseType.values))
+    if unknown:
+        raise ValidationFailed(
+            "Not an abuse type this platform classifies: "
+            + ", ".join(unknown)
+            + ". A playbook selected for a type nothing is ever classified as "
+            "is a playbook that is never chosen.",
+            message_ar="نوع إساءة غير معروف: " + "، ".join(unknown),
+            field="appliesTo",
+        )
+
+    destination = (playbook.destination or "").strip()
+    if not destination:
+        raise ValidationFailed(
+            "A playbook needs a destination: the abuse mailbox, the API "
+            "endpoint, or where a person has to lodge it by hand.",
+            message_ar="يجب تحديد جهة التقديم لدليل الإجراءات.",
+            field="destination",
+        )
+
+    if playbook.channel == TakedownChannel.EMAIL:
+        try:
+            validate_email(destination)
+        except DjangoValidationError:
+            raise ValidationFailed(
+                "The email channel sends the request to this destination as "
+                "it stands, so it has to be one address, and "
+                f"{destination!r} is not. A submission to an address that "
+                "does not exist is accepted and then goes nowhere, and the "
+                "case waits for a reply that cannot come.",
+                message_ar=(
+                    "قناة البريد ترسل الطلب إلى هذه الجهة كما هي، "
+                    "فيجب أن تكون عنوان بريد واحداً صحيحاً."
+                ),
+                field="destination",
+            ) from None
+
+    for field in ("escalate_after_days", "expected_response_days"):
+        value = getattr(playbook, field)
+        if not 1 <= int(value) <= PLAYBOOK_DAY_LIMIT:
+            raise ValidationFailed(
+                f"{_DAY_LABEL[field]} has to be between 1 and "
+                f"{PLAYBOOK_DAY_LIMIT} days. Zero makes every submission due "
+                "for escalation the moment it is sent; longer than "
+                f"{PLAYBOOK_DAY_LIMIT} days is longer than the window the "
+                "provider is judged in, so it would never escalate at all.",
+                message_ar=(
+                    f"يجب أن تكون المدة بين يوم واحد و{PLAYBOOK_DAY_LIMIT} يوماً."
+                ),
+                field=_camel(field),
+            )
+
+    for field in _TEMPLATE_FIELDS:
+        _assert_placeholders_known(getattr(playbook, field) or "", field)
+
+
+def _camel(name: str) -> str:
+    head, *rest = name.split("_")
+    return head + "".join(word.capitalize() for word in rest)
+
+
+def _one_of(value: str, allowed: Any, field: str, label_ar: str) -> None:
+    if value not in allowed:
+        raise ValidationFailed(
+            f"{value!r} is not one of {', '.join(sorted(allowed))}.",
+            message_ar=f"قيمة غير مقبولة لـ{label_ar}.",
+            field=_camel(field),
+        )
+
+
+def _assert_placeholders_known(template: str, field: str) -> None:
+    offered = ", ".join("{{" + name + "}}" for name in TEMPLATE_PLACEHOLDERS)
+    unknown = sorted(
+        {
+            found
+            for found in _PLACEHOLDER.findall(template)
+            if found not in TEMPLATE_PLACEHOLDERS
+        }
+    )
+    if not unknown:
+        return
+    named = ", ".join("{{" + name + "}}" for name in unknown)
+    raise ValidationFailed(
+        "A template may only use the placeholders the renderer fills in, and "
+        f"{named} {'is' if len(unknown) == 1 else 'are'} not among them. "
+        "Substitution is plain text replacement, so an unknown placeholder is "
+        "not an error when the draft is written — it is sent to the provider "
+        f"exactly as typed. Available: {offered}.",
+        message_ar=(
+            "لا يجوز في القالب استخدام حقول غير التي يملؤها المُحرِّك: " + named
+        ),
+        field=_camel(field),
+    )
+
+
 def list_playbooks(*, active_only: bool = False) -> list[Playbook]:
     qs = Playbook.objects.select_related("outcome").all()
     if active_only:
@@ -908,26 +1116,58 @@ def list_playbooks(*, active_only: bool = False) -> list[Playbook]:
 
 
 def upsert_playbook(playbook_id: str | None = None, **fields: Any) -> Playbook:
+    """Create a playbook, or change the fields a caller actually named.
+
+    An update is *partial* and that is the whole design of this function. The
+    single ``PlaybookIn`` schema that used to serve both verbs made a PATCH a
+    full replace wearing the wrong name: every field it did not mention came
+    in carrying a default, so omitting ``requires_brand_seed`` silently turned
+    it on, omitting the templates blanked them, and omitting ``is_active``
+    brought a retired playbook back into selection. The API now hands over
+    only the keys that were sent, which is also what lets the audit record
+    name what moved — and "who changed what we send to a provider, and to
+    what" is the only question this record exists to answer.
+
+    Validation runs on the *merged* record rather than on the incoming keys,
+    because the fields constrain each other: changing a channel to ``email``
+    makes a destination that was prose into a broken address, and changing a
+    destination has to be judged against the channel already on the row.
+    """
     from apps.accounts.permissions import require
 
     require("playbook.manage")
 
     principal = current_principal()
-    fields["updated_by_id"] = principal.actor_id if principal.actor_type == "user" else None
+    actor_id = principal.actor_id if principal.actor_type == "user" else None
 
     if playbook_id:
         playbook = Playbook.objects.filter(pk=playbook_id).first()
         if playbook is None:
             raise NotFound(f"No playbook {playbook_id}")
-        before = f"{playbook.provider} via {playbook.channel}"
-        for key, value in fields.items():
-            setattr(playbook, key, value)
-        playbook.save()
         action, action_ar = "playbook.updated", "تعديل دليل الإجراءات"
     else:
-        playbook = Playbook.objects.create(**fields)
-        before = ""
+        playbook = Playbook()
         action, action_ar = "playbook.created", "إضافة دليل إجراءات"
+
+    #: What each named field was before this call, for the audit record. Read
+    #: before anything is assigned, and only for fields the caller named: a
+    #: record that listed every field on the row would say that everything
+    #: changed whenever anything did, which is the one thing it must not do.
+    was = {key: getattr(playbook, key) for key in fields if hasattr(playbook, key)}
+
+    for key, value in fields.items():
+        setattr(playbook, key, value)
+
+    assert_playbook_coherent(playbook)
+
+    playbook.updated_by_id = actor_id
+    playbook.save()
+
+    moved = {
+        key: value
+        for key, value in fields.items()
+        if key not in was or was[key] != getattr(playbook, key)
+    }
 
     from apps.audit.services import record
 
@@ -937,10 +1177,30 @@ def upsert_playbook(playbook_id: str | None = None, **fields: Any) -> Playbook:
         action_ar=action_ar,
         object_type="playbook",
         object_id=str(playbook.pk),
-        before=before,
-        after=f"{playbook.provider} via {playbook.channel}",
+        before=_playbook_fields(was, moved) if playbook_id else "",
+        after=(
+            _playbook_fields(moved, moved)
+            if playbook_id
+            else f"{playbook.provider} via {playbook.channel}"
+        ),
+        detail={
+            "provider": playbook.provider,
+            "channel": playbook.channel,
+            "fields": sorted(moved),
+        },
     )
     return playbook
+
+
+def _playbook_fields(values: dict[str, Any], moved: dict[str, Any]) -> str:
+    """One audit side, as ``field=value`` lines for the fields that moved.
+
+    Template text is recorded in full rather than summarised. It is the thing
+    actually sent to a provider, so "the body template changed" without the
+    text is an audit entry that cannot answer the question it was written
+    for.
+    """
+    return "; ".join(f"{key}={values.get(key, '')!r}" for key in sorted(moved))
 
 
 def assert_can_approve(takedown: Takedown) -> None:

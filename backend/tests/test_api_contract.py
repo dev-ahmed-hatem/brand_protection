@@ -2081,3 +2081,468 @@ def test_the_candidates_of_a_run_include_the_ones_it_rejected(
     assert rejected["total"] > 0, "a 25-permutation scan rejects nearly all of them"
     assert all(item["rejectedReason"] for item in rejected["items"])
     assert all(item["raised"] is False for item in rejected["items"])
+
+
+# ── Provider playbooks, over the wire (FR-ADM-11) ─────────────────────────
+#
+# Three endpoints, none of which had ever been called. The screen they belong
+# to is the one that claims a playbook is *data* — an operator_admin adds a
+# registrar on a Tuesday and the next draft can address it — and the tests
+# below are what was wrong with doing so: the PATCH was a full replace
+# wearing the wrong name, three fields with `choices` accepted any string at
+# all, an email destination was never checked against the thing it is used
+# for, and a template could name a placeholder the renderer does not fill.
+
+
+def playbook_payload(**overrides):
+    """A complete, valid playbook. Overridden per test rather than rebuilt."""
+    return {
+        "provider": "Test registrar B",
+        "providerAr": "مُسجِّل ب",
+        "kind": "registrar",
+        "channel": "email",
+        "destination": "abuse@registrar-b.example",
+        "appliesTo": ["phishing", "typosquat"],
+        "requiresBrandSeed": True,
+        "language": "en",
+        "escalateAfterDays": 3,
+        "expectedResponseDays": 2,
+        "escalationPath": "Registry abuse contact, then ICANN.",
+        "escalationPathAr": "جهة الإساءة في السجل، ثم ICANN.",
+        "policyCitation": "Registration agreement, abusive-use clause",
+        "subjectTemplate": "Abuse report: {{identifier}}",
+        "bodyTemplate": "Case {{case_ref}} for {{tenant_name}}.",
+        **overrides,
+    }
+
+
+def create_playbook(client: Client, **overrides):
+    return client.post(
+        "/api/v1/takedowns/playbooks",
+        data=playbook_payload(**overrides),
+        content_type="application/json",
+    )
+
+
+def patch_playbook(client: Client, playbook_id, payload):
+    return client.patch(
+        f"/api/v1/takedowns/playbooks/{playbook_id}",
+        data=payload,
+        content_type="application/json",
+    )
+
+
+@pytest.mark.django_db
+def test_a_created_playbook_reads_back_as_it_was_written(operator_admin):
+    """The create path, and the two keys the editor could not work without.
+
+    `appliesToAll` carries what the resolved `appliesTo` list destroys, and
+    the templates are served because this is the screen that edits them —
+    an editor that cannot show the current wording can only replace it blind.
+    """
+    enrol(operator_admin)
+    client = signed_in(operator_admin)
+
+    response = create_playbook(client)
+    assert response.status_code == 200, response.content
+    body = response.json()
+    assert_camel(body)
+
+    assert body["provider"] == "Test registrar B"
+    assert body["destination"] == "abuse@registrar-b.example"
+    assert sorted(body["appliesTo"]) == ["phishing", "typosquat"]
+    assert body["appliesToAll"] is False
+    assert body["escalationPathAr"], "the Arabic ladder was unsettable before this slice"
+    assert body["subjectTemplate"] == "Abuse report: {{identifier}}"
+    assert body["expectedResponseDays"] == 2
+    assert body["isActive"] is True
+    # No submissions yet, so there is no rate — which the screen states rather
+    # than dividing by zero and rendering NaN.
+    assert body["submitted90d"] == 0
+    assert body["removalRate"] == 0.0
+    assert body["outcomesAsOf"] is None
+
+    listed = client.get("/api/v1/takedowns/playbooks/list")
+    assert listed.status_code == 200
+    assert any(p["id"] == body["id"] for p in listed.json())
+
+
+@pytest.mark.django_db
+def test_an_empty_applies_to_means_any_abuse_type_and_says_so(operator_admin):
+    """The read expands "any" and the editor has to be able to tell.
+
+    `applies_to_types` resolves an empty list to the whole vocabulary so that
+    a reader sees what the playbook will actually match. Saved back, that
+    expansion pins the playbook to today's eleven types and the next one
+    added to the platform silently stops selecting it — so the distinction
+    the expansion destroys travels beside it.
+    """
+    from apps.common.enums import AbuseType
+
+    enrol(operator_admin)
+    client = signed_in(operator_admin)
+
+    body = create_playbook(client, appliesTo=[]).json()
+
+    assert body["appliesToAll"] is True
+    assert sorted(body["appliesTo"]) == sorted(AbuseType.values)
+
+
+@pytest.mark.django_db
+def test_an_edit_changes_the_fields_it_names_and_leaves_the_rest(operator_admin):
+    """The central defect of this slice, and the reason the schema is split.
+
+    `PlaybookIn` served both verbs, every field it did not mention arrived
+    carrying a default, and `upsert_playbook` assigned all of them. So an
+    edit that sent one destination also turned brand-seed back on, blanked
+    all four templates, reset both day windows and un-retired a retired
+    playbook — and nothing refused it or recorded what it had done.
+    """
+    enrol(operator_admin)
+    client = signed_in(operator_admin)
+
+    created = create_playbook(
+        client, requiresBrandSeed=False, isActive=False, escalateAfterDays=9
+    ).json()
+
+    response = patch_playbook(
+        client, created["id"], {"destination": "abuse-new@registrar-b.example"}
+    )
+    assert response.status_code == 200, response.content
+    after = response.json()
+
+    assert after["destination"] == "abuse-new@registrar-b.example"
+    # Everything the edit did not name.
+    assert after["requiresBrandSeed"] is False
+    assert after["isActive"] is False
+    assert after["escalateAfterDays"] == 9
+    assert after["expectedResponseDays"] == 2
+    assert after["subjectTemplate"] == "Abuse report: {{identifier}}"
+    assert after["bodyTemplate"] == "Case {{case_ref}} for {{tenant_name}}."
+    assert after["escalationPath"] == "Registry abuse contact, then ICANN."
+    assert after["policyCitation"] == "Registration agreement, abusive-use clause"
+    assert sorted(after["appliesTo"]) == ["phishing", "typosquat"]
+
+    # An edit naming nothing is a malformed post rather than a no-op write.
+    empty = patch_playbook(client, created["id"], {})
+    assert empty.status_code == 422, empty.content
+
+
+@pytest.mark.django_db
+def test_an_edit_records_the_fields_that_moved_and_not_the_others(operator_admin):
+    """What the audit entry is for.
+
+    "Who changed what we send to a provider, and to what" is the only
+    question this record exists to answer, and a record that named every
+    field on the row would answer it with "everything, whenever anything".
+    """
+    from apps.audit.models import AuditEvent
+
+    enrol(operator_admin)
+    client = signed_in(operator_admin)
+
+    created = create_playbook(client).json()
+    patch_playbook(
+        client,
+        created["id"],
+        {"escalationPath": "Straight to the registry.", "escalateAfterDays": 2},
+    )
+
+    entry = (
+        AuditEvent.objects.filter(action="playbook.updated", object_id=created["id"])
+        .order_by("-occurred_at")
+        .first()
+    )
+    assert entry is not None
+    assert entry.detail["fields"] == ["escalate_after_days", "escalation_path"]
+    # Both sides of the change, in the words that were actually used.
+    assert "Registry abuse contact, then ICANN." in entry.before
+    assert "Straight to the registry." in entry.after
+    assert "subject_template" not in entry.after
+
+
+@pytest.mark.django_db
+def test_a_value_outside_the_vocabulary_is_refused_rather_than_stored(operator_admin):
+    """`choices` is checked by a form, and by neither `save()` nor ninja.
+
+    `channel="pigeon"` was a 200, a row in the database, and then a crash on
+    the screen that renders it: the console maps a channel to an icon and an
+    unknown key maps to nothing. The kind and the correspondence language had
+    the same hole, more quietly — an unknown key renders as the key.
+    """
+    from apps.takedown.models import Playbook
+
+    enrol(operator_admin)
+    client = signed_in(operator_admin)
+
+    for field, value in (
+        ("channel", "pigeon"),
+        ("kind", "banana"),
+        ("language", "fr"),
+    ):
+        refused = create_playbook(client, **{field: value})
+        assert refused.status_code == 422, (field, refused.content)
+        body = refused.json()
+        assert body["field"] == field, body
+        assert body["messageAr"], body
+
+    refused = create_playbook(client, appliesTo=["phishing", "not_a_thing"])
+    assert refused.status_code == 422, refused.content
+    assert "not_a_thing" in refused.json()["message"]
+    assert refused.json()["field"] == "appliesTo"
+
+    assert not Playbook.objects.filter(provider="Test registrar B").exists()
+
+
+@pytest.mark.django_db
+def test_an_email_destination_has_to_be_an_address_and_prose_is_fine_elsewhere(
+    operator_admin,
+):
+    """The destination is judged against the channel, not on its own.
+
+    On the email channel `comms.send_takedown` uses it as the recipient
+    exactly as written, so a typo is caught neither here nor at submission:
+    the mail is accepted, goes nowhere, and the case sits in `submitted`
+    waiting for a reply that cannot come. On the other two channels the
+    destination is prose — an API programme, or where a person lodges the
+    request by hand — and refusing that would refuse the valid cases.
+    """
+    enrol(operator_admin)
+    client = signed_in(operator_admin)
+
+    refused = create_playbook(
+        client, channel="email", destination="Registry abuse portal, by hand"
+    )
+    assert refused.status_code == 422, refused.content
+    assert refused.json()["field"] == "destination"
+    assert refused.json()["messageAr"]
+
+    ok = create_playbook(
+        client,
+        provider="National registry portal",
+        channel="web_form_manual",
+        destination="Registry abuse portal — manual submission with case pack",
+    )
+    assert ok.status_code == 200, ok.content
+
+    # And the pairing is re-judged when only the channel moves: the prose
+    # destination already on the row becomes invalid the moment the channel
+    # becomes email, which is why validation runs on the merged record.
+    becomes_email = patch_playbook(client, ok.json()["id"], {"channel": "email"})
+    assert becomes_email.status_code == 422, becomes_email.content
+    assert becomes_email.json()["field"] == "destination"
+
+
+@pytest.mark.django_db
+def test_a_template_may_only_name_placeholders_the_renderer_fills(
+    operator_admin, case_a, playbook
+):
+    """Substitution is plain string replacement, deliberately.
+
+    A playbook template is operator-editable content and giving
+    operator-editable content attribute access is how a configuration screen
+    becomes a code-execution surface. The cost of that choice is that
+    `{{identifer}}` is not an error when the draft is written — it is two
+    braces and a typo sent to a provider's abuse desk over our signature.
+
+    The second half ties the offered list to the renderer: a template made of
+    every placeholder the endpoint advertises must come back with none of
+    them left in it.
+    """
+    from apps.common.context import system_context, tenant_context
+    from apps.takedown.services import render_from_template
+
+    enrol(operator_admin)
+    client = signed_in(operator_admin)
+
+    refused = create_playbook(client, bodyTemplate="Case {{identifer}} is live.")
+    assert refused.status_code == 422, refused.content
+    assert "{{identifer}}" in refused.json()["message"]
+    assert refused.json()["field"] == "bodyTemplate"
+    assert refused.json()["messageAr"]
+
+    offered = client.get("/api/v1/takedowns/playbooks/placeholders")
+    assert offered.status_code == 200, offered.content
+    names = offered.json()["placeholders"]
+    assert names
+
+    every = " ".join("{{" + name + "}}" for name in names)
+    accepted = create_playbook(client, bodyTemplate=every)
+    assert accepted.status_code == 200, accepted.content
+
+    playbook.body_template = every
+    with system_context("test"), tenant_context(str(case_a.tenant_id)):
+        rendered = render_from_template(case_a, playbook)
+    assert "{{" not in rendered["body"], rendered["body"]
+
+
+@pytest.mark.django_db
+def test_a_day_window_is_bounded_at_both_ends_and_refused_by_name(operator_admin):
+    """Zero is the value that looks harmless and is not.
+
+    `escalate_after_days` is copied onto every takedown drafted through the
+    playbook, and `due_for_escalation` compares it against days since
+    submission — so zero makes every submission due for escalation the moment
+    it is sent, and the escalation queue becomes every open takedown. The
+    ceiling is the other end of the same argument: a window longer than the
+    ninety days the provider is judged in never arrives.
+    """
+    enrol(operator_admin)
+    client = signed_in(operator_admin)
+
+    for value in (0, -1, 91):
+        refused = create_playbook(client, escalateAfterDays=value)
+        assert refused.status_code == 422, (value, refused.content)
+        assert refused.json()["field"] == "escalateAfterDays"
+        assert refused.json()["messageAr"]
+
+    # A browser form posts the value as the string it was typed as, which is
+    # why the action does not convert it: the schema coerces, and a word is a
+    # refusal naming the field rather than a 500.
+    as_string = create_playbook(client, escalateAfterDays="4")
+    assert as_string.status_code == 200, as_string.content
+    assert as_string.json()["escalateAfterDays"] == 4
+
+    nonsense = create_playbook(client, provider="Another", escalateAfterDays="forty")
+    assert nonsense.status_code == 422, nonsense.content
+
+    # Omitted entirely, the server's own default applies rather than a zero
+    # the frontend invented.
+    payload = playbook_payload(provider="Defaults please")
+    del payload["escalateAfterDays"]
+    del payload["expectedResponseDays"]
+    defaults = client.post(
+        "/api/v1/takedowns/playbooks", data=payload, content_type="application/json"
+    )
+    assert defaults.status_code == 200, defaults.content
+    assert defaults.json()["escalateAfterDays"] == 7
+    assert defaults.json()["expectedResponseDays"] == 5
+
+
+@pytest.mark.django_db
+def test_retiring_a_playbook_stops_selection_and_deletes_nothing(
+    operator_admin, case_a, playbook
+):
+    """Retiring is not deleting, and the row is the point.
+
+    A playbook carries ninety days of observed outcomes and is referenced by
+    every takedown ever sent through it (`on_delete=PROTECT` says so from the
+    other side), so there is no version of this that removes it — only one
+    that stops it being chosen for new drafts.
+    """
+    from apps.common.context import system_context, tenant_context
+    from apps.common.errors import NotFound
+    from apps.takedown.models import Playbook
+    from apps.takedown.services import select_playbook
+
+    enrol(operator_admin)
+    client = signed_in(operator_admin)
+
+    created = create_playbook(client, appliesTo=[], kind="registrar").json()
+
+    # Two playbooks exist and both are candidates: this one and the fixture.
+    # Which of the two the selector prefers is its own business (registrar
+    # first, then observed removal rate) and not what is being tested here.
+    assert created["id"] in {
+        str(p.pk) for p in Playbook.objects.filter(is_active=True)
+    }
+
+    retired = patch_playbook(client, created["id"], {"isActive": False})
+    assert retired.status_code == 200, retired.content
+    assert retired.json()["isActive"] is False
+    # One boolean, and nothing else disturbed — which only a partial PATCH
+    # can promise.
+    assert retired.json()["subjectTemplate"] == "Abuse report: {{identifier}}"
+
+    with system_context("test"), tenant_context(str(case_a.tenant_id)):
+        chosen = select_playbook(case_a)
+    assert str(chosen.pk) != created["id"]
+    assert chosen.is_active
+
+    # And the selector honours retirement rather than merely preferring
+    # something else: with every playbook retired it refuses, in the words
+    # that tell an operator what to do about it.
+    assert patch_playbook(client, playbook.pk, {"isActive": False}).status_code == 200
+    with (
+        system_context("test"),
+        tenant_context(str(case_a.tenant_id)),
+        pytest.raises(NotFound),
+    ):
+        select_playbook(case_a)
+
+    # Still readable, still listed, still carrying its outcomes.
+    assert any(
+        p["id"] == created["id"]
+        for p in client.get("/api/v1/takedowns/playbooks/list").json()
+    )
+    active_only = client.get("/api/v1/takedowns/playbooks/list?active_only=true").json()
+    assert all(p["id"] != created["id"] for p in active_only)
+
+    assert patch_playbook(client, created["id"], {"isActive": True}).json()["isActive"]
+    assert patch_playbook(client, playbook.pk, {"isActive": True}).json()["isActive"]
+
+
+@pytest.mark.django_db
+def test_recomputing_the_outcomes_reports_what_it_touched_and_records_it(
+    operator_admin, playbook
+):
+    """The press changes no configuration, which is why it leaves a record.
+
+    Between two recomputations the same figures also move incrementally as
+    takedowns resolve, so "the removal rate dropped on Tuesday" has two
+    possible causes and no way to tell them apart without one. The screen
+    additionally states when the figures were written, because a
+    recomputation that changes nothing is an answer — nothing has resolved —
+    and is otherwise indistinguishable from a press that did nothing.
+    """
+    from apps.audit.models import AuditEvent
+
+    enrol(operator_admin)
+    client = signed_in(operator_admin)
+
+    before = client.get("/api/v1/takedowns/playbooks/list").json()
+    assert all(p["outcomesAsOf"] is None for p in before), "no outcome rows yet"
+
+    response = client.post(
+        "/api/v1/takedowns/playbooks/recompute", data={}, content_type="application/json"
+    )
+    assert response.status_code == 200, response.content
+    assert response.json()["playbooks"] >= 1
+
+    after = client.get("/api/v1/takedowns/playbooks/list").json()
+    assert all(p["outcomesAsOf"] for p in after), after
+
+    entry = AuditEvent.objects.filter(action="playbook.outcomes_recomputed").first()
+    assert entry is not None
+    assert entry.detail["windowDays"] == 90
+    assert entry.actor_label == operator_admin.name
+
+
+@pytest.mark.django_db
+def test_an_analyst_reads_the_playbooks_and_changes_none_of_them(analyst, playbook):
+    """`operations.view` reads them; `playbook.manage` changes them.
+
+    The screen guards itself on the second and shows an analyst a sentence
+    naming it rather than a page of controls that would each be refused. The
+    placeholder list sits behind the read, because it is a fact about the
+    renderer rather than a permission to edit anything.
+    """
+    enrol(analyst)
+    client = signed_in(analyst)
+
+    assert client.get("/api/v1/takedowns/playbooks/list").status_code == 200
+    assert client.get("/api/v1/takedowns/playbooks/placeholders").status_code == 200
+
+    assert create_playbook(client).status_code == 403
+    assert patch_playbook(client, playbook.pk, {"isActive": False}).status_code == 403
+    assert (
+        client.post(
+            "/api/v1/takedowns/playbooks/recompute",
+            data={},
+            content_type="application/json",
+        ).status_code
+        == 403
+    )
+
+    playbook.refresh_from_db()
+    assert playbook.is_active is True

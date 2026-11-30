@@ -882,18 +882,50 @@ export interface ProviderPlaybook {
   kind: "registrar" | "registry" | "hosting" | "social" | "cdn" | "app_store";
   channel: "email" | "api" | "web_form_manual";
   destination: string;
-  /** The abuse types this playbook is selected for. */
+  /** The abuse types this playbook is selected for, resolved: an empty
+   *  `applies_to` means *any*, and the server expands it to the whole
+   *  vocabulary so a reader sees what will actually match. */
   appliesTo: AbuseType[];
+  /** Whether that list is the expansion of "any" rather than a choice.
+   *
+   *  The distinction only matters to the editor, and it matters a lot:
+   *  saving the expanded list back would pin a playbook that matched
+   *  anything to today's eleven types, and the next abuse type added to the
+   *  platform would silently stop selecting it. */
+  appliesToAll: boolean;
   escalateAfterDays: number;
+  expectedResponseDays: number;
   escalationPath: string;
   escalationPathAr: string;
   requiresBrandSeed: boolean;
+  policyCitation: string | null;
+  /** The wording sent to the provider, or empty where the built-in default
+   *  in `render_from_template` is used. Editable here, which is why the read
+   *  serves it: an editor that could not show the current text could only
+   *  replace it blind. */
+  subjectTemplate: string;
+  bodyTemplate: string;
+  subjectTemplateAr: string;
+  bodyTemplateAr: string;
   /** Observed outcomes — what makes one playbook worth keeping over another. */
   submitted90d: number;
   removed90d: number;
+  rejected90d: number;
+  /** Rounded server-side. Zero when nothing has been submitted, which is not
+   *  the same as a provider that never removes anything — the screen says
+   *  which of the two it is looking at. */
+  removalRate: number;
   medianHours: number;
+  /** When the outcome figures were last written. Named "as of" rather than
+   *  "recomputed at" because they also move incrementally as takedowns
+   *  resolve, so currency is the only thing the timestamp can promise.
+   *  Null for a playbook that has no outcome row yet. */
+  outcomesAsOf: string | null;
   language: "en" | "ar" | "both";
-  updatedBy: string;
+  isActive: boolean;
+  /** Null for a playbook written by the seed or a management command rather
+   *  than by a person. */
+  updatedBy: string | null;
   updatedAt: string;
 }
 

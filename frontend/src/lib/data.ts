@@ -872,6 +872,22 @@ export async function listPlaybooks(): Promise<ProviderPlaybook[]> {
   return get<ProviderPlaybook[]>("/takedowns/playbooks/list");
 }
 
+/**
+ * The placeholders a playbook template may contain (FR-ADM-11).
+ *
+ * Read rather than hard-coded, for the reason the case screen reads
+ * `stateOptions` instead of keeping its own copy of the state machine:
+ * substitution happens in `render_from_template`, the server refuses a name
+ * that module does not fill, and an editor offering one anyway would be
+ * offering a typo that reaches a provider verbatim.
+ */
+export async function templatePlaceholders(): Promise<string[]> {
+  const { placeholders } = await get<{ placeholders: string[] }>(
+    "/takedowns/playbooks/placeholders",
+  );
+  return placeholders;
+}
+
 export async function listScoringRules(): Promise<ScoringRule[]> {
   return get<ScoringRule[]>("/scoring/rules");
 }

@@ -16,6 +16,7 @@ from django.http import HttpRequest
 from apps.accounts.permissions import has, require
 from apps.common.auth import operator_scope, session_auth
 from apps.common.context import tenant_context
+from apps.common.errors import ValidationFailed
 from apps.common.schemas import CamelRouter, CamelSchema
 
 from . import services
@@ -59,6 +60,16 @@ class SubmitIn(CamelSchema):
 
 
 class PlaybookIn(CamelSchema):
+    """A new playbook.
+
+    Required is the set without which it cannot be selected or sent: who it
+    addresses, what kind of provider that is, through which channel, and to
+    what destination. Everything else has a default that is safe to live with
+    — ``requires_brand_seed`` on, because asserting someone else's trade mark
+    with no authority on file is the expensive mistake (FR-TEN-06), and an
+    empty ``applies_to``, which means *any* abuse type rather than none.
+    """
+
     provider: str
     kind: str
     channel: str
@@ -70,12 +81,49 @@ class PlaybookIn(CamelSchema):
     escalate_after_days: int = 7
     expected_response_days: int = 5
     escalation_path: str = ""
+    escalation_path_ar: str = ""
     policy_citation: str = ""
     subject_template: str = ""
     body_template: str = ""
     subject_template_ar: str = ""
     body_template_ar: str = ""
     is_active: bool = True
+
+
+class PlaybookPatchIn(CamelSchema):
+    """An edit to a playbook: a field left out is left alone.
+
+    ``PlaybookIn`` served both verbs until this slice, which made the PATCH a
+    full replace wearing the wrong name. Every field it did not mention
+    arrived carrying a default, so an edit that sent only a destination also
+    turned ``requires_brand_seed`` back on, blanked all four templates, reset
+    both day windows, and un-retired a playbook that had been deactivated.
+    Nothing refused it and nothing recorded what it had done.
+
+    Every field here is optional, the handler passes on only the ones that
+    were actually sent, and the service compares each against what was there
+    — which is also what lets the audit record name the fields that moved
+    rather than claiming that all of them did.
+    """
+
+    provider: str | None = None
+    kind: str | None = None
+    channel: str | None = None
+    destination: str | None = None
+    provider_ar: str | None = None
+    applies_to: list[str] | None = None
+    requires_brand_seed: bool | None = None
+    language: str | None = None
+    escalate_after_days: int | None = None
+    expected_response_days: int | None = None
+    escalation_path: str | None = None
+    escalation_path_ar: str | None = None
+    policy_citation: str | None = None
+    subject_template: str | None = None
+    body_template: str | None = None
+    subject_template_ar: str | None = None
+    body_template_ar: str | None = None
+    is_active: bool | None = None
 
 
 def takedown_row_out(takedown: Takedown) -> dict[str, Any]:
@@ -104,7 +152,30 @@ def takedown_row_out(takedown: Takedown) -> dict[str, Any]:
 
 
 def playbook_out(playbook: Playbook) -> dict[str, Any]:
-    """Mirrors ProviderPlaybook in frontend/src/lib/types.ts."""
+    """Mirrors ProviderPlaybook in frontend/src/lib/types.ts.
+
+    Three keys here are about the difference between reading a playbook and
+    editing one.
+
+    ``appliesTo`` is the *resolved* list: an empty ``applies_to`` means the
+    playbook is selected for any abuse type, and ``applies_to_types`` expands
+    that to the full vocabulary so a reader sees what it will actually match.
+    Round-tripped through an edit form, that expansion is lossy in the
+    dangerous direction — a playbook that matched anything would come back
+    pinned to today's eleven types, and the next type added to the platform
+    would silently stop selecting it. ``appliesToAll`` carries the
+    distinction the expansion destroys, so the editor can offer "any" as the
+    thing it actually is.
+
+    ``outcomesAsOf`` is ``recomputed_at``, named for what it means rather
+    than for the column: the figures move both on a full recomputation and
+    incrementally as takedowns resolve, so the only true reading of that
+    timestamp is "the numbers are current as of".
+
+    The four templates are served because this is the screen that edits them.
+    They are what is sent to a provider over our signature, and an editor that
+    could not show the current wording could only replace it blind.
+    """
     outcome = getattr(playbook, "outcome", None)
     return {
         "id": str(playbook.pk),
@@ -114,6 +185,12 @@ def playbook_out(playbook: Playbook) -> dict[str, Any]:
         "channel": playbook.channel,
         "destination": playbook.destination,
         "appliesTo": playbook.applies_to_types,
+        "appliesToAll": not playbook.applies_to,
+        "subjectTemplate": playbook.subject_template,
+        "bodyTemplate": playbook.body_template,
+        "subjectTemplateAr": playbook.subject_template_ar,
+        "bodyTemplateAr": playbook.body_template_ar,
+        "outcomesAsOf": outcome.recomputed_at if outcome else None,
         "escalateAfterDays": playbook.escalate_after_days,
         "expectedResponseDays": playbook.expected_response_days,
         "escalationPath": playbook.escalation_path,
@@ -372,6 +449,20 @@ def list_playbooks(request: HttpRequest, active_only: bool = False):  # type: ig
     return [playbook_out(p) for p in services.list_playbooks(active_only=active_only)]
 
 
+@takedown_router.get("/playbooks/placeholders", response=dict)
+def template_placeholders(request: HttpRequest):  # type: ignore[no-untyped-def]
+    """The placeholders a playbook template may contain (FR-ADM-11).
+
+    Served rather than copied into the editor, for the same reason the case
+    screen reads ``stateOptions`` instead of keeping its own copy of the state
+    machine: substitution happens in ``render_from_template``, so the list of
+    names that actually get filled in belongs to that module. An editor
+    offering a name the renderer does not fill would be offering a typo.
+    """
+    require("operations.view")
+    return {"placeholders": list(services.TEMPLATE_PLACEHOLDERS)}
+
+
 @takedown_router.post("/playbooks", response=dict)
 def create_playbook(request: HttpRequest, payload: PlaybookIn):  # type: ignore[no-untyped-def]
     require("playbook.manage")
@@ -380,9 +471,28 @@ def create_playbook(request: HttpRequest, payload: PlaybookIn):  # type: ignore[
 
 
 @takedown_router.patch("/playbooks/{playbook_id}", response=dict)
-def patch_playbook(request: HttpRequest, playbook_id: str, payload: PlaybookIn):  # type: ignore[no-untyped-def]
+def patch_playbook(request: HttpRequest, playbook_id: str, payload: PlaybookPatchIn):  # type: ignore[no-untyped-def]
+    """Change the fields the caller named, and only those.
+
+    ``exclude_unset`` is the whole of the difference between a PATCH and a
+    PUT here. A field absent from the body is absent from what the service
+    receives, so it keeps the value it had — and the audit record names what
+    moved instead of everything that exists. Sending an explicit ``null`` is
+    not "leave it alone": it is excluded too, because none of these columns
+    are nullable and there is no field whose meaning is "unset".
+    """
     require("playbook.manage")
-    playbook = services.upsert_playbook(playbook_id, **payload.dict(by_alias=False))
+    fields = {
+        key: value
+        for key, value in payload.dict(by_alias=False, exclude_unset=True).items()
+        if value is not None
+    }
+    if not fields:
+        raise ValidationFailed(
+            "That edit named no fields to change.",
+            message_ar="لم يُحدَّد أي حقل للتعديل.",
+        )
+    playbook = services.upsert_playbook(playbook_id, **fields)
     return playbook_out(playbook)
 
 

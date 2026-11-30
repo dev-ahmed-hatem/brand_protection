@@ -21,7 +21,7 @@ this file were true at the commit that last touched it.
 no mock modules left — `src/lib/mock/` is gone, and any instruction to edit
 it is out of date.
 
-**Writes: 77 of 93 non-GET endpoints**, covering ten slices:
+**Writes: 80 of 93 non-GET endpoints**, covering eleven slices:
 
 | Slice | State |
 |---|---|
@@ -35,7 +35,7 @@ it is out of date.
 | Reports, templates, downloads | done |
 | Scoring rules and simulation | done |
 | Detection triggers (scan, re-capture) | done |
-| Takedown playbooks | **not started** |
+| Takedown playbooks | done |
 | Cases (bulk, saved searches) | **not started** |
 | Notifications (mark read) | **not started** |
 
@@ -48,7 +48,10 @@ neither did the reports slice or the detection one.
 The detection slice added a *read* instead: `GET /detection/scans/{id}`,
 because the outcome of a manual scan is a run id in the URL and the page has
 to be able to ask what that run did. It also removed two controls — see that
-slice below.
+slice below. The playbooks slice added a read too,
+`GET /takedowns/playbooks/placeholders`, for the same kind of reason: the
+editor has to offer exactly the placeholder names the renderer substitutes,
+and a copy of that list in TypeScript is a copy that drifts.
 
 The count is of non-GET endpoints, which is not the same as the number of
 controls wired. The reports slice moved it by five while connecting eight,
@@ -162,6 +165,28 @@ leaking into the API.
 - An audit record on `recapture_open_cases`. A scan leaves `scan.completed`
   behind it; this left nothing, which made the one collection act an operator
   triggers by hand the only one with no account of itself.
+- `PlaybookPatchIn` in `apps/takedown/api.py`, and `upsert_playbook` applying
+  only the fields a caller named. `PlaybookIn` served both verbs, so a PATCH
+  was a full replace wearing the wrong name — see "A PATCH that was a full
+  replace" below. The audit record naming the fields that moved follows from
+  the same change.
+- `apps/takedown.services.assert_playbook_coherent()`, `PLAYBOOK_DAY_LIMIT`
+  and `TEMPLATE_PLACEHOLDERS`, with `GET /takedowns/playbooks/placeholders`
+  to serve the last of those to the editor. `choices` is checked by a Django
+  form and by neither `save()` nor django-ninja, so three fields on this
+  model accepted any string — one of which crashed the screen that renders
+  it. An email destination is now judged against the use it is put to, and a
+  template may only name placeholders the renderer fills.
+- `escalation_path_ar` on the playbook input schema. On the model, served,
+  rendered by the Arabic screen, and unsettable through the API.
+- `appliesToAll`, `outcomesAsOf`, `expectedResponseDays` and the four
+  templates on `playbook_out`. The first carries the distinction that
+  `applies_to_types` destroys by resolving "any" into every abuse type; the
+  second is what makes a recomputation that changed nothing distinguishable
+  from a press that did nothing.
+- An audit record on `recompute_outcomes`. The same figures also move
+  incrementally as takedowns resolve, so a change in them had two possible
+  causes and no way to tell them apart.
 - `apps/scoring.services.WEIGHT_LIMIT`, and `Body(...)` plus per-field
   coercion on `POST /scoring/simulate`. The simulate endpoint had never been
   called and did not work: django-ninja read its bare `dict` parameter as
@@ -944,6 +969,224 @@ is `AbstractBaseUser` without `PermissionsMixin`. It now deletes the
 
 ---
 
+## The playbooks slice, as built
+
+`frontend/src/lib/playbookActions.ts` and
+`components/domain/playbookForms.tsx`. One screen carries it:
+`console/admin/playbooks`. Three endpoints, and a fourth that is a read.
+
+A playbook is how a provider is asked to take something down: the address,
+the channel, the tone, the evidence, and when a submission becomes an
+escalation (FR-ADM-11). The screen already argued that this is not a contact
+list — the outcome columns are the argument — but every control on it was
+inert, so the claim that a playbook is *data*, addable on a Tuesday without a
+deployment, was a sentence rather than a behaviour.
+
+**One panel serves create and edit**, because they differ in exactly two ways
+— where the form posts, and whether the fields start filled — and a second
+copy would have drifted on the parts that matter most: which placeholders a
+template may use, what a destination has to look like for the chosen channel,
+and what an empty abuse-type list means.
+
+**Retiring is a press, not a panel, and it is not deleting.** A playbook
+carries ninety days of observed outcomes and is referenced by every takedown
+ever sent through it — `on_delete=PROTECT` says so from the other side — so
+there is no version of this that removes a row, only one that stops it being
+selected for new drafts. The row stays, dimmed and tagged, and its ninety days
+stay in the totals because those ninety days happened. `select_playbook`
+already filtered on `is_active`, so the control had a meaning waiting for it.
+
+**Recomputing the outcomes is the one control that changes no
+configuration.** It re-reads every tenant's takedown rows and replaces six
+numbers per playbook — the numbers an operator decides a provider on. Its
+result is a count with nowhere durable to live, so it travels in
+`?recomputed=` and renders as a past-tense sentence, the same shape as
+`?recap=` on the operations screen.
+
+### A PATCH that was a full replace
+
+The central defect, and the reason the schema is now split in two.
+
+`PlaybookIn` served both verbs. Four of its fields were required and the rest
+carried defaults, so every field a caller did not mention arrived anyway with
+a default in it, and `upsert_playbook` assigned all of them. An edit that sent
+a corrected destination also turned `requires_brand_seed` back on, blanked all
+four templates, reset both day windows and un-retired a retired playbook.
+Nothing refused it, and the audit record — `before` and `after` both read
+`"<provider> via <channel>"` — could not have shown it: it named two fields
+that had not changed and none of the six that had.
+
+`PlaybookPatchIn` is all-optional, the handler passes on only what
+`exclude_unset` reports, and the service compares each named field against
+what was there. That is what makes the audit record able to name the fields
+that moved, which is the only question it exists to answer. It is also what
+makes the retire button possible at all: a one-boolean form against a
+full-replace endpoint would have had to carry the entire record in hidden
+inputs to avoid wiping it.
+
+An edit naming no fields is a 422 rather than a write of nothing, because a
+PATCH with an empty body is a malformed post and not a decision.
+
+### Five things found by wiring it
+
+**Three fields with `choices` accepted any string at all.** Django validates
+`choices` in a form and in `full_clean`, and in neither `save()` nor
+django-ninja — so `channel="pigeon"` was a 200, a row in the database, and
+then a crash on the screen that renders it, because the console maps a
+channel to an icon and an unknown key maps to `undefined`. `kind` and
+`language` had the same hole more quietly: an unknown key renders as the
+translation key. `assert_playbook_coherent` refuses all three by name in both
+languages, in the service rather than the router, so a management command
+cannot route around it either.
+
+**An email destination was never checked against the thing it is used for.**
+`comms.send_takedown` puts `playbook.destination` straight into the
+recipients, so a destination that is not an address is caught neither at
+configuration time nor at submission: the mail is accepted, goes nowhere, and
+the case sits in `submitted` waiting for a reply that cannot come. It is
+checked now, and only on the email channel — on the other two the destination
+is deliberately prose ("Registry abuse portal — manual submission with case
+pack"), and a rule that demanded an address there would refuse the valid
+cases. The pairing is re-judged on the merged record, so changing only the
+channel on a playbook whose destination is prose is refused too.
+
+**A template could name a placeholder the renderer does not fill.**
+Substitution in `render_from_template` is plain string replacement, chosen
+deliberately over a template engine: a playbook template is operator-editable
+content, and giving operator-editable content attribute access is how a
+configuration screen becomes a code-execution surface. The cost of that choice
+is that `{{identifer}}` is not an error when the draft is written — it is two
+braces and a typo sent to a provider's abuse desk over our signature.
+`TEMPLATE_PLACEHOLDERS` is now the list, `GET /takedowns/playbooks/placeholders`
+serves it to the editor, and anything else is refused with the available names
+in the message.
+
+**`escalation_path_ar` was unsettable.** It is on the model, it is served, the
+Arabic screen renders it — and it was not in the input schema, so a playbook
+created through the API had an empty Arabic escalation ladder and the Arabic
+console showed an empty box where the English showed a paragraph. The seed
+command set it directly on the model, which is why nobody had noticed.
+
+**A day window had no bound.** `escalate_after_days` is copied onto every
+takedown drafted through the playbook and compared against days since
+submission, so zero makes every submission due for escalation the moment it is
+sent and the escalation queue becomes every open takedown. The ceiling is the
+same argument from the other end: a window longer than the ninety days the
+provider is judged in never arrives. One to 90, with the reason in the
+refusal — the same shape as the scoring weight's bound and the manual scan's
+permutation cap.
+
+### Zero submissions is not a removal rate of zero
+
+The screen computed `removed90d / submitted90d` in four places with nothing
+guarding the denominator. Every seeded playbook has outcomes, so the case
+never arose — and the first thing an operator does on this screen now produces
+it. `NaN` neither fails nor flags: `fmtPct` renders "NaN%", the `Meter` gets
+`max={0}`, and `NaN < 0.5` is false so the row is not even marked for review.
+
+A provider asked twenty times that removed nothing and a provider never asked
+are both "0 removals", and only one of them is an argument for changing an
+escalation path. So the rate is `null` rather than zero where there is nothing
+to divide by, and the column says "nothing submitted yet".
+
+"Needs review" counts live playbooks only, for a related reason: a retired
+playbook with a low removal rate is a decision already taken, not one
+outstanding.
+
+### Two things the read served that an edit form must not save back
+
+**`appliesTo` is resolved, and the resolution is lossy in the dangerous
+direction.** An empty `applies_to` means the playbook is selected for *any*
+abuse type, and `applies_to_types` expands that to the whole vocabulary so a
+reader sees what will actually match. Round-tripped through an edit form, that
+expansion pins the playbook to today's eleven types — and the twelfth abuse
+type added to the platform then silently stops selecting it, with nothing on
+any screen having changed. `appliesToAll` carries the distinction the
+expansion destroys; the panel offers "any" as an explicit checkbox that
+overrides the grid, and the card renders "any abuse type" rather than eleven
+tags.
+
+**`providerAr` falls back to the English name.** That is right for every
+screen that reads it and wrong for a field that is about to be saved: a form
+prefilled from the fallback persists the English name as the Arabic one on the
+next save. The panel leaves the Arabic field empty when the two are equal.
+Where a provider genuinely has the same name in both, clearing it changes
+nothing a reader sees, because the read falls back again.
+
+### An audit record on the recomputation
+
+A scan leaves `scan.completed` behind it and a playbook edit leaves
+`playbook.updated`; recomputing left nothing. The same six numbers also move
+incrementally as takedowns resolve (`_bump_outcome`), so "the removal rate
+dropped on Tuesday" had two possible causes and no way to tell them apart.
+`playbook.outcomes_recomputed` lands on the operator chain rather than any
+tenant's, because a playbook is platform-wide and so is the act.
+
+`outcomesAsOf` is the other half of making the press legible. It is
+`recomputed_at`, named for what it means rather than for the column: both
+paths write it, so "the figures are current as of" is the only thing the
+timestamp can truthfully promise. Without it, a recomputation that changed
+nothing — which is a real answer, meaning nothing has resolved since the last
+pass — is indistinguishable from a press that did nothing.
+
+### One defect found and deliberately not fixed
+
+`comms.send_takedown` ignores the channel. `submit` returns early for
+`web_form_manual` — DEV-05 excludes automating web forms, so the honest
+outcome is to mark it for manual lodging — and everything else goes to
+`send_takedown`, which emails `playbook.destination`. For the `api` channel
+that destination is prose by design ("Meta IP reporting API — brand rights
+owner account", "CDN abuse API — verified reporter programme"), so submitting
+an API-channel takedown mails a sentence.
+
+This is not the playbook editor's to fix, and the validation added here
+deliberately does not pretend otherwise: an email-channel destination must be
+an address, and the other two channels are left as free text because that is
+what they hold. Fixing it properly means either an API adapter per provider
+or `submit` refusing the channel the way it already handles the manual one —
+a product decision, and one that changes the behaviour of two seeded
+playbooks and therefore of the demo. It belongs with whoever next opens the
+submission path.
+
+### A refusal still empties the panel
+
+Worth knowing before the next large form. This convention re-renders a panel
+server-side after a refusal, and the submitted values are not carried back —
+so a refused sixteen-field playbook has to be retyped. That is the existing
+behaviour of every panel here and of the tenant create screen at
+`console/admin/new`, which is why it was not changed for this one; it is more
+visible here because the form is larger and because three of the refusals are
+easy to hit the first time. Fixing it means deciding where submitted values
+live on a redirect, which is a change to the convention rather than to this
+screen.
+
+### Tested over the wire
+
+`tests/test_api_contract.py`, eleven cases, nine of which fail without the
+changes above: that a created playbook reads back with the Arabic escalation
+ladder and the templates it was given; that an empty `appliesTo` comes back as
+the whole vocabulary *and* as `appliesToAll`; that an edit naming one field
+leaves the other fifteen alone and that an edit naming none is refused; that
+the audit record lists the two fields that moved and not the ones that did
+not; that `pigeon`, `banana`, `fr` and an unknown abuse type are each refused
+by name with `messageAr`; that an email destination of prose is refused while
+the same prose is accepted on the manual channel, and that changing only the
+channel is judged against the destination already on the row; that a mistyped
+placeholder is refused and that a template made of every placeholder the
+endpoint advertises renders with none left in it; that 0, −1 and 91 are
+refused while an omitted window still means the configured default; that
+retiring removes a playbook from selection, keeps it listed, and that with
+every playbook retired `select_playbook` refuses in the words that say what to
+do about it; that a recomputation reports its count and leaves a record; and
+that an analyst reads the catalogue, reads the placeholder list, and is
+refused all three writes.
+
+The day-window cases post strings as well as integers, because a browser form
+posts the value as the string it was chosen as — which is the whole reason the
+action does not convert it.
+
+---
+
 ## What each remaining slice needs
 
 Endpoints are grouped the way the screens group them. Each line is a control
@@ -953,13 +1196,6 @@ that exists on a screen today and does nothing, unless marked otherwise.
 ```
 POST   /notifications/read                       mark read
 POST   /notifications/messages/{id}/resolve      already wired, from the review queue
-```
-
-### Takedown playbooks — `console/admin/playbooks`
-```
-POST   /takedowns/playbooks
-PATCH  /takedowns/playbooks/{id}
-POST   /takedowns/playbooks/recompute            refresh the 90-day removal rates
 ```
 
 ### Cases, remaining
@@ -984,7 +1220,7 @@ cases slice that owns that router. The *download* half of exports is wired:
 ```bash
 # backend
 cd backend && .venv/Scripts/python.exe manage.py runserver        # :8000
-cd backend && .venv/Scripts/python.exe -m pytest tests/ -q        # 341 passing
+cd backend && .venv/Scripts/python.exe -m pytest tests/ -q        # 386 passing
 cd backend && .venv/Scripts/python.exe -m ruff check apps/ tests/
 
 # frontend
