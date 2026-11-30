@@ -3,8 +3,13 @@ import { notFound } from "next/navigation";
 import { isLocale, makeT } from "@/i18n";
 import { NotPermitted } from "@/components/chrome/guard";
 import { can, caseCounts, getQuotas, listTenants } from "@/lib/data";
-import { listAllowlist, listAssets, listDiscoveredAssets } from "@/lib/data";
-import { fmtDate, fmtDateTime, fmtNum } from "@/lib/format";
+import {
+  listAllowlist,
+  listAssets,
+  listCefTargets,
+  listDiscoveredAssets,
+} from "@/lib/data";
+import { fmtDate, fmtDateTime, fmtNum, relative } from "@/lib/format";
 import {
   Card,
   CardBody,
@@ -16,14 +21,17 @@ import {
   LinkButton,
   Meter,
   Note,
+  Num,
   StatusPill,
   TableWrap,
+  Tag,
   TD,
   TenantMark,
   TH,
 } from "@/components/ui/primitives";
 import { Disclosure } from "@/components/chrome/interactive";
 import { ActionButton, ActionLink } from "@/components/domain/formShell";
+import { CefTargetPanel } from "@/components/domain/integrationForms";
 import {
   BrandAuthorisationPanel,
   DestroyKeysPanel,
@@ -96,6 +104,7 @@ export default async function TenantAdminPage({
   const assets = await listAssets(tenant.id);
   const allowlist = await listAllowlist(tenant.id);
   const discovered = await listDiscoveredAssets(tenant.id);
+  const cefTargets = await listCefTargets(tenant.id);
 
   const back = `/${locale}/console/admin/${encodeURIComponent(tenant.id)}`;
   const panel = query.act ?? "";
@@ -767,6 +776,101 @@ export default async function TenantAdminPage({
           raise them again. This says where rather than repeating the table
           on every client's screen. */}
       <Note tone="accent">{t("admin.suppressionHint")}</Note>
+
+      {/* ── SIEM forwarding (FR-API-06) ────────────────────────────────
+          Per-tenant, so it lives here with the rest of this client's
+          configuration rather than on the cross-tenant integration
+          registry — the same reasoning that kept the asset controls off a
+          second cross-tenant screen. */}
+      <Card>
+        <CardHead
+          title={t("integrations.cefTargets")}
+          caption={t("integrations.cefHint")}
+          dense
+          trailing={
+            <ActionLink href={`${back}?act=cef`}>{t("integrations.newCefTarget")}</ActionLink>
+          }
+        />
+        {cefTargets.length ? (
+          <CardBody pad={false} className="px-2 py-2">
+            <TableWrap minWidth="760px">
+              <thead>
+                <tr>
+                  <TH>{t("integrations.collectorHost")}</TH>
+                  <TH width="150px">{t("integrations.protocol")}</TH>
+                  <TH width="120px">{t("integrations.sent24h")}</TH>
+                  <TH width="120px">{t("integrations.failed24h")}</TH>
+                  <TH width="150px">{t("integrations.lastSuccess")}</TH>
+                </tr>
+              </thead>
+              <tbody>
+                {cefTargets.map((target) => (
+                  <tr key={target.id} className="border-b border-border-subtle last:border-0">
+                    <TD>
+                      <span className="flex min-w-0 flex-col gap-0.5">
+                        <span className="ident text-ui text-ink" dir="ltr">
+                          {target.host}:{target.port}
+                        </span>
+                        {target.lastError ? (
+                          <span className="text-meta leading-snug text-crit-ink">
+                            {target.lastError}
+                          </span>
+                        ) : null}
+                      </span>
+                    </TD>
+                    <TD>
+                      <span className="flex flex-wrap items-center gap-1.5">
+                        <Tag mono tone={target.protocol === "udp" ? "warn" : "neutral"}>
+                          {target.protocol}
+                        </Tag>
+                        <StatusPill
+                          tone={target.isActive ? "ok" : "idle"}
+                          label={target.isActive ? t("common.enabled") : t("common.disabled")}
+                        />
+                      </span>
+                    </TD>
+                    <TD>
+                      <Num className="text-body text-ink-2">
+                        {fmtNum(target.sent24h, locale)}
+                      </Num>
+                    </TD>
+                    <TD>
+                      <Num
+                        className={cn(
+                          "text-body",
+                          target.failed24h ? "font-medium text-crit-ink" : "text-ink-3",
+                        )}
+                      >
+                        {fmtNum(target.failed24h, locale)}
+                      </Num>
+                    </TD>
+                    <TD>
+                      <span className="text-body text-ink-2">
+                        {target.lastSentAt ? relative(target.lastSentAt, t) : t("common.never")}
+                      </span>
+                    </TD>
+                  </tr>
+                ))}
+              </tbody>
+            </TableWrap>
+          </CardBody>
+        ) : (
+          <CardBody className="px-5 py-4">
+            <p className="text-body text-ink-3">{t("integrations.cefEmpty")}</p>
+          </CardBody>
+        )}
+      </Card>
+
+      {open("cef") ? (
+        <CefTargetPanel
+          tenantId={tenant.id}
+          t={t}
+          locale={locale}
+          back={back}
+          closeHref={back}
+          error={error}
+        />
+      ) : null}
 
       {/* ── Keys ─────────────────────────────────────────────
           Last, and visually separate, because the second control here is

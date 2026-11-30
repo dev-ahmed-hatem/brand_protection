@@ -3,10 +3,17 @@ import { notFound } from "next/navigation";
 import { isLocale, makeT } from "@/i18n";
 import { NotPermitted } from "@/components/chrome/guard";
 import { can, listApiKeys, listTenants } from "@/lib/data";
+import { errorMessage } from "@/lib/formResult";
 import { fmtDate, fmtNum, lri, relative } from "@/lib/format";
 import { API_SCOPES } from "@/lib/types";
+import { issuedCredentialOnce } from "@/lib/integrationActions";
+import { ActionLink } from "@/components/domain/formShell";
 import {
-  Button,
+  IssuedCredentialPanel,
+  NewApiKeyPanel,
+  RevokeKeyPanel,
+} from "@/components/domain/integrationForms";
+import {
   Card,
   CardBody,
   CardHead,
@@ -54,12 +61,25 @@ export const instant = false;
 
 export default async function ApiKeysPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ locale: string }>;
+  /* `?act=` names the open panel and `?id=` the key it concerns;
+     `?error=&m=&mAr=` carries a refusal back from the action that produced
+     it. URL state rather than client state, so a half-finished decision is
+     linkable, survives a reload and works with scripting off. */
+  searchParams: Promise<{
+    act?: string;
+    id?: string;
+    error?: string;
+    m?: string;
+    mAr?: string;
+  }>;
 }) {
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
   const t = makeT(locale);
+  const query = await searchParams;
 
   /* The endpoints behind this screen each call `require('integration.manage')` and
      refuse regardless of what is rendered — this only decides whether the
@@ -74,6 +94,17 @@ export default async function ApiKeysPage({
   const keys = await listApiKeys();
   const tenants = await listTenants();
   const active = keys.filter((k) => k.status === "active");
+
+  const back = `/${locale}/console/integrations/api-keys`;
+  const panel = query.act ?? "";
+  const error = errorMessage(locale, query, t("actions.failed"));
+
+  /* Read only while the panel that shows it is open. It is one sight of a
+     secret the server cannot reproduce, and reading it on every render of
+     this screen would be a cookie lookup that does nothing. */
+  const issued = panel === "issued" ? await issuedCredentialOnce() : null;
+  const revoking =
+    panel === "revoke-key" ? keys.find((k) => k.id === query.id) : undefined;
 
   return (
     <div className="flex flex-col gap-5">
@@ -92,12 +123,39 @@ export default async function ApiKeysPage({
         title={t("integrations.keysTitle")}
         caption={t("integrations.keysSubtitle")}
         trailing={
-          <Button variant="primary" size="sm">
+          <ActionLink href={`${back}?act=new-key`} variant="primary">
             <IconPlus className="size-4" />
             {t("integrations.newKey")}
-          </Button>
+          </ActionLink>
         }
       />
+
+      {/* The open panel, above the table it acts on, so a refusal lands in
+          one predictable place whichever control produced it. */}
+      {panel === "new-key" ? (
+        <NewApiKeyPanel
+          tenants={tenants}
+          t={t}
+          locale={locale}
+          back={back}
+          closeHref={back}
+          error={error}
+        />
+      ) : null}
+      {revoking ? (
+        <RevokeKeyPanel
+          apiKey={revoking}
+          t={t}
+          locale={locale}
+          back={back}
+          closeHref={back}
+          error={error}
+        />
+      ) : null}
+      {issued ? (
+        <IssuedCredentialPanel issued={issued} t={t} locale={locale} back={back} />
+      ) : null}
+      {error && !panel ? <Note tone="bad">{error}</Note> : null}
 
       <Card>
         <CardHead
@@ -225,9 +283,12 @@ export default async function ApiKeysPage({
                     </TD>
                     <TD align="end">
                       {k.status === "active" ? (
-                        <Button size="sm" variant="quiet">
+                        <ActionLink
+                          href={`${back}?act=revoke-key&id=${encodeURIComponent(k.id)}`}
+                          variant="danger"
+                        >
                           {t("integrations.revokeKey")}
-                        </Button>
+                        </ActionLink>
                       ) : (
                         <span className="text-meta text-muted">—</span>
                       )}

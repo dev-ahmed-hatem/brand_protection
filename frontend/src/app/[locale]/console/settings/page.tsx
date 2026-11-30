@@ -21,7 +21,10 @@ import {
 import { IconLock, IconMail } from "@/components/chrome/icons";
 import { ActionButton } from "@/components/domain/formShell";
 import { Deployed } from "@/components/domain/accountForms";
-import { verifyMailboxesAction } from "@/lib/platformActions";
+import {
+  sendTestNotificationAction,
+  verifyMailboxesAction,
+} from "@/lib/platformActions";
 import { errorMessage } from "@/lib/formResult";
 
 /* Platform settings.
@@ -42,8 +45,10 @@ import { errorMessage } from "@/lib/formResult";
  * where it comes from — previously these were selects and switches, which
  * made the second claim by accident.
  *
- * What remains a control is the one thing here that is a verb rather than a
- * value: re-checking mailbox deliverability, which goes and looks.
+ * What remains a control is the two things here that are verbs rather than
+ * values: re-checking mailbox deliverability, which goes and looks, and
+ * sending yourself a notification, which proves the path end to end. Both
+ * go somewhere and come back with an answer; neither changes a setting.
  *
  * Two sections carry more prose than the rest, and deliberately:
  *
@@ -231,6 +236,22 @@ export default async function PlatformSettingsPage({
                 label={t("settings.verifyMailboxes")}
                 disabled={!isSuperAdmin}
                 title={isSuperAdmin ? t("settings.verifyHint") : lri(t("settings.superAdminOnly"))}
+              />
+              {/* Not super_admin-only: checking that your own alerts reach
+                  you is not an administrative privilege, and the endpoint
+                  asks for `operations.view`, which every operator holds.
+                  It sends to the signed-in user and takes no recipient —
+                  a test notification that could be aimed elsewhere is a
+                  way to send mail from this platform to an arbitrary
+                  address with none of the controls the real ones carry. */}
+              <ActionButton
+                action={sendTestNotificationAction}
+                fields={{}}
+                locale={locale}
+                back={back}
+                label={t("settings.testNotification")}
+                variant="quiet"
+                title={t("settings.testNotificationHint")}
               />
             </div>
           }

@@ -870,7 +870,7 @@ export function Input({
   mono?: boolean;
   className?: string;
   name?: string;
-  type?: "text" | "password" | "email" | "tel" | "url" | "search";
+  type?: "text" | "password" | "email" | "tel" | "url" | "search" | "date";
   required?: boolean;
   autoComplete?: string;
   inputMode?: "text" | "numeric" | "email" | "tel" | "url" | "search";

@@ -116,7 +116,8 @@
     "notPermitted": "Not available to your role",
     "notPermittedHint": "This screen needs a permission your account does not hold.",
     "notPermittedBody": "Your role does not include the permission this screen reads. Ask an operator administrator if you need it — the permission is named below.",
-    "readOnly": "Read-only"
+    "readOnly": "Read-only",
+    "paused": "Paused"
   },
   "severity": {
     "label": "Severity",
@@ -967,7 +968,9 @@
     "verifyHint": "Re-runs the SPF, DKIM and DMARC checks against each abuse mailbox now.",
     "mfaOptional": "Available, not enforced",
     "quarantine": "Quarantine",
-    "reject": "Reject"
+    "reject": "Reject",
+    "testNotification": "Send a test notification",
+    "testNotificationHint": "Sends one to you, through the same transport a takedown goes out on. If it reaches the bell but not your inbox, the fault is in mail delivery rather than in notifications."
   },
   "notifications": {
     "title": "Notifications",
@@ -1155,7 +1158,47 @@
     "siemHint": "Syslog in CEF format, configurable per tenant. Together with webhooks this is the contracted SIEM and ticketing connector.",
     "ssoTitle": "Single sign-on",
     "ssoHint": "OIDC bearer tokens for API access and staff sign-in. Until it is configured, operator accounts are local with mandatory MFA.",
-    "syntheticAdapter": "Synthetic"
+    "syntheticAdapter": "Synthetic",
+    "newKeyHint": "The secret is shown once, when the key is created. It cannot be retrieved afterwards.",
+    "keyLabelHint": "What will be using it. Read back in the audit trail and on this screen.",
+    "scopesHint": "What the key may reach. A write scope lets a machine change a client's data.",
+    "expiryHint": "Optional. The key stops working at the end of this day, UTC.",
+    "rateLimitFieldHint": "Optional. Requests per minute; the platform default applies when blank.",
+    "shownOnceWarning": "The secret appears once on the next screen. Copy it before closing.",
+    "issueKey": "Issue key",
+    "keyIssued": "Key issued",
+    "keySecret": "API key",
+    "copyNow": "Copy this now. It is stored as a keyed hash and cannot be shown again — closing this panel or navigating away loses it.",
+    "savedIt": "I have saved it",
+    "revokeWarning": "Takes effect on the next request. Whatever is using this key stops working immediately, and there is no way to reinstate it — a replacement is a new key with a new secret.",
+    "tenantHint": "A key reaches one client's data and no other. This is the isolation boundary.",
+    "newEndpointHint": "HTTPS only. The payload carries case identifiers and findings.",
+    "urlHint": "Where deliveries are POSTed.",
+    "eventsHint": "What this endpoint is called for. An endpoint subscribed to nothing is never called.",
+    "createEndpoint": "Create endpoint",
+    "endpointCreated": "Endpoint created",
+    "verifyHint": "Verify the timestamp as well as the digest. A signature alone does not prevent replay — the timestamp is inside the signed material precisely so a captured delivery is detectable.",
+    "headers": "Delivery headers",
+    "retryDue": "Retry due deliveries",
+    "retryDueHint": "Re-attempts every delivery whose backoff has elapsed, across all endpoints — this endpoint's queue is not retried on its own. Nothing that exhausted its attempts is replayed.",
+    "pauseEndpoint": "Pause",
+    "resumeEndpoint": "Resume",
+    "resumeHint": "Resuming clears the consecutive-failure count.",
+    "noTestEndpoint": "There is no test delivery: the platform sends on real events only, so an endpoint is proved by the delivery log below rather than by a synthetic ping.",
+    "newCefTarget": "Add SIEM target",
+    "cefHint": "Events are forwarded as CEF over syslog.",
+    "collectorHost": "Collector host",
+    "port": "Port",
+    "protocol": "Transport",
+    "forwardNow": "Forward events to this target",
+    "udpWarning": "UDP is unencrypted and gives no delivery confirmation: events can be lost with nothing on either side to show it. Use TLS unless the collector cannot.",
+    "addTarget": "Add target",
+    "cefTargets": "SIEM targets",
+    "cefEmpty": "No SIEM forwarding configured for this client.",
+    "sent24h": "Sent (24h)",
+    "connectorNote": "These rows report adapter health, which is read from each adapter rather than configured here. A connector is configured by the environment the platform runs in, so there is nothing on this screen to press.",
+    "ssoNote": "Single sign-on is an M3 capability and is not built. There is no endpoint behind a configure control, so none is drawn.",
+    "schemaHint": "The full OpenAPI schema is served by the API itself, at /api/v1/docs."
   },
   "users": {
     "title": "Users and roles",
@@ -1257,7 +1300,11 @@
     "bcc": "BCC",
     "noRecipients": "No recipients configured",
     "noRecipientsHint": "A tenant with no recipients receives nothing. Shown rather than defaulted, because a silent default is how a report goes to the wrong inbox.",
-    "addRecipient": "Add recipient"
+    "addRecipient": "Add recipient",
+    "editRecipients": "Report recipients",
+    "ccHint": "One address per line. Commas and semicolons also separate.",
+    "bccHint": "Copied without the cc recipients seeing them.",
+    "recipientsNote": "Applies to this report type for this client only. Changes are recorded against your name."
   },
   "playbooks": {
     "title": "Provider playbooks",

@@ -740,3 +740,335 @@ def test_an_exhausted_budget_records_a_run_saying_so(
     assert body["run"]["outcome"] == "budget_exceeded"
     # No proposal to accept, which is what the card reads `outcome` to say.
     assert body["run"]["proposal"] is None
+
+
+# ── The machine surface, over the wire (FR-API-03/05/06) ──────────────────
+
+# What the console actually needs from these endpoints, and what the service
+# tests cannot see: that the secret comes back on the create and never on a
+# read, that the casing matches what the screens read, and that a role
+# without `integration.manage` is refused whatever the screen drew.
+
+
+@pytest.mark.django_db
+def test_issuing_a_key_returns_the_secret_once_and_never_again(operator_admin, tenant_a):
+    """FR-API-03 — the whole reason the issue flow needs its own treatment.
+
+    The create response carries the secret; every later read of the same key
+    carries only the prefix. If a list response ever grew a ``secret`` key,
+    the screen that shows it once would be showing it for ever.
+    """
+    enrol(operator_admin)
+    client = signed_in(operator_admin)
+
+    created = client.post(
+        f"/api/v1/integrations/keys?tenant={tenant_a.pk}",
+        data={"label": "SOC ingestion", "scopes": ["findings:read"]},
+        content_type="application/json",
+    )
+
+    assert created.status_code == 200, created.content
+    body = created.json()
+    assert body["secretShownOnce"] is True
+    assert body["secret"].startswith(body["prefix"])
+    assert_camel(body)
+
+    listed = client.get(f"/api/v1/integrations/keys/list?tenant={tenant_a.pk}").json()
+    row = next(k for k in listed if k["id"] == body["id"])
+    assert "secret" not in row
+    assert row["prefix"] == body["prefix"]
+
+
+@pytest.mark.django_db
+def test_an_unknown_scope_is_refused_by_name(operator_admin, tenant_a):
+    """The panel offers checkboxes; the server is what decides.
+
+    Named in the refusal because the console renders the backend's own
+    wording, and "could not create key" would send the operator looking.
+    """
+    enrol(operator_admin)
+    client = signed_in(operator_admin)
+
+    response = client.post(
+        f"/api/v1/integrations/keys?tenant={tenant_a.pk}",
+        data={"label": "Broad", "scopes": ["findings:read", "everything:write"]},
+        content_type="application/json",
+    )
+
+    assert response.status_code == 422, response.content
+    assert "everything:write" in response.json()["message"]
+
+
+@pytest.mark.django_db
+def test_an_expiry_sent_as_end_of_day_is_stored_as_that_instant(operator_admin, tenant_a):
+    """The panel offers a date; the column is a timestamp.
+
+    The action sends the last second of the chosen day in UTC. Sent as a
+    bare date it would land at midnight at the *start* of it, and a key
+    chosen to last until the 31st would stop working on the 30th.
+    """
+    enrol(operator_admin)
+    client = signed_in(operator_admin)
+
+    response = client.post(
+        f"/api/v1/integrations/keys?tenant={tenant_a.pk}",
+        data={
+            "label": "Expiring",
+            "scopes": ["findings:read"],
+            "expiresAt": "2027-03-31T23:59:59Z",
+        },
+        content_type="application/json",
+    )
+
+    assert response.status_code == 200, response.content
+    assert response.json()["expiresAt"].startswith("2027-03-31T23:59:59")
+
+
+@pytest.mark.django_db
+def test_revoking_a_key_keeps_the_row(operator_admin, tenant_a):
+    """Revoked is a status, not a deletion.
+
+    A key that vanishes from the list takes its audit trail with it, and
+    "which key was that integration using in June" is a question asked
+    after an incident rather than before.
+    """
+    enrol(operator_admin)
+    client = signed_in(operator_admin)
+
+    created = client.post(
+        f"/api/v1/integrations/keys?tenant={tenant_a.pk}",
+        data={"label": "Retiring", "scopes": ["cases:read"]},
+        content_type="application/json",
+    ).json()
+
+    revoked = client.delete(f"/api/v1/integrations/keys/{created['id']}")
+
+    assert revoked.status_code == 200, revoked.content
+    assert revoked.json()["status"] == "revoked"
+
+    listed = client.get(f"/api/v1/integrations/keys/list?tenant={tenant_a.pk}").json()
+    assert any(k["id"] == created["id"] for k in listed)
+
+
+@pytest.mark.django_db
+def test_an_analyst_may_not_issue_a_key(analyst, tenant_a):
+    """`integration.manage` is super_admin and operator_admin.
+
+    The screen refuses an analyst the page entirely, which is presentation.
+    This is the control (FR-RBAC-02).
+    """
+    enrol(analyst)
+    client = signed_in(analyst)
+
+    response = client.post(
+        f"/api/v1/integrations/keys?tenant={tenant_a.pk}",
+        data={"label": "Mine", "scopes": ["findings:read"]},
+        content_type="application/json",
+    )
+
+    assert response.status_code == 403, response.content
+
+
+@pytest.mark.django_db
+def test_a_webhook_returns_its_secret_and_the_headers_that_verify_it(
+    operator_admin, tenant_a
+):
+    """FR-API-05 — the panel shows all three together, so all three travel.
+
+    Handing an integrator a signing secret without naming the headers is how
+    they end up checking the digest and not the timestamp, which accepts a
+    captured delivery indefinitely.
+    """
+    enrol(operator_admin)
+    client = signed_in(operator_admin)
+
+    response = client.post(
+        f"/api/v1/integrations/webhooks?tenant={tenant_a.pk}",
+        data={"url": "https://soc.example.com/hooks/bp", "events": ["case.state_changed"]},
+        content_type="application/json",
+    )
+
+    assert response.status_code == 200, response.content
+    body = response.json()
+    assert body["secretShownOnce"] is True
+    assert body["secret"].startswith(body["secretPrefix"])
+    assert body["signatureHeader"] == "X-BP-Signature"
+    assert body["timestampHeader"] == "X-BP-Timestamp"
+    assert_camel(body)
+
+
+@pytest.mark.django_db
+def test_a_plaintext_endpoint_is_refused_with_its_reason(operator_admin, tenant_a):
+    """The console does not re-check this; it renders what comes back."""
+    enrol(operator_admin)
+    client = signed_in(operator_admin)
+
+    response = client.post(
+        f"/api/v1/integrations/webhooks?tenant={tenant_a.pk}",
+        data={"url": "http://soc.example.com/hooks", "events": ["case.state_changed"]},
+        content_type="application/json",
+    )
+
+    assert response.status_code == 422, response.content
+    body = response.json()
+    assert "HTTPS" in body["message"]
+    assert body["messageAr"]
+
+
+@pytest.mark.django_db
+def test_resuming_an_endpoint_clears_its_failure_count(operator_admin, tenant_a):
+    """Which is what makes the control a repair rather than a toggle.
+
+    An endpoint marked `failing` after a run of refusals has been fixed at
+    the other end; leaving the count where it was would trip it again on the
+    first flake.
+    """
+    from apps.common.context import system_context, tenant_context
+    from apps.integrations.models import WebhookEndpoint
+
+    enrol(operator_admin)
+    client = signed_in(operator_admin)
+
+    created = client.post(
+        f"/api/v1/integrations/webhooks?tenant={tenant_a.pk}",
+        data={"url": "https://soc.example.com/hooks/x", "events": ["case.state_changed"]},
+        content_type="application/json",
+    ).json()
+
+    with system_context("test fixture"), tenant_context(str(tenant_a.pk)):
+        WebhookEndpoint.objects.filter(pk=created["id"]).update(
+            status="failing", consecutive_failures=7
+        )
+
+    response = client.patch(
+        f"/api/v1/integrations/webhooks/{created['id']}",
+        data={"status": "active"},
+        content_type="application/json",
+    )
+
+    assert response.status_code == 200, response.content
+    body = response.json()
+    assert body["status"] == "active"
+    assert body["consecutiveFailures"] == 0
+
+
+@pytest.mark.django_db
+def test_the_retry_sweep_reports_what_it_attempted(operator_admin, tenant_a):
+    """It takes no endpoint id: it is a sweep across every endpoint.
+
+    Asserted here because the console puts the control over the delivery log
+    rather than in an endpoint's row, and that placement is only correct for
+    as long as this stays a sweep.
+    """
+    enrol(operator_admin)
+    client = signed_in(operator_admin)
+
+    response = client.post("/api/v1/integrations/webhooks/retry")
+
+    assert response.status_code == 200, response.content
+    assert isinstance(response.json()["attempted"], int)
+
+
+@pytest.mark.django_db
+def test_a_cef_target_is_created_and_read_back_for_that_tenant(
+    operator_admin, tenant_a, tenant_b
+):
+    """FR-API-06. Per-tenant, which is why the control is on the tenant screen.
+
+    The read-back is the point of the assertion: a collector configured for
+    one client must not appear on another's, and the list endpoint is
+    scoped by the path rather than by a filter the screen applies.
+    """
+    enrol(operator_admin)
+    client = signed_in(operator_admin)
+
+    created = client.post(
+        f"/api/v1/integrations/cef/{tenant_a.pk}",
+        data={"host": "siem.alpha.example", "port": 6514, "protocol": "tls", "isActive": True},
+        content_type="application/json",
+    )
+
+    assert created.status_code == 200, created.content
+
+    mine = client.get(f"/api/v1/integrations/cef/{tenant_a.pk}").json()
+    assert [row["host"] for row in mine] == ["siem.alpha.example"]
+    assert_camel(mine)
+
+    theirs = client.get(f"/api/v1/integrations/cef/{tenant_b.pk}").json()
+    assert theirs == []
+
+
+@pytest.mark.django_db
+def test_a_distribution_list_replaces_rather_than_appends(operator_admin, tenant_a):
+    """PUT, and the panel is pre-filled with the current list for that reason.
+
+    A second write with one address is that list now, not an addition to it,
+    which is what makes removing a departed recipient possible from the
+    same control that adds one.
+    """
+    enrol(operator_admin)
+    client = signed_in(operator_admin)
+    path = f"/api/v1/notifications/cc-lists/{tenant_a.pk}"
+
+    first = client.put(
+        path,
+        data={"reportType": "monthly", "cc": ["a@example.com", "b@example.com"], "bcc": []},
+        content_type="application/json",
+    )
+    assert first.status_code == 200, first.content
+    assert first.json()["cc"] == ["a@example.com", "b@example.com"]
+
+    second = client.put(
+        path,
+        data={"reportType": "monthly", "cc": ["a@example.com"], "bcc": ["audit@example.com"]},
+        content_type="application/json",
+    )
+
+    assert second.status_code == 200, second.content
+    assert second.json()["cc"] == ["a@example.com"]
+    assert second.json()["bcc"] == ["audit@example.com"]
+
+
+@pytest.mark.django_db
+def test_an_analyst_may_not_set_a_distribution_list(analyst, tenant_a):
+    """`cc_list.manage` is super_admin and operator_admin.
+
+    The same capability is why the client portal shows these read-only: a
+    client_admin does not hold it either, so an Edit button there would have
+    been refused on every press.
+    """
+    enrol(analyst)
+    client = signed_in(analyst)
+
+    response = client.put(
+        f"/api/v1/notifications/cc-lists/{tenant_a.pk}",
+        data={"reportType": "monthly", "cc": ["a@example.com"], "bcc": []},
+        content_type="application/json",
+    )
+
+    assert response.status_code == 403, response.content
+
+
+@pytest.mark.django_db
+def test_a_test_notification_goes_to_the_caller_and_nobody_else(
+    approver, tenant_a, mailboxes
+):
+    """It takes no recipient, deliberately.
+
+    A test notification that could be aimed at an address of your choosing
+    is a way to send mail from this platform with none of the controls the
+    real ones carry. The endpoint has no recipient field and this is the
+    test that says so.
+    """
+    enrol(approver)
+    client = signed_in(approver)
+
+    response = client.post("/api/v1/notifications/test")
+
+    assert response.status_code == 200, response.content
+
+    mine = client.get("/api/v1/notifications").json()
+    assert mine["items"], mine
+    assert mine["items"][0]["kind"] == "system"
+    # Written for the console's own bell, so the Arabic half travels too.
+    assert mine["items"][0]["titleAr"]

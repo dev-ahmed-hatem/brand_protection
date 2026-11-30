@@ -3,6 +3,9 @@ import { notFound } from "next/navigation";
 import { isLocale, makeT } from "@/i18n";
 import { NotPermitted } from "@/components/chrome/guard";
 import { can, listCcLists, listReportTemplates, listTenants } from "@/lib/data";
+import { errorMessage } from "@/lib/formResult";
+import { ActionLink } from "@/components/domain/formShell";
+import { CcListPanel } from "@/components/domain/integrationForms";
 import { fmtDate, lri } from "@/lib/format";
 import {
   Button,
@@ -54,12 +57,24 @@ export const instant = false;
 
 export default async function TemplatesPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ locale: string }>;
+  /* `?act=cc&id=<tenant>:<reportType>` names the distribution list being
+     edited — a composite because that pair is the row's identity and the
+     list itself may not exist yet as a row of its own. */
+  searchParams: Promise<{
+    act?: string;
+    id?: string;
+    error?: string;
+    m?: string;
+    mAr?: string;
+  }>;
 }) {
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
   const t = makeT(locale);
+  const query = await searchParams;
 
   /* The endpoints behind this screen each call `require('report_template.edit')` and
      refuse regardless of what is rendered — this only decides whether the
@@ -74,6 +89,17 @@ export default async function TemplatesPage({
   const templates = await listReportTemplates();
   const ccLists = await listCcLists();
   const tenants = await listTenants();
+
+  const back = `/${locale}/console/admin/templates`;
+  const panel = query.act ?? "";
+  const error = errorMessage(locale, query, t("actions.failed"));
+  const editing =
+    panel === "cc"
+      ? ccLists.find((c) => `${c.tenantId}:${c.reportType}` === query.id)
+      : undefined;
+  const editingTenant = editing
+    ? tenants.find((x) => x.id === editing.tenantId)
+    : undefined;
 
   return (
     <div className="flex flex-col gap-5">
@@ -95,6 +121,19 @@ export default async function TemplatesPage({
           </Button>
         }
       />
+
+      {editing && editingTenant ? (
+        <CcListPanel
+          list={editing}
+          tenantName={ar ? editingTenant.nameAr : editingTenant.name}
+          t={t}
+          locale={locale}
+          back={back}
+          closeHref={back}
+          error={error}
+        />
+      ) : null}
+      {error && !panel ? <Note tone="bad">{error}</Note> : null}
 
       {/* ── Templates ───────────────────────────────────────────────── */}
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
@@ -305,9 +344,11 @@ export default async function TemplatesPage({
                         )}
                       </TD>
                       <TD align="end">
-                        <Button size="sm" variant="quiet">
+                        <ActionLink
+                          href={`${back}?act=cc&id=${encodeURIComponent(`${tenant.id}:${rt}`)}`}
+                        >
                           {empty ? t("templates.addRecipient") : t("common.edit")}
-                        </Button>
+                        </ActionLink>
                       </TD>
                     </TR>
                   );

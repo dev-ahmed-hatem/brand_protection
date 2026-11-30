@@ -21,7 +21,7 @@ this file were true at the commit that last touched it.
 no mock modules left — `src/lib/mock/` is gone, and any instruction to edit
 it is out of date.
 
-**Writes: 60 of 93 mutating endpoints**, covering six slices:
+**Writes: 68 of 93 mutating endpoints**, covering seven slices:
 
 | Slice | State |
 |---|---|
@@ -31,11 +31,13 @@ it is out of date.
 | Admin & tenancy (onboarding, configuration, quotas, users) | done |
 | Assets, allowlist, suppressions, discovered inventory | done |
 | Agents (triage, investigate, proposal review) | done |
-| Integrations & settings | **not started** |
+| Integrations, SIEM, distribution lists, test notification | done |
 | Reports | **not started** |
 | Detection triggers | **not started** |
-| Notifications (read/poll/test) | **not started** |
+| Takedown playbooks | **not started** |
 | Scoring rules | **not started** |
+| Cases (bulk, saved searches) | **not started** |
+| Notifications (mark read) | **not started** |
 
 The endpoint count went from 92 to 93 because the assets slice added one:
 `POST /portal/assets/discovered/{id}/classify`. See below for why a second
@@ -141,11 +143,132 @@ Not oversights. Changing any of these back needs a reason.
 - **`POST /platform/seed-defaults`**, `escalations/expire-due`,
   `notifications/poll`, `detection/feeds/{feed}/ingest` — scheduled or
   operational jobs, not user actions. Leave them to the runner.
+- **`POST /public/cases/{ref}/confirm-remediation`** — the API-key machine
+  surface (FR-API-03), for a client automating its own confirmation. It is
+  not reachable from the console by design: the console's own confirmation
+  is `POST /portal/cases/{id}/confirm-remediation`, session authenticated,
+  and already wired.
 - **`DELETE /me/mfa-devices/{id}`** — the only `/me` endpoint with no caller.
   `TwoFactorSetting` offers "turn off" (`/me/mfa/disable`) rather than
   per-device removal; wire it when the UI offers more than one device.
 
 ---
+
+## The integrations slice, as built
+
+`frontend/src/lib/integrationActions.ts` and
+`components/domain/integrationForms.tsx`, plus one action in
+`platformActions.ts`. Five screens carry it: `console/integrations/api-keys`,
+`console/integrations/webhooks`, `console/integrations` (the registry),
+`console/admin/[tenantId]` (SIEM targets) and `console/admin/templates`
+(distribution lists). The test notification sits on `console/settings`,
+where `platformActions.ts` said the rest of this slice would land.
+
+**A secret is shown once and never travels in a URL.** Issuing a key or an
+endpoint returns a credential the server cannot produce again — it keeps a
+keyed hash and a display prefix. That secret reaches the screen through a
+short-lived httpOnly cookie (`bp_issued_credential`, 15 minutes), exactly as
+recovery codes do in `security.ts`, and for the same reason: a query string
+is written to browser history, to the next request's referrer and to every
+proxy log in between. An invitation link may travel that way because it is
+single-use and expires; a standing credential may not. The action redirects
+to `?act=issued`, the panel reads the cookie, and acknowledging deletes it —
+after which that URL renders nothing, which is the truth of the situation.
+
+The webhook panel shows the signing secret together with `X-BP-Signature`,
+`X-BP-Timestamp` and the signed material. Handing an integrator a secret and
+leaving them to discover what it signs is how they end up checking the
+digest and not the timestamp, which accepts a captured delivery for ever.
+
+**Four things are not obvious from the endpoints.**
+
+1. **Retry is a sweep, not a replay.** `POST /integrations/webhooks/retry`
+   takes no endpoint id: it re-attempts every delivery whose backoff has
+   elapsed, across all endpoints, capped at 200. The old screen had a
+   "Replay" button inside an endpoint's row, which said something the
+   endpoint does not do. It is now one control over the delivery log, with
+   the scope written next to it.
+2. **Resuming an endpoint is a repair.** `PATCH` to `active` clears
+   `consecutive_failures` server-side, so a `failing` endpoint offers Resume
+   rather than Pause: the marker means the receiver was refusing, and the
+   act after fixing it is to put the endpoint back. Leaving the count would
+   trip it again on the first flake.
+3. **A key expiry is end-of-day.** The panel offers a date; the column is a
+   timestamp. The action sends `T23:59:59Z`. Sent as a bare date it would
+   land at midnight at the *start* of the chosen day, and a key meant to
+   last until the 31st would stop working on the 30th.
+4. **SIEM targets are per-tenant**, so they live on the screen where a
+   client is configured rather than on the cross-tenant registry — the same
+   reasoning that kept the asset controls off a second cross-tenant screen.
+   `listCefTargets(tenantId)` is new in `data.ts` and takes the tenant
+   rather than defaulting to all of them: there is no pooled view of these,
+   because a collector belongs to a client.
+
+**Distribution lists are the operator half of a split already documented.**
+`cc_list.manage` is super_admin and operator_admin, which is why the portal
+shows the same lists read-only with "your account manager maintains these".
+The panel takes one textarea per list — these get pasted from an email
+thread, so commas, semicolons and newlines all separate — and the action
+refuses an entry that is not an address. The check is deliberately crude: an
+`@` with something either side and no spaces. Anything stricter rejects
+addresses that are legal and in use; anything looser lets a trailing comma
+become a recipient, and that fails silently at send time, a month later, to
+a client who did not get their report.
+
+**The test notification takes no recipient**, and that is the design. One
+that could be aimed elsewhere is a way to send mail from this platform to an
+arbitrary address with none of the controls the real ones carry. It is
+`operations.view` rather than super_admin: checking that your own alerts
+reach you is not an administrative privilege. It proves more than it looks
+like it does — `notify` writes the in-app row *and* sends through the same
+transport a takedown goes out on, so a notification that reaches the bell
+and not the inbox has located the fault.
+
+### Four dead controls removed, with the reason left on the screen
+
+Not oversights found and quietly deleted — each had no endpoint and could
+never have had one, so the screen now says so instead of drawing a button.
+
+- **Webhook row "Test"** — there is no test delivery, and there should not
+  be: a synthetic ping proves the receiver answers, not that a real delivery
+  is signed, routed and accepted. The delivery log is the evidence.
+- **Connector "Configure" / "Test" / "Retry"** on the registry — those rows
+  report adapter health, which is read from each adapter. A connector is
+  configured by the environment the platform runs in. The row now shows the
+  implementation in force (`adapters.llm.mock.MockLLMProvider`), which is
+  also what stops a green dashboard implying a live integration.
+- **SSO "Configure"** — an M3 capability that is not built.
+- **"View schema"** — the schema is real and the API serves it at
+  `/api/v1/docs`; naming the path beats a control this screen cannot route
+  to, and it is what an integrator puts in their own tooling anyway.
+
+### Two things found by wiring these
+
+**`POST /notifications/test` raised `AttributeError` for every operator.**
+`apps/comms/api.py` reached for `Tenant.unsafe` to borrow a tenant for
+attribution — an operator has none of their own and `Notification` is
+tenant-scoped. But `Tenant` is the root of the isolation hierarchy rather
+than a row inside it, so it is an ordinary model with one manager and
+`Tenant.unsafe` has never existed. The line could not have run. It is now
+`Tenant.objects.order_by("created_at").first()`, ordered so the same
+operator gets the same attribution every time rather than whichever row the
+database happened to return
+(`test_a_test_notification_goes_to_the_caller_and_nobody_else`).
+
+**The webhook status pill read "Pause".** It was labelled with
+`common.pause`, the imperative on the button, because nothing could ever be
+paused while the control did nothing. `common.paused` now exists.
+
+### Tested over the wire
+
+Thirteen cases in `tests/test_api_contract.py`: the secret present on create
+and absent from every later read, an unknown scope refused by name, the
+end-of-day expiry stored as that instant, a revoked key still listed, a
+plaintext endpoint refused with `messageAr` as well as `message`, resume
+clearing the failure count, a CEF target visible to its own tenant and not
+another's, `PUT` on a distribution list replacing rather than appending, and
+`integration.manage` / `cc_list.manage` refusing an analyst whatever the
+screen drew.
 
 ## The agents slice, as built
 
@@ -326,21 +449,6 @@ is `AbstractBaseUser` without `PermissionsMixin`. It now deletes the
 Endpoints are grouped the way the screens group them. Each line is a control
 that exists on a screen today and does nothing, unless marked otherwise.
 
-### Integrations & settings — `console/integrations/*`
-```
-POST   /integrations/keys                        issue an API key (show once)
-DELETE /integrations/keys/{id}
-POST   /integrations/webhooks
-PATCH  /integrations/webhooks/{id}
-POST   /integrations/webhooks/retry
-POST   /integrations/cef/{tenant_id}             SIEM forwarding config
-PUT    /notifications/cc-lists/{tenant_id}       operator-side distribution lists
-POST   /notifications/test                       send yourself one
-```
-The API-key issue flow needs the show-once treatment already used for recovery
-codes (`security.ts`, httpOnly cookie) — a key is a standing credential and
-must not travel in a query string the way an invitation link does.
-
 ### Reports — `console/reports`, `console/admin/templates`
 ```
 POST   /reports/generate
@@ -391,7 +499,7 @@ POST   /cases/search                             saved searches
 ```bash
 # backend
 cd backend && .venv/Scripts/python.exe manage.py runserver        # :8000
-cd backend && .venv/Scripts/python.exe -m pytest tests/ -q        # 328 passing
+cd backend && .venv/Scripts/python.exe -m pytest tests/ -q        # 341 passing
 cd backend && .venv/Scripts/python.exe -m ruff check apps/ tests/
 
 # frontend

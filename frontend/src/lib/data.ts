@@ -6,6 +6,7 @@ import type {
   Case,
   CaseState,
   CcList,
+  CefTarget,
   DiscoveredAsset,
   Escalation,
   ExportJob,
@@ -625,6 +626,16 @@ export async function listWebhookEndpoints(tenantId?: string): Promise<WebhookEn
 export async function getWebhookEndpoint(id: string): Promise<WebhookEndpoint | undefined> {
   const all = await listWebhookEndpoints();
   return all.find((w) => w.id === id);
+}
+
+/** SIEM targets for one tenant (FR-API-06).
+ *
+ *  Takes a tenant id rather than defaulting to all of them: the endpoint is
+ *  `/integrations/cef/{tenant_id}` and there is no cross-tenant view of
+ *  these, because a collector belongs to a client and the list means
+ *  nothing pooled. */
+export async function listCefTargets(tenantId: string): Promise<CefTarget[]> {
+  return get<CefTarget[]>(`/integrations/cef/${encodeURIComponent(tenantId)}`);
 }
 
 export async function listWebhookDeliveries(

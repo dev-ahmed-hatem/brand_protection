@@ -296,14 +296,29 @@ def preference_matrix(request: HttpRequest):  # type: ignore[no-untyped-def]
 
 @notifications_router.post("/test", response=Ok)
 def send_test(request: HttpRequest):  # type: ignore[no-untyped-def]
-    """Send yourself a notification, to prove the channel works end to end."""
+    """Send yourself a notification, to prove the channel works end to end.
+
+    To the caller, with no recipient parameter. A test notification that
+    could be aimed at an address of somebody's choosing is a way to send
+    mail from this platform with none of the controls the real ones carry.
+
+    An operator has no tenant of their own, and ``Notification`` is
+    tenant-scoped, so one is borrowed purely for attribution — oldest first
+    so the same operator gets the same row every time rather than whichever
+    tenant the database happened to return. The notification is the
+    caller's either way; the tenant is a required column, not an audience.
+    """
     require("operations.view")
 
     user = current_user(request)
     if not user.tenant_id:
         from apps.tenancy.models import Tenant
 
-        tenant = Tenant.unsafe.first()
+        # `objects`, not `unsafe`: Tenant is the root of the isolation
+        # hierarchy rather than a row inside it, so it is an ordinary model
+        # with one manager. `Tenant.unsafe` never existed and this line
+        # raised AttributeError for every operator who pressed the button.
+        tenant = Tenant.objects.order_by("created_at").first()
         tenant_id = str(tenant.pk) if tenant else None
     else:
         tenant_id = str(user.tenant_id)

@@ -8,10 +8,16 @@ import {
   listWebhookDeliveries,
   listWebhookEndpoints,
 } from "@/lib/data";
+import { errorMessage } from "@/lib/formResult";
 import { fmtDate, fmtDateTime, fmtNum, lri, relative } from "@/lib/format";
 import { WEBHOOK_EVENTS } from "@/lib/types";
+import { issuedCredentialOnce, setWebhookStatusAction, retryDeliveriesAction } from "@/lib/integrationActions";
+import { ActionButton, ActionLink } from "@/components/domain/formShell";
 import {
-  Button,
+  IssuedCredentialPanel,
+  NewWebhookPanel,
+} from "@/components/domain/integrationForms";
+import {
   Card,
   CardBody,
   CardHead,
@@ -30,7 +36,7 @@ import {
   TableWrap,
   TenantMark,
 } from "@/components/ui/primitives";
-import { IconPlus, IconRetry } from "@/components/chrome/icons";
+import { IconPlus } from "@/components/chrome/icons";
 
 /* Outbound webhooks (FR-API-05) and the delivery log.
  *
@@ -57,12 +63,23 @@ export const instant = false;
 
 export default async function WebhooksPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ locale: string }>;
+  /* `?act=` names the open panel; `?error=&m=&mAr=` carries a refusal back
+     from the action that produced it. URL state rather than client state,
+     the same as everywhere else in this product. */
+  searchParams: Promise<{
+    act?: string;
+    error?: string;
+    m?: string;
+    mAr?: string;
+  }>;
 }) {
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
   const t = makeT(locale);
+  const query = await searchParams;
 
   /* The endpoints behind this screen each call `require('integration.manage')` and
      refuse regardless of what is rendered — this only decides whether the
@@ -79,6 +96,14 @@ export default async function WebhooksPage({
   const tenants = await listTenants();
   const endpointOf = (id: string) => endpoints.find((e) => e.id === id)!;
 
+  const back = `/${locale}/console/integrations/webhooks`;
+  const panel = query.act ?? "";
+  const error = errorMessage(locale, query, t("actions.failed"));
+
+  /* Read only while the panel that shows it is open: one sight of a signing
+     secret the server keeps encrypted and will not hand back. */
+  const issued = panel === "issued" ? await issuedCredentialOnce() : null;
+
   return (
     <div className="flex flex-col gap-5">
       <nav className="flex items-center gap-1.5 text-body text-ink-3">
@@ -93,12 +118,27 @@ export default async function WebhooksPage({
         title={t("integrations.webhooksTitle")}
         caption={t("integrations.webhooksSubtitle")}
         trailing={
-          <Button variant="primary" size="sm">
+          <ActionLink href={`${back}?act=new-endpoint`} variant="primary">
             <IconPlus className="size-4" />
             {t("integrations.newEndpoint")}
-          </Button>
+          </ActionLink>
         }
       />
+
+      {panel === "new-endpoint" ? (
+        <NewWebhookPanel
+          tenants={tenants}
+          t={t}
+          locale={locale}
+          back={back}
+          closeHref={back}
+          error={error}
+        />
+      ) : null}
+      {issued ? (
+        <IssuedCredentialPanel issued={issued} t={t} locale={locale} back={back} />
+      ) : null}
+      {error && !panel ? <Note tone="bad">{error}</Note> : null}
 
       {/* ── Endpoints ────────────────────────────────────────────────── */}
       <Card>
@@ -124,7 +164,10 @@ export default async function WebhooksPage({
                           e.status === "active"
                             ? t("common.enabled")
                             : e.status === "paused"
-                              ? t("common.pause")
+                              /* The state, not the verb. `common.pause`
+                                 is the button; reachable only now that the
+                                 button works, the pill read "Pause". */
+                              ? t("common.paused")
                               : t("integrations.outcomes.failed")
                         }
                       />
@@ -194,19 +237,35 @@ export default async function WebhooksPage({
                         {fmtNum(e.consecutiveFailures, locale)}
                       </Num>
                     ) : null}
-                    <div className="flex flex-wrap gap-1.5">
-                      <Button size="sm" variant="quiet">
-                        {t("common.test")}
-                      </Button>
-                      {e.status === "failing" ? (
-                        <Button size="sm" variant="subtle">
-                          <IconRetry className="size-4" />
-                          {t("integrations.replay")}
-                        </Button>
-                      ) : (
-                        <Button size="sm" variant="quiet">
-                          {e.status === "paused" ? t("common.resume") : t("common.pause")}
-                        </Button>
+                    {/* The only per-endpoint write there is. Replaying is
+                        a sweep across every endpoint, so it sits over the
+                        delivery log instead of in a row — see the note
+                        there.
+
+                        `failing` resumes rather than pauses: the marker
+                        means the receiver was refusing, and the act after
+                        fixing it is to put the endpoint back, which clears
+                        the consecutive-failure count server-side. */}
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+                      <ActionButton
+                        action={setWebhookStatusAction}
+                        fields={{
+                          endpointId: e.id,
+                          status: e.status === "active" ? "paused" : "active",
+                        }}
+                        locale={locale}
+                        back={back}
+                        label={
+                          e.status === "active"
+                            ? t("integrations.pauseEndpoint")
+                            : t("integrations.resumeEndpoint")
+                        }
+                        variant={e.status === "active" ? "quiet" : "subtle"}
+                      />
+                      {e.status === "active" ? null : (
+                        <span className="text-meta leading-snug text-ink-3">
+                          {t("integrations.resumeHint")}
+                        </span>
                       )}
                     </div>
                   </div>
@@ -215,11 +274,32 @@ export default async function WebhooksPage({
             })}
           </ul>
         </CardBody>
+        <CardBody className="border-t border-border-subtle px-5 py-4">
+          {/* There was a "Test" button here. There is no endpoint behind it
+              and there should not be: a synthetic ping proves the receiver
+              answers, not that a real delivery is signed, routed and
+              accepted. The delivery log is the evidence. */}
+          <Note tone="neutral">{t("integrations.noTestEndpoint")}</Note>
+        </CardBody>
       </Card>
 
       {/* ── Delivery log ─────────────────────────────────────────────── */}
       <Card>
-        <CardHead title={t("integrations.deliveryLog")} dense />
+        <CardHead
+          title={t("integrations.deliveryLog")}
+          caption={t("integrations.retryDueHint")}
+          dense
+          trailing={
+            <ActionButton
+              action={retryDeliveriesAction}
+              fields={{}}
+              locale={locale}
+              back={back}
+              label={t("integrations.retryDue")}
+              variant="subtle"
+            />
+          }
+        />
         <CardBody pad={false} className="px-2 py-2">
           <TableWrap minWidth="1040px">
             <thead>

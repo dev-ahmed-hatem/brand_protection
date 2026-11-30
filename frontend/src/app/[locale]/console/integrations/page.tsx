@@ -7,7 +7,6 @@ import { makeHref, toggleInList, type RawParams } from "@/lib/tableState";
 import { fmtDateTime, fmtNum, fmtPct, relative } from "@/lib/format";
 import type { Integration } from "@/lib/types";
 import {
-  Button,
   Card,
   CardBody,
   CardHead,
@@ -174,10 +173,16 @@ export default async function IntegrationsPage({
             </div>
             <p className="text-body leading-relaxed text-ink-3">{t("integrations.apiHint")}</p>
             <p className="text-body leading-relaxed text-ink-3">{t("integrations.openApiHint")}</p>
-            <Button size="sm" className="self-start">
-              <IconExternal className="size-4" />
-              {t("integrations.viewSchema")}
-            </Button>
+            {/* Was a button that went nowhere. The schema is real and the
+                API serves it; naming the path is more use than a control
+                this screen cannot route to, and it is the path an
+                integrator puts in their own tooling anyway. */}
+            <p className="flex items-baseline gap-2 text-body leading-relaxed text-ink-3">
+              <IconExternal className="size-4 shrink-0 translate-y-0.5 text-ink-3" />
+              <span>
+                {t("integrations.schemaHint")}
+              </span>
+            </p>
           </CardBody>
         </Card>
 
@@ -320,31 +325,26 @@ export default async function IntegrationsPage({
                   ) : (
                     <span className="text-meta text-muted">{t("integrations.noQuota")}</span>
                   )}
-                  <div className="flex flex-wrap gap-1.5">
-                    {i.status === "not_configured" ? (
-                      <Button size="sm" variant="subtle">
-                        {t("common.configure")}
-                      </Button>
-                    ) : (
-                      <>
-                        <Button size="sm" variant="quiet">
-                          {t("common.test")}
-                        </Button>
-                        {i.status !== "available" ? (
-                          <Button size="sm" variant="quiet">
-                            <IconRetry className="size-4" />
-                            {t("common.retry")}
-                          </Button>
-                        ) : null}
-                      </>
-                    )}
-                  </div>
+                  {/* Three buttons stood here — configure, test, retry —
+                      and there is no endpoint behind any of them, because a
+                      connector is configured by the environment the
+                      platform runs in rather than from a web page. What the
+                      row can honestly show is which implementation is in
+                      force, which is also what stops a green dashboard
+                      implying a live integration. */}
+                  {i.adapter ? (
+                    <span className="ident text-micro leading-snug text-ink-3" dir="ltr">
+                      {i.adapter}
+                    </span>
+                  ) : null}
                 </div>
               </li>
             ))}
           </ul>
         </CardBody>
       </Card>
+
+      <Note tone="neutral">{t("integrations.connectorNote")}</Note>
 
       {/* ── SIEM and SSO, the two not-configured ones ────────────────── */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
@@ -373,9 +373,10 @@ export default async function IntegrationsPage({
           />
           <CardBody className="flex flex-col gap-3 px-5 py-4">
             <p className="text-body leading-relaxed text-ink-2">{t("integrations.ssoHint")}</p>
-            <Button size="sm" className="self-start">
-              {t("common.configure")}
-            </Button>
+            {/* No configure control, because there is nothing to configure
+                yet and a button that explains itself only after being
+                pressed is worse than a sentence. */}
+            <Note tone="neutral">{t("integrations.ssoNote")}</Note>
           </CardBody>
         </Card>
       </div>

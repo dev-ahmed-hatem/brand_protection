@@ -603,6 +603,24 @@ export interface WebhookDelivery {
   nextRetryAt?: string;
 }
 
+/** A SIEM forwarding target for one tenant (FR-API-06).
+ *
+ *  Per-tenant rather than platform-wide: a client's events go to a client's
+ *  collector, and there is no shared one to fall back to. */
+export interface CefTarget {
+  id: string;
+  host: string;
+  port: number;
+  protocol: "tls" | "tcp" | "udp";
+  isActive: boolean;
+  lastSentAt: string | null;
+  lastError: string | null;
+  /** Rolling 24h counters, which is what separates a quiet collector from
+   *  an unreachable one. */
+  sent24h: number;
+  failed24h: number;
+}
+
 /** A configured external dependency, carrying the health an operator needs
  *  to tell "nothing to report" from "nothing arriving" (FR-API-07). */
 export interface Integration {
