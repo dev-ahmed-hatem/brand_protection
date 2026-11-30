@@ -18,7 +18,9 @@ import type {
   PlatformSettings,
   PlatformUser,
   ProviderPlaybook,
+  ReportDetail,
   ReportInstance,
+  ReportSection,
   TakedownDraft,
   Role,
   ScanRun,
@@ -291,9 +293,45 @@ export async function listReports(tenantId?: string): Promise<ReportInstance[]> 
   return get<ReportInstance[]>("/reports", { tenant: tenantId });
 }
 
-export async function getReport(id: string): Promise<ReportInstance | undefined> {
-  const found = await getOrNull<ReportInstance>(`/reports/${encodeURIComponent(id)}`);
+/** One report, with its artefacts and every earlier version of the same name.
+ *
+ * A separate read from `listReports` because the artefact hashes and byte
+ * sizes are what a download is chosen from, and the version history is the
+ * evidence that a correction was a new version rather than an edit
+ * (AC-M1-07). Neither belongs on forty rows of a table. */
+export async function getReport(id: string): Promise<ReportDetail | undefined> {
+  const found = await getOrNull<ReportDetail>(`/reports/${encodeURIComponent(id)}`);
   return found ?? undefined;
+}
+
+/** The sections a newly created template starts with.
+ *
+ * Read rather than hard-coded, so the panel that creates a template shows
+ * what the server will actually put in it — including which sections are
+ * locked, which is the part a new template's author needs to know. */
+export async function reportDefaultSections(): Promise<ReportSection[]> {
+  return get<ReportSection[]>("/reports/templates/default-sections");
+}
+
+/** The path a report artefact is downloaded from.
+ *
+ * A plain link to the same-origin API proxy, not a server action: this is a
+ * read, it returns a file rather than a page, and `Content-Disposition`
+ * on the response is what makes the browser save it. Going through the
+ * proxy keeps the session cookie first-party, exactly as every other call
+ * from the browser does.
+ *
+ * The endpoint verifies the artefact against the hash it was issued with
+ * before serving a byte of it, so a link that works is also a statement
+ * that the file is the one that was issued. */
+export function reportDownloadHref(id: string, format: string): string {
+  return `/api/v1/reports/${encodeURIComponent(id)}/download/${encodeURIComponent(format)}`;
+}
+
+/** The same, for a findings export (FR-FDB-04). The link is time-limited
+ *  server-side; `downloadable` on the job says whether it still works. */
+export function exportDownloadHref(id: string): string {
+  return `/api/v1/reports/exports/${encodeURIComponent(id)}/download`;
 }
 
 export async function listDiscoveredAssets(tenantId: string): Promise<DiscoveredAsset[]> {
@@ -747,13 +785,7 @@ export interface ReportTemplateRow {
   assignedTo: string[];
   mode: string;
   languages: Array<"en" | "ar">;
-  sections: Array<{
-    id: string;
-    label: string;
-    labelAr: string;
-    included: boolean;
-    locked?: boolean;
-  }>;
+  sections: ReportSection[];
   updatedBy: string | null;
   updatedAt: string;
   status: "published" | "draft";

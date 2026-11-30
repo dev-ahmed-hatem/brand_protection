@@ -2,18 +2,27 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { isLocale, makeT } from "@/i18n";
 import { NotPermitted } from "@/components/chrome/guard";
-import { can, listCcLists, listReportTemplates, listTenants } from "@/lib/data";
+import {
+  can,
+  listCcLists,
+  listReportTemplates,
+  listTenants,
+  reportDefaultSections,
+} from "@/lib/data";
 import { errorMessage } from "@/lib/formResult";
 import { ActionLink } from "@/components/domain/formShell";
 import { CcListPanel } from "@/components/domain/integrationForms";
-import { fmtDate, lri } from "@/lib/format";
 import {
-  Button,
+  AssignTemplatePanel,
+  NewTemplatePanel,
+  TemplateVersionForm,
+} from "@/components/domain/reportForms";
+import { fmtDate } from "@/lib/format";
+import {
   Card,
   CardBody,
   CardHead,
   Chevron,
-  cn,
   DateText,
   Note,
   SectionHead,
@@ -24,28 +33,34 @@ import {
   TR,
   TableWrap,
   TenantMark,
-  Toggle,
 } from "@/components/ui/primitives";
-import { IconLock, IconMail, IconPlus, IconTemplate } from "@/components/chrome/icons";
+import { IconMail, IconPlus, IconTemplate } from "@/components/chrome/icons";
 
 /* Report templates (FR-ADM-04) and distribution lists (FR-ADM-05, FR-COM-04).
  *
- * The versioning behaviour is the part worth demonstrating. `tpl-monthly`
- * is published at 4.2 and assigned to three tenants; `tpl-monthly-v5` is
- * the same template as an unassigned draft. Publishing it does not rewrite
- * the reports already issued from 4.2 — an issued report records the
- * template version that produced it, and a correction is a new report
- * version rather than an edit. That is why a draft cannot be assigned.
+ * The versioning behaviour is the part worth demonstrating, and it is why
+ * there is no Edit control on a template. A template's content changes by
+ * *publishing a new version* of it: the version is immutable, an issued
+ * report records the version that produced it, and publishing 4.3 does not
+ * rewrite the reports already issued from 4.2 (AC-M1-07). So the card is
+ * the form — tick the sections, publish the version — and the only other
+ * decisions are which clients it applies to and whether to create another.
  *
- * Two sections are locked on every template and say so: the cover (period
- * and scope) and the integrity statement (hash provenance). A report that
- * cannot state its own period or where its hashes came from is not
- * evidence, so neither is a per-template choice.
+ * Three sections are locked on every template and say so: the cover (period
+ * and scope), the evidence manifest, and the methodology note. A report that
+ * cannot state its own period, where its hashes came from, or what it did
+ * not look at is not evidence, so none of the three is a per-template
+ * choice. The server forces them back on when a version is written, which is
+ * why they are drawn as statements rather than as cleared checkboxes.
  *
- * The Saafi row in the distribution table has no recipients at all. It is
- * shown as an empty state rather than silently defaulting to the primary
- * contact, because a silent default is exactly how a report reaches the
- * wrong inbox.
+ * A draft is not assignable, and that is now the server's rule rather than
+ * this screen's claim: `template_for` only ever picks a published template,
+ * so assigning a draft would record an intention the generator cannot act
+ * on. The endpoint refuses it.
+ *
+ * A distribution row with no recipients at all is shown as an empty state
+ * rather than silently defaulting to the primary contact, because a silent
+ * default is exactly how a report reaches the wrong inbox.
  */
 
 const REPORT_TYPES = ["monthly", "quarterly", "incident", "takedown_update"] as const;
@@ -100,6 +115,14 @@ export default async function TemplatesPage({
   const editingTenant = editing
     ? tenants.find((x) => x.id === editing.tenantId)
     : undefined;
+  const assigning =
+    panel === "assign" ? templates.find((tpl) => tpl.id === query.id) : undefined;
+
+  /* Only read when the panel that shows them is open. It is the one read on
+     this screen that nothing else needs, and the sections a *new* template
+     starts with are the server's list rather than a copy here — a copy would
+     eventually describe a template the server does not create. */
+  const defaults = panel === "template-new" ? await reportDefaultSections() : [];
 
   return (
     <div className="flex flex-col gap-5">
@@ -115,13 +138,34 @@ export default async function TemplatesPage({
         title={t("templates.title")}
         caption={t("templates.subtitle")}
         trailing={
-          <Button variant="primary" size="sm">
+          <ActionLink href={`${back}?act=template-new`} variant="primary">
             <IconPlus className="size-4" />
             {t("templates.newTemplate")}
-          </Button>
+          </ActionLink>
         }
       />
 
+      {panel === "template-new" ? (
+        <NewTemplatePanel
+          sections={defaults}
+          t={t}
+          locale={locale}
+          back={back}
+          closeHref={back}
+          error={error}
+        />
+      ) : null}
+      {assigning ? (
+        <AssignTemplatePanel
+          template={assigning}
+          tenants={tenants}
+          t={t}
+          locale={locale}
+          back={back}
+          closeHref={back}
+          error={error}
+        />
+      ) : null}
       {editing && editingTenant ? (
         <CcListPanel
           list={editing}
@@ -157,9 +201,12 @@ export default async function TemplatesPage({
                   </span>
                 }
                 trailing={
+                  /* Published, not "issued": a report is issued, a
+                     template is published, and the two words mean
+                     different things everywhere else on this screen. */
                   <StatusPill
                     tone={isDraft ? "idle" : "ok"}
-                    label={isDraft ? t("reports.draft") : t("reports.issued")}
+                    label={isDraft ? t("templates.draft") : t("templates.published")}
                   />
                 }
               />
@@ -183,76 +230,48 @@ export default async function TemplatesPage({
                   </span>
                 </div>
 
-                {/* Sections. Two are locked on every template. */}
-                <div className="flex flex-col gap-1.5">
-                  <span className="label">{t("templates.sections")}</span>
-                  <ul className="flex flex-col">
-                    {tpl.sections.map((sec) => (
-                      <li
-                        key={sec.id}
-                        className="flex items-center gap-2.5 border-b border-border-subtle py-2 last:border-0"
-                      >
-                        <span
-                          className={cn(
-                            "min-w-0 flex-1 truncate text-body",
-                            sec.included ? "text-ink" : "text-muted",
-                          )}
-                        >
-                          {ar ? sec.labelAr : sec.label}
-                        </span>
-                        {sec.locked ? (
-                          <span
-                            className="flex shrink-0 items-center gap-1.5 text-meta font-medium text-med-ink"
-                            title={lri(t("templates.sectionsHint"))}
-                          >
-                            <IconLock className="size-3.5" />
-                            {t("common.required")}
-                          </span>
-                        ) : (
-                          <Toggle
-                            on={sec.included}
-                            label={`${ar ? sec.labelAr : sec.label}`}
-                          />
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
+                {/* The sections, as the form that publishes the next
+                    version. Three of them are locked on every template and
+                    are drawn as statements: the server forces them back on
+                    when it writes the version, so a checkbox that could be
+                    cleared would be a control that lies. */}
+                <TemplateVersionForm template={tpl} t={t} locale={locale} back={back} />
 
-                <div className="flex flex-col gap-1.5">
+                <div className="flex flex-col gap-1.5 border-t border-border-subtle pt-3">
                   <span className="label">{t("templates.assignedTo")}</span>
-                  {assigned.length ? (
-                    <ul className="flex flex-wrap gap-2">
-                      {assigned.map((x) => (
-                        <li key={x.id} className="flex items-center gap-1.5">
-                          <TenantMark mark={x.mark} accent={x.accent} size="sm" />
-                          <span className="text-body text-ink-2">{x.shortName}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <span className="text-body text-muted">{t("templates.unassigned")}</span>
-                  )}
+                  <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                    {assigned.length ? (
+                      <ul className="flex flex-wrap gap-2">
+                        {assigned.map((x) => (
+                          <li key={x.id} className="flex items-center gap-1.5">
+                            <TenantMark mark={x.mark} accent={x.accent} size="sm" />
+                            <span className="text-body text-ink-2">{x.shortName}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <span className="text-body text-muted">{t("templates.unassigned")}</span>
+                    )}
+                    {/* A draft has no published version to render from, so
+                        assigning it is refused by the endpoint. Drawn as the
+                        reason rather than as a disabled button. */}
+                    {isDraft ? null : (
+                      <ActionLink href={`${back}?act=assign&id=${encodeURIComponent(tpl.id)}`}>
+                        {assigned.length ? t("common.edit") : t("templates.assign")}
+                      </ActionLink>
+                    )}
+                  </div>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-border-subtle pt-3">
-                  <span className="text-meta text-ink-3">
-                    {t("common.updatedBy")} {tpl.updatedBy} ·{" "}
-                    <DateText>{fmtDate(tpl.updatedAt, locale)}</DateText>
-                  </span>
-                  <span className="flex gap-1.5">
-                    <Button size="sm" variant="quiet">
-                      {t("templates.preview")}
-                    </Button>
-                    {isDraft ? (
-                      <Button size="sm" variant="primary">
-                        {t("templates.publish")}
-                      </Button>
-                    ) : (
-                      <Button size="sm">{t("common.edit")}</Button>
-                    )}
-                  </span>
-                </div>
+                {/* A template seeded or published by a management command
+                    has no person against it, and "Updated by None" reads as
+                    a bug. The date is the part that is always true. */}
+                <span className="text-meta text-ink-3">
+                  {tpl.updatedBy
+                    ? `${t("common.updatedBy")} ${tpl.updatedBy} · `
+                    : `${t("common.updated")} · `}
+                  <DateText>{fmtDate(tpl.updatedAt, locale)}</DateText>
+                </span>
 
                 {isDraft ? <Note tone="warn">{t("templates.draftNote")}</Note> : null}
               </CardBody>
@@ -261,8 +280,9 @@ export default async function TemplatesPage({
         })}
       </div>
 
-      <Note tone="accent">{t("templates.previewHint")}</Note>
+      <Note tone="accent">{t("templates.renderHint")}</Note>
       <Note tone="neutral">{t("templates.sectionsHint")}</Note>
+      <Note tone="warn">{t("templates.versionNote")}</Note>
 
       {/* ── Distribution lists ──────────────────────────────────────── */}
       <Card>

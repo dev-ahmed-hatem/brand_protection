@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 from typing import Any
+from urllib.parse import quote
 
 from django.http import HttpRequest, HttpResponse
 
@@ -25,6 +26,29 @@ _CONTENT_TYPES = {
     "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     "json": "application/json",
 }
+
+
+def _disposition(filename: str) -> str:
+    """``Content-Disposition`` for a filename that may not be ASCII.
+
+    A report is named by the operator and half of them are Arabic. Put
+    straight into ``filename="…"`` that name makes the header non-ASCII,
+    and Django re-encodes the whole value as an RFC 2047 encoded word —
+    which is correct for mail and wrong here, because no browser decodes
+    one in this header. The file then saves as ``=?utf-8?q?…?=``.
+
+    RFC 6266 is what browsers actually implement: an ASCII ``filename`` for
+    anything that does not understand the rest, and ``filename*`` carrying
+    the real name percent-encoded.
+    """
+    fallback = (
+        filename.encode("ascii", "replace")
+        .decode("ascii")
+        .replace("?", "_")
+        .replace('"', "")
+        .replace("\\", "")
+    )
+    return f"attachment; filename=\"{fallback}\"; filename*=UTF-8''{quote(filename, safe='')}"
 
 
 class GenerateIn(CamelSchema):
@@ -64,6 +88,7 @@ class AssignIn(CamelSchema):
 def report_out(instance: ReportInstance) -> dict[str, Any]:
     """Mirrors ReportInstance in frontend/src/lib/types.ts."""
     version = instance.template_version
+    sent = services.publication_of(instance)
     return {
         "id": str(instance.pk),
         "name": instance.name,
@@ -88,6 +113,18 @@ def report_out(instance: ReportInstance) -> dict[str, Any]:
         # FR-CAP-03: a report that cites evidence which no longer verifies
         # must say so rather than being presented as clean.
         "evidenceVerified": instance.evidence_verified,
+        # Publication, read off the correspondence it produced rather than
+        # from a flag of its own. An issued report is never re-sent, so the
+        # console needs to know whether this one already went out — and
+        # whether it actually arrived, which is a different question.
+        "publishedAt": sent.at if sent else None,
+        "recipientCount": len(sent.to_addresses or []) if sent else 0,
+        "ccCount": (len(sent.cc_addresses or []) + len(sent.bcc_addresses or [])) if sent else 0,
+        "deliveryStatus": sent.delivery_status if sent else None,
+        "deliveryError": (sent.delivery_error or None) if sent else None,
+        # True when it went through the mock transport. Demo correspondence
+        # is never presented as a real delivery to a client.
+        "deliverySandbox": sent.sandbox if sent else None,
     }
 
 
@@ -153,6 +190,8 @@ def get_report(request: HttpRequest, instance_id: str):  # type: ignore[no-untyp
                 )
                 .filter(name=instance.name)
                 .exclude(pk=instance.pk)
+                .select_related("generated_by", "template_version__template")
+                .prefetch_related("artifacts", "messages")
                 .order_by("-version_number")
             ],
         }
@@ -195,7 +234,7 @@ def download(request: HttpRequest, instance_id: str, fmt: str) -> HttpResponse:
         response = HttpResponse(
             payload, content_type=_CONTENT_TYPES.get(fmt, "application/octet-stream")
         )
-        response["Content-Disposition"] = f'attachment; filename="{filename}"'
+        response["Content-Disposition"] = _disposition(filename)
         response["X-Content-Type-Options"] = "nosniff"
         return response
 
@@ -209,9 +248,13 @@ def publish(request: HttpRequest, instance_id: str, payload: PublishIn):  # type
         instance = _load(instance_id)
 
     with tenant_context(str(instance.tenant_id)):
-        return report_out(
-            services.publish(_load(instance_id), recipients=payload.recipients)
-        )
+        services.publish(_load(instance_id), recipients=payload.recipients)
+        # Re-read rather than serialising the instance that was just
+        # published. `publication_of` answers from the prefetched `messages`
+        # relation, and the row publication writes lands after that cache was
+        # filled — so the publish response would have come back saying the
+        # report had never been sent.
+        return report_out(_load(instance_id))
 
 
 # ── Templates (FR-ADM-04) ─────────────────────────────────────────────────
@@ -349,7 +392,7 @@ def download_export(request: HttpRequest, job_id: str) -> HttpResponse:
         response = HttpResponse(
             payload, content_type=_CONTENT_TYPES.get(job.fmt, "application/octet-stream")
         )
-        response["Content-Disposition"] = f'attachment; filename="{filename}"'
+        response["Content-Disposition"] = _disposition(filename)
         response["X-Content-Type-Options"] = "nosniff"
         return response
 

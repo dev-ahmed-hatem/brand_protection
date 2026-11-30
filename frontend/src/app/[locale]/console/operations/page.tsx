@@ -3,6 +3,7 @@ import { isLocale, makeT } from "@/i18n";
 import { NotPermitted } from "@/components/chrome/guard";
 import {
   can,
+  exportDownloadHref,
   listExportJobs,
   listSuppressions,
   listTenantQueues,
@@ -373,11 +374,29 @@ export default async function OperationsPage({
                             label={t(`operations.jobStates.${j.status}`)}
                           />
                           {j.status === "running" ? (
-                            <Meter value={j.progress} tone="accent" label={t("reports.progress")} />
+                            /* `progress` is 0-100; Meter's default max is 1,
+                               so without this any value at all drew a full
+                               bar. */
+                            <Meter
+                              value={j.progress}
+                              max={100}
+                              tone="accent"
+                              label={t("reports.progress")}
+                            />
                           ) : null}
                           {/* A time-limited link that has lapsed says so.
                               An export whose link silently stopped working
                               is a support ticket. */}
+                          {/* No retry control: an export is re-*requested*
+                              from the findings screen with its filters, and
+                              there is no endpoint that repeats this job. The
+                              reason it failed is the useful thing, and it
+                              says whether asking again would help. */}
+                          {j.error ? (
+                            <span className="text-meta leading-snug text-crit-ink">
+                              {j.error}
+                            </span>
+                          ) : null}
                           {j.expiresAt ? (
                             <span
                               className={cn(
@@ -394,14 +413,21 @@ export default async function OperationsPage({
                         </span>
                       </TD>
                       <TD align="end">
-                        {j.status === "ready" ? (
-                          <Button size="sm" variant="quiet">
+                        {/* `downloadable` is the server's answer, not
+                            `status === "ready"`: the link expires against
+                            the server's clock and a row read a minute ago
+                            may already have lapsed. A link rather than a
+                            button, because the response is a file. */}
+                        {j.downloadable ? (
+                          <a
+                            href={exportDownloadHref(j.id)}
+                            download
+                            title={lri(t("common.download"))}
+                            className="tap press t-fast inline-flex size-7 items-center justify-center rounded-sm border border-border bg-surface text-ink shadow-xs hover:border-border-strong hover:bg-sunken"
+                          >
                             <IconDownload className="size-4" />
-                          </Button>
-                        ) : j.status === "failed" ? (
-                          <Button size="sm" variant="quiet">
-                            <IconRetry className="size-4" />
-                          </Button>
+                            <span className="sr-only">{t("common.download")}</span>
+                          </a>
                         ) : (
                           <span className="text-meta text-muted">—</span>
                         )}

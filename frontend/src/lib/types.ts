@@ -360,6 +360,21 @@ export interface ScanRun {
   source: DetectionSource;
 }
 
+export type ReportFormat = "pdf" | "csv" | "xlsx";
+
+/** One section of a report template.
+ *
+ * `locked` sections cannot be removed and the server forces them back on
+ * before writing a version: a report that can drop its own evidence
+ * manifest or methodology note is not one a client can rely on. */
+export interface ReportSection {
+  id: string;
+  label: string;
+  labelAr: string;
+  included: boolean;
+  locked?: boolean;
+}
+
 export interface ReportInstance {
   id: string;
   name: string;
@@ -372,12 +387,47 @@ export interface ReportInstance {
   templateVersion: string;
   generatedBy: string;
   generatedAt: string;
+  issuedAt: string | null;
   sha256: string;
-  status: "issued" | "superseded" | "generating";
+  status: "issued" | "superseded" | "generating" | "failed";
   progress?: number;
   language: "en" | "ar";
   pages: number;
-  formats: Array<"pdf" | "csv" | "xlsx">;
+  formats: ReportFormat[];
+  /** The version that replaced this one, if any (AC-M1-07). */
+  supersededBy: string | null;
+  /** Cases the report covers, frozen at generation. */
+  coveredCases: number;
+  /** FR-CAP-03 — false when a cited evidence object no longer verifies.
+   *  A report in that state is not presented as clean. */
+  evidenceVerified: boolean;
+  /** Publication, read off the correspondence it produced. `publishedAt` is
+   *  null until it goes out; an issued report is never re-sent, so this is
+   *  what decides whether the control is offered at all. */
+  publishedAt: string | null;
+  recipientCount: number;
+  /** cc and bcc from the distribution list, which the operator does not
+   *  choose at the moment of sending. */
+  ccCount: number;
+  deliveryStatus: string | null;
+  deliveryError: string | null;
+  /** True when it went through the mock transport. */
+  deliverySandbox: boolean | null;
+}
+
+/** One output file of one report (`GET /reports/{id}`). */
+export interface ReportArtifact {
+  id: string;
+  format: ReportFormat;
+  byteSize: number;
+  sha256: string;
+  createdAt: string;
+}
+
+/** A report with its artefacts and every earlier version of the same name. */
+export interface ReportDetail extends ReportInstance {
+  artifacts: ReportArtifact[];
+  history: ReportInstance[];
 }
 
 export interface DiscoveredAsset {
@@ -803,6 +853,12 @@ export interface ExportJob {
   /** Download links are time-limited (FR-FDB-04). */
   expiresAt: string | null;
   sha256: string | null;
+  /** Ready *and* not yet lapsed. Decided server-side, because the clock the
+   *  link expires against is the server's. */
+  downloadable: boolean;
+  /** Why it failed, when it did. Shown instead of a retry control: the
+   *  reason is what tells an operator whether retrying would help. */
+  error: string | null;
 }
 
 /** Suppressed false positive (FR-AST-04). */

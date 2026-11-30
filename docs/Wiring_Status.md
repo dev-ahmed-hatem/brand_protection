@@ -21,7 +21,7 @@ this file were true at the commit that last touched it.
 no mock modules left — `src/lib/mock/` is gone, and any instruction to edit
 it is out of date.
 
-**Writes: 68 of 93 mutating endpoints**, covering seven slices:
+**Writes: 73 of 93 mutating endpoints**, covering eight slices:
 
 | Slice | State |
 |---|---|
@@ -32,7 +32,7 @@ it is out of date.
 | Assets, allowlist, suppressions, discovered inventory | done |
 | Agents (triage, investigate, proposal review) | done |
 | Integrations, SIEM, distribution lists, test notification | done |
-| Reports | **not started** |
+| Reports, templates, downloads | done |
 | Detection triggers | **not started** |
 | Takedown playbooks | **not started** |
 | Scoring rules | **not started** |
@@ -42,7 +42,13 @@ it is out of date.
 The endpoint count went from 92 to 93 because the assets slice added one:
 `POST /portal/assets/discovered/{id}/classify`. See below for why a second
 endpoint for the same act is not duplication. The agents slice added none —
-all three endpoints already existed and had nothing calling them.
+all three endpoints already existed and had nothing calling them, and
+neither did the reports slice.
+
+The count is of *mutating* endpoints, which is why the reports slice moved
+it by five while wiring eight controls: the three download links it also
+connected are GETs that return a file, and a server action cannot hand a
+browser one. They are `<a download>` through the same-origin API proxy.
 
 No screen claims to be inert any more: `common.unsavedHint` — "This is a
 demonstration build… nothing here saves" — has been removed from the
@@ -123,6 +129,13 @@ leaking into the API.
   endpoint for the same act requires `asset.configure`, which no tenant user
   holds, so the portal control FR-POR-06 asks for would have been refused on
   every press. See "A second classify endpoint" below.
+- `apps/reporting/services.publication_of()` → `publishedAt`,
+  `recipientCount`, `ccCount`, `deliveryStatus`, `deliveryError` and
+  `deliverySandbox` on the report payload, read off the `Message` row
+  publication already writes. Without them the console could not tell a
+  report that had been sent from one that had not, and "an issued report is
+  never re-sent" would have been a sentence rather than a behaviour. See
+  "Publication has three states, not two" below.
 
 ---
 
@@ -407,6 +420,182 @@ rather than labelling the control and leaving it at that.
   rather than a user action. Same reasoning as `detection/feeds/{feed}/ingest`
   below: left to the runner.
 
+## The reports slice, as built
+
+`frontend/src/lib/reportActions.ts` and
+`frontend/src/components/domain/reportForms.tsx`. Four screens carry it:
+`console/reports` (generate, inspect, send, download),
+`console/admin/templates` (create, publish a version, assign),
+`portal/reports` (download) and `console/operations` (export download).
+
+**Nothing in this slice edits anything, and that is the whole shape of it.**
+An issued report is immutable; a template version is immutable; a correction
+to either is a new one with the old one still retrievable (AC-M1-07). So
+there are four verbs — generate, send, create a template, publish a version
+— and every one of them creates. Where that leaves a control absent, the
+screen says why in words instead of drawing a button that would be refused:
+no Edit on a template, no Re-send on a report that went out.
+
+**The report's name is the versioning key, not a label.** Generating with a
+name the client already has issues v2 of *that* report and supersedes v1; a
+different name starts a new series. The old screen had the name hard-coded
+to `Bank Al-Noor_2026-11_v2`, which hid the one thing about the field that
+matters. It is now a free-text input with a `<datalist>` of the client's
+existing report names — plain HTML, no script — so correcting last month's
+report is a choice rather than an accident of typing.
+
+**The period is two dates, and the template select is gone.** The preset
+month-or-quarter dropdown could not be expanded without script, and a
+calendar in TypeScript would be a second one to disagree with the server's;
+two date inputs are what the endpoint takes, and they also expose the
+arbitrary period the preset list hid. The template dropdown offered a choice
+`GenerateIn` does not accept at all: which template renders a report is
+resolved server-side from the client's assignment, and the issued report
+records the version that produced it. The screen says that in a sentence and
+links to where assignment lives.
+
+**Formats and the agent are real controls now.** `formats` and `useAgent`
+were always on the endpoint and were never on the screen. One format at
+least is required, refused locally — a report with no artefact is a row
+nobody can read, and the endpoint's three-format default would have produced
+everything rather than the nothing that was asked for. `useAgent` off is a
+genuine choice; with it on, FR-AI still holds — the agent drafts prose and
+changes no severity, metric or case, and an unreachable provider still
+issues the report with the deterministic summary in its place.
+
+### Publication has three states, not two
+
+This is the part the slice is really about, and it is why a backend change
+was needed. The doc's own constraint was *an issued report is never
+re-sent*, and nothing on the payload said whether one had been. So:
+
+- **Never sent** — the control, with who it goes to stated beside it.
+- **Sent** — no control at all, and a line saying when and to how many.
+- **Sent, not delivered** — the control again, labelled as a retry, with the
+  transport's own error. Nothing arrived, so nothing is being re-sent.
+
+`publishedAt`, `recipientCount`, `ccCount`, `deliveryStatus`,
+`deliveryError` and `deliverySandbox` are on `report_out`, read off the
+`Message` row that publication already writes rather than from a new flag.
+There was no second record to keep in step, and "has this been sent, to how
+many, and did it arrive" is a question the correspondence itself answers.
+`publication_of()` reads `messages.all()` so a prefetching caller spends no
+query per row — with one trap, written on the function: a caller that has
+just *written* a message is holding a cache from before the write and has to
+re-read. The publish endpoint does, and the first version of it did not,
+which is exactly how the response came back saying the report had never been
+sent.
+
+**Publishing takes no recipient list, though the endpoint accepts one.** The
+recipients are the client's own active portal users plus the cc/bcc
+configured for that report type — both decided elsewhere, deliberately. A
+free-text address field would be a way to send a client's findings anywhere
+with none of the controls those lists carry, which is the same reasoning
+that leaves `POST /notifications/test` with no recipient field.
+
+### Downloads are links, because a server action cannot hand you a file
+
+Eight inert format buttons across three screens are now `<a download>`
+through the same-origin API proxy. `GET /reports/{id}/download/{fmt}`
+verifies the artefact against the hash it was issued with before writing a
+byte, so a download that works is itself a statement that the file is the
+one that was issued — which is the claim the hash beside it is making, and
+worth making twice. The export link on `console/operations` goes by
+`downloadable` on the payload rather than `status === "ready"`: the link
+expires against the server's clock, and a row read a minute ago may already
+have lapsed.
+
+`reportDownloadHref` and `exportDownloadHref` live in `lib/data.ts` with the
+reads, not in an action module. They build a URL; they call nothing.
+
+One development-only wrinkle: `src/proxy.ts` does not match `/api/`, so a
+browser's direct GET to a download URL carries no `x-dev-as` header and the
+backend's bypass answers as its own `DEV_AUTH_USER`. A portal download in
+development is therefore attributed to the operator in the audit log. In
+production the session cookie travels and it is whoever is signed in. The
+alternative — matching `/api/` in the middleware — would break sign-in,
+which has to stay reachable while signed out.
+
+### The template card is the form
+
+There is no Edit, because there is no PATCH for a template's content and
+there should not be: changing which sections it carries means publishing a
+new version, and reports already issued keep rendering from the version that
+produced them. So the card itself is a `<form>` — tick the sections, name
+the version, say what changed, publish.
+
+The section list travels as the version's own JSON in a hidden field, with
+the checkboxes deciding only `included`. The ids, both labels and the locked
+flags are the server's; rebuilding them from the form would let the screen
+invent a section the template does not have. The three locked sections —
+cover, evidence manifest, methodology — are drawn as statements with no
+checkbox, because `publish_version` forces them back on regardless and a
+checkbox that could be cleared would be a control that lies.
+
+Two smaller things on this screen. The status pill said **Issued**, which is
+what a report is; a template is **published**, and the two words mean
+different things everywhere else on the page. And the **Live preview** button
+was removed rather than wired: there is no preview endpoint, rendering needs
+a `ReportInstance` and a `ReportData`, and `templates.renderHint` already
+says the part that was worth saying. A template's rendering is seen in the
+report it produces, which the detail panel links to.
+
+### Three backend changes, each because a screen needed it
+
+- **A second publish is refused** (`Conflict`, both languages). The doc said
+  an issued report is never re-sent; nothing enforced it. A failed delivery
+  may still be retried — nothing arrived.
+- **A draft template may not be assigned.** `template_for` only ever picks a
+  published template, so an assigned draft records an intention the
+  generator cannot act on. The screen claimed this already; now it is true
+  of a management command and a shell too.
+- **The publish audit record says what the transport did**, not what was
+  intended. It read `sent to 4 recipient(s)` whether or not anything left,
+  which is the kind of row that stops somebody chasing a report nobody got.
+
+### Two more bugs underneath, found by wiring on top of them
+
+Both pre-existing; neither is reporting-specific.
+
+**A non-ASCII report name did not survive the download header.** Half the
+reports in this product are named in Arabic. Put straight into
+`filename="…"`, that name makes the whole header non-ASCII and Django
+re-encodes the value as an RFC 2047 encoded word — correct for mail, and
+wrong here, because no browser decodes one in this header. The file saved as
+`=?utf-8?q?…?=`. Both download endpoints now emit RFC 6266: an ASCII
+fallback plus `filename*=UTF-8''`.
+
+**`<Meter>` defaults to `max = 1`.** Both call sites pass a 0-100 progress,
+so any value at all drew a full bar, and the reports screen also fed the
+same number to `fmtPct`, which multiplies by 100 — a report at 45% claimed
+4,500%. Both now pass `max={100}` and a fraction respectively.
+
+### Three bidi traps avoided, one of them twice
+
+Counts are rendered as a label element beside a `<Num>`, never as one
+interpolated string. `.num` sets `direction: ltr`, so an Arabic word inside
+it is reordered — the same failure `<DateText>` exists to prevent for month
+names. The first draft of this slice had `"Sent to {n} recipients, {cc}
+copied"` and `"{n} versions published"` as single interpolated strings
+inside `<Num>`; both are now `<span className="label">` + `<Num>` pairs with
+a flex gap doing the separating, which also keeps the neutral characters out
+of the bidi run. The dictionary has no pluralisation machinery and Arabic
+plurals would need more than it has, so a label with a value beside it is
+the right shape for this product regardless.
+
+### Tested over the wire
+
+`tests/test_api_contract.py`, thirteen cases. The service layer was already
+covered in `test_quotas_evidence.py`; what was not was the layer the screens
+read: the keys that decide what gets *drawn* (`publishedAt`,
+`evidenceVerified`, `formats` being what was asked for rather than the
+default three), the supersede chain as the detail panel renders it, a
+download serving the artefact and refusing a format the report has not got,
+the second publish refused with `messageAr` as well as `message`, an
+approver who may generate and may not send, a locked section forced back on
+when the post clears it, assignment replacing rather than appending, a draft
+refused, and an Arabic report name surviving `Content-Disposition`.
+
 ---
 
 ## Two things that were broken underneath
@@ -449,17 +638,6 @@ is `AbstractBaseUser` without `PermissionsMixin`. It now deletes the
 Endpoints are grouped the way the screens group them. Each line is a control
 that exists on a screen today and does nothing, unless marked otherwise.
 
-### Reports — `console/reports`, `console/admin/templates`
-```
-POST   /reports/generate
-POST   /reports/{id}/publish
-POST   /reports/templates
-POST   /reports/templates/{id}/versions
-POST   /reports/templates/{id}/assign
-```
-An issued report is immutable and is never re-sent; the portal already says
-so, and publish must not contradict it.
-
 ### Scoring — `console/admin/scoring`
 ```
 PATCH  /scoring/rules/{id}
@@ -490,7 +668,16 @@ POST   /takedowns/playbooks/recompute            refresh the 90-day removal rate
 ```
 POST   /cases/bulk                               bulk assign / transition
 POST   /cases/search                             saved searches
+GET    /findings/export                          a GET that writes; see below
 ```
+`GET /findings/export` queues an export job, so it is a GET with a side
+effect — which is why the audit script does not count it and why the two
+buttons on `console/findings` were left inert by the reports slice rather
+than wired. Wiring it as it stands means putting a row-creating URL in an
+`<a href>`, where a prefetch, a crawler or a double-click creates jobs
+nobody asked for. It should become `POST /findings/export` first, with the
+cases slice that owns that router. The *download* half of exports is wired:
+`GET /reports/exports/{id}/download` returns a file and is a link.
 
 ---
 

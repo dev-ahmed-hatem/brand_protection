@@ -1,8 +1,16 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { isLocale, makeT } from "@/i18n";
-import { listReports, listTenants } from "@/lib/data";
-import { fmtDate, fmtDateTime, fmtPct } from "@/lib/format";
+import {
+  can,
+  getReport,
+  listReportTemplates,
+  listReports,
+  listTenants,
+  reportDownloadHref,
+} from "@/lib/data";
+import { errorMessage } from "@/lib/formResult";
+import { fmtDate, fmtDateTime, fmtPct, lri } from "@/lib/format";
 import {
   makeHref,
   paginate,
@@ -13,23 +21,20 @@ import {
 } from "@/lib/tableState";
 import { DataTable, tableLabels, type Column } from "@/components/ui/DataTable";
 import {
-  Button,
   Card,
   CardBody,
   CardHead,
   cn,
   DateText,
-  FieldLabel,
   FilterChip,
   Hash,
-  Input,
   Meter,
   Note,
   Num,
   SectionHead,
-  Select,
   TenantMark,
 } from "@/components/ui/primitives";
+import { GenerateReportForm, ReportDetailPanel } from "@/components/domain/reportForms";
 import type { ReportInstance } from "@/lib/types";
 
 /* Reports.
@@ -37,9 +42,36 @@ import type { ReportInstance } from "@/lib/types";
  * The point the client needs to see: a report is an *instance*, not a view —
  * named, versioned, hash-stamped, immutable once issued. A correction is a
  * new version and the superseded one stays retrievable, so the list shows
- * both. */
+ * both.
+ *
+ * Nothing on this screen edits a report, because nothing can. The three
+ * things it does are generate one, download its files, and send it; and
+ * sending is once, which is why the control for it lives in the detail panel
+ * next to the record of whether it already went out.
+ *
+ * `?act=report&id=<report>` opens that panel. It is a second read rather
+ * than a row expansion: the artefact hashes, byte sizes and version chain
+ * are what a download and an audit question are answered from, and there is
+ * no room for them on forty rows.
+ */
 
 export const instant = false;
+
+/** The previous whole month, as two ISO dates.
+ *
+ * The default period on the generation form, because that is what a monthly
+ * report covers. A default and nothing more — both dates are editable and
+ * the server validates the pair, so this decides nothing. The server has the
+ * same window as `monthly_report_window()`; neither consults the other,
+ * which is fine for a pre-filled field and would not be for a rule. */
+function previousMonth(): { start: string; end: string } {
+  const now = new Date();
+  const firstOfThis = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
+  const end = new Date(firstOfThis - 86_400_000);
+  const start = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), 1));
+  const iso = (d: Date) => d.toISOString().slice(0, 10);
+  return { start: iso(start), end: iso(end) };
+}
 
 export default async function ReportsPage({
   params,
@@ -58,9 +90,34 @@ export default async function ReportsPage({
   const href = (patch: Record<string, string | number | null | undefined>) =>
     makeHref(base, sp, patch);
 
+  const query = {
+    act: typeof sp.act === "string" ? sp.act : undefined,
+    id: typeof sp.id === "string" ? sp.id : undefined,
+    error: typeof sp.error === "string" ? sp.error : undefined,
+    m: typeof sp.m === "string" ? sp.m : undefined,
+    mAr: typeof sp.mAr === "string" ? sp.mAr : undefined,
+  };
+
   const tenants = await listTenants();
   const all = await listReports();
+  const templates = await listReportTemplates();
   const generating = all.filter((r) => r.status === "generating");
+
+  /* `report.publish` is super_admin and operator_admin. An analyst or an
+     approver reads this screen and generates from it — `report.generate` is
+     every operator role — so the send control is drawn for them with the
+     capability named rather than silently missing. The endpoint refuses the
+     post whatever was drawn (FR-RBAC-02). */
+  const canPublish = await can("report.publish");
+
+  /* The URL with the panel and any refusal stripped: where a form returns
+     to, and what Close goes back to. The filters and sort survive, because
+     on this table they are the view. */
+  const view = href({ act: null, id: null, error: null, m: null, mAr: null });
+  const error = errorMessage(locale, query, t("actions.failed"));
+
+  const open =
+    query.act === "report" && query.id ? await getReport(query.id) : undefined;
 
   const filtered = all
     .filter((r) => !state.lists.tenant.length || state.lists.tenant.includes(r.tenantId))
@@ -86,16 +143,20 @@ export default async function ReportsPage({
       sortable: true,
       cell: (r) => (
         <>
-          <span
+          {/* The name opens the report, because the name is its identity:
+              everything the panel shows is about this named report across
+              its versions. */}
+          <Link
+            href={href({ act: "report", id: r.id })}
             className={cn(
-              "block text-body font-medium",
+              "block text-body font-medium hover:underline",
               r.status === "superseded" ? "text-ink-3" : "text-ink",
             )}
             lang={r.language}
             dir={r.language === "ar" ? "rtl" : "ltr"}
           >
             {r.name}
-          </span>
+          </Link>
           <span className="block text-meta text-ink-3">
             {r.generatedBy} · <DateText>{fmtDateTime(r.generatedAt, locale)}</DateText>
           </span>
@@ -153,23 +214,37 @@ export default async function ReportsPage({
       key: "status",
       label: t("state.label"),
       sortable: true,
-      width: "146px",
+      width: "158px",
       cell: (r) => (
-        <span
-          className={cn(
-            "inline-flex items-center rounded-pill border px-2 py-0.5 text-meta font-medium",
-            r.status === "issued"
-              ? "border-ok/25 bg-ok-subtle text-ok-ink"
+        <span className="flex min-w-0 flex-col gap-1">
+          <span
+            className={cn(
+              "inline-flex w-fit items-center rounded-pill border px-2 py-0.5 text-meta font-medium",
+              r.status === "issued"
+                ? "border-ok/25 bg-ok-subtle text-ok-ink"
+                : r.status === "generating"
+                  ? "border-accent-border bg-accent-subtle text-accent-text"
+                  : "border-border-subtle bg-sunken text-muted",
+            )}
+          >
+            {r.status === "issued"
+              ? t("reports.immutable")
               : r.status === "generating"
-                ? "border-accent-border bg-accent-subtle text-accent-text"
-                : "border-border-subtle bg-sunken text-muted",
-          )}
-        >
-          {r.status === "issued"
-            ? t("reports.immutable")
-            : r.status === "generating"
-              ? t("reports.progress")
-              : t("reports.superseded")}
+                ? t("reports.progress")
+                : t("reports.superseded")}
+          </span>
+          {/* Whether it was sent, on the same line as whether it was issued.
+              The two are separate facts and the second is the one a client
+              asks about. */}
+          {r.deliveryStatus === "failed" ? (
+            <span className="text-meta text-crit-ink">{t("reports.deliveryFailed")}</span>
+          ) : r.publishedAt ? (
+            <DateText className="text-meta text-ink-3">
+              {t("reports.sent")} {fmtDate(r.publishedAt, locale)}
+            </DateText>
+          ) : r.status === "issued" ? (
+            <span className="text-meta text-ink-3">{t("reports.notSent")}</span>
+          ) : null}
         </span>
       ),
     },
@@ -182,23 +257,40 @@ export default async function ReportsPage({
         r.status === "generating" ? (
           <span className="text-meta text-muted">—</span>
         ) : (
-          <Hash sha={r.sha256} verified />
+          /* FR-CAP-03 — the tick is a claim about the evidence the report
+             cites, not decoration, so a report whose evidence no longer
+             verifies does not get one. */
+          <span className="flex min-w-0 flex-col gap-0.5">
+            <Hash sha={r.sha256} verified={r.evidenceVerified} />
+            {r.evidenceVerified ? null : (
+              <span className="text-meta text-crit-ink">
+                {t("reports.evidenceUnverifiedShort")}
+              </span>
+            )}
+          </span>
         ),
     },
     {
       key: "formats",
       label: t("reports.formats"),
       align: "end",
-      width: "108px",
+      width: "118px",
       cell: (r) => (
         <span className="flex flex-wrap justify-end gap-1">
           {r.formats.map((f) => (
-            <span
+            /* A link, not a button: the response is a file. The endpoint
+               re-verifies the artefact against the hash it was issued with
+               before serving it, so a download that works is itself a
+               statement that the file is the one that was issued. */
+            <a
               key={f}
-              className="rounded-xs border border-border bg-sunken px-1 py-px font-mono text-micro font-semibold uppercase text-ink-2"
+              href={reportDownloadHref(r.id, f)}
+              download
+              title={lri(`${t("common.download")} ${f.toUpperCase()}`)}
+              className="t-fast rounded-xs border border-border bg-sunken px-1 py-px font-mono text-micro font-semibold uppercase text-ink-2 hover:border-accent hover:bg-accent-subtle hover:text-accent-text"
             >
               {f}
-            </span>
+            </a>
           ))}
         </span>
       ),
@@ -207,113 +299,32 @@ export default async function ReportsPage({
 
   return (
     <>
-      <SectionHead
-        title={t("reports.title")}
-        caption={t("reports.subtitle")}
-        trailing={
-          <Button variant="primary" size="sm">
-            {t("reports.newReport")}
-          </Button>
-        }
+      <SectionHead title={t("reports.title")} caption={t("reports.subtitle")} />
+
+      {open ? (
+        <ReportDetailPanel
+          report={open}
+          tenant={tenants.find((x) => x.id === open.tenantId)}
+          t={t}
+          locale={locale}
+          back={view}
+          closeHref={view}
+          error={query.id === open.id ? error : undefined}
+          canPublish={canPublish}
+        />
+      ) : null}
+      {error && !open && query.act !== "generate" ? <Note tone="bad">{error}</Note> : null}
+
+      <GenerateReportForm
+        tenants={tenants}
+        reports={all}
+        templates={templates}
+        period={previousMonth()}
+        t={t}
+        locale={locale}
+        back={view}
+        error={query.act === "generate" ? error : undefined}
       />
-
-      {/* Generation form, inline rather than in a modal: in a demo a modal
-          hides the thing it is about, and the auto-suggested name is part of
-          the story. */}
-      <Card>
-        <CardHead title={t("reports.newReport")} caption={t("reports.nameHint")} dense />
-        <CardBody className="flex flex-col gap-4 px-5 py-4">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <label className="flex flex-col gap-1.5 lg:col-span-2">
-              <FieldLabel>{t("reports.name")}</FieldLabel>
-              <Input value="Bank Al-Noor_2026-11_v2" mono />
-            </label>
-            <label className="flex flex-col gap-1.5">
-              <FieldLabel>{t("cases.tenant")}</FieldLabel>
-              <Select
-                options={tenants.map((x) => ({
-                  value: x.id,
-                  label: locale === "ar" ? x.nameAr : x.name,
-                }))}
-              />
-            </label>
-            <label className="flex flex-col gap-1.5">
-              <FieldLabel>{t("reports.period")}</FieldLabel>
-              <Select
-                options={[
-                  { value: "2026-11", label: locale === "ar" ? "نوفمبر ٢٠٢٦" : "November 2026" },
-                  { value: "2026-10", label: locale === "ar" ? "أكتوبر ٢٠٢٦" : "October 2026" },
-                  { value: "q4", label: locale === "ar" ? "الربع الرابع ٢٠٢٦" : "Q4 2026" },
-                ]}
-              />
-            </label>
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <fieldset className="flex flex-col gap-2 lg:col-span-2">
-              <FieldLabel>{t("reports.mode")}</FieldLabel>
-              <div className="flex flex-wrap gap-2">
-                {(
-                  [
-                    ["detailed", t("reports.detailed"), t("reports.detailedHint")],
-                    ["executive", t("reports.executive"), t("reports.executiveHint")],
-                  ] as const
-                ).map(([key, label, hint], i) => (
-                  <label
-                    key={key}
-                    className={cn(
-                      "t-fast flex min-w-0 flex-1 cursor-pointer flex-col gap-0.5 rounded-sm border px-3 py-2",
-                      i === 0
-                        ? "border-accent bg-accent-subtle"
-                        : "border-border bg-surface hover:border-border-strong",
-                    )}
-                  >
-                    <span className="flex items-center gap-1.5">
-                      <input
-                        type="radio"
-                        name="mode"
-                        defaultChecked={i === 0}
-                        className="size-3.5 accent-[var(--color-accent)]"
-                      />
-                      <span className="text-body font-medium text-ink">{label}</span>
-                    </span>
-                    <span className="ps-5 text-meta leading-snug text-ink-3">{hint}</span>
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-
-            <label className="flex flex-col gap-1.5">
-              <FieldLabel>{t("reports.template")}</FieldLabel>
-              <Select
-                options={[
-                  { value: "std-detailed", label: "Operator standard — detailed (v4.1)" },
-                  { value: "std-exec", label: "Operator standard — executive (v2.3)" },
-                ]}
-              />
-            </label>
-            <label className="flex flex-col gap-1.5">
-              <FieldLabel>{t("reports.language")}</FieldLabel>
-              <Select
-                options={[
-                  { value: "en", label: "English" },
-                  { value: "ar", label: "العربية" },
-                ]}
-              />
-            </label>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle pt-4">
-            <Note tone="accent">{t("reports.immutableHint")}</Note>
-            <div className="flex shrink-0 gap-1.5">
-              <Button size="sm">{t("common.cancel")}</Button>
-              <Button variant="primary" size="sm">
-                {t("common.generate")}
-              </Button>
-            </div>
-          </div>
-        </CardBody>
-      </Card>
 
       {/* In-flight generation: asynchronous with visible progress, so a
           large report never blocks a request. */}
@@ -323,10 +334,13 @@ export default async function ReportsPage({
             <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
               <span className="ident text-ui font-medium text-ink">{r.name}</span>
               <span className="text-body text-accent-text">
-                {t("reports.progress")} <Num>{fmtPct(r.progress ?? 0, locale)}</Num>
+                {/* `progress` is 0-100, and both of these take a different
+                    scale: `fmtPct` a fraction, `Meter` a value against an
+                    explicit max. Neither default was right. */}
+                {t("reports.progress")} <Num>{fmtPct((r.progress ?? 0) / 100, locale)}</Num>
               </span>
             </div>
-            <Meter value={r.progress ?? 0} tone="accent" />
+            <Meter value={r.progress ?? 0} max={100} tone="accent" />
           </CardBody>
         </Card>
       ))}

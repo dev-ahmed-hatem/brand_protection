@@ -166,9 +166,27 @@ def list_templates() -> list[ReportTemplate]:
 
 
 def assign_template(template: ReportTemplate, tenant_ids: list[str]) -> ReportTemplate:
+    """Set the tenants whose reports render against this template.
+
+    Replaces rather than adds, which is what makes *un*-assigning possible
+    from the same control that assigns.
+
+    A draft is refused. ``template_for`` only ever picks a published
+    template, so assigning a draft would record an intention the generator
+    cannot act on — the screen says a draft is not assignable, and this is
+    what makes that true of a management command or an API client as well.
+    """
     from apps.accounts.permissions import require
 
     require("report_template.edit")
+
+    if template.status != ReportTemplate.Status.PUBLISHED:
+        raise Conflict(
+            "A draft template cannot be assigned. Publish a version of it "
+            "first; reports can only be rendered from a published version.",
+            message_ar="لا يمكن إسناد قالب مسوّدة. انشر إصدارًا منه أولًا؛ "
+            "لا تُنشأ التقارير إلا من إصدار منشور.",
+        )
 
     template.assigned_tenants.set(tenant_ids)
 
@@ -910,8 +928,34 @@ def artifact_bytes(artifact: ReportArtifact) -> bytes:
 # ── Publication ───────────────────────────────────────────────────────────
 
 
+def publication_of(instance: ReportInstance):  # type: ignore[no-untyped-def]
+    """The last attempt to send this report, or None if it never went out.
+
+    Publication leaves a ``Message`` row, so there is no second record of it
+    to keep in step — "has this been sent, to how many, and did it arrive" is
+    answered by the correspondence itself.
+
+    Read from ``messages.all()`` rather than filtered in the database, so a
+    caller that prefetched the relation (the list endpoints do) spends no
+    query per report. The cost of that is one trap: a caller that has just
+    *written* a message is holding a prefetch cache from before the write and
+    must re-read the instance rather than ask this again.
+    """
+    sent = [m for m in instance.messages.all() if m.direction == "outbound"]
+    return max(sent, key=lambda m: m.at) if sent else None
+
+
 def publish(instance: ReportInstance, *, recipients: list[str] | None = None) -> ReportInstance:
-    """Send a report to its distribution list (FR-COM, §3.3 report.publish)."""
+    """Send a report to its distribution list (FR-COM, §3.3 report.publish).
+
+    An issued report is immutable and is never re-sent. A second press is
+    therefore refused rather than quietly delivering the same document twice
+    — a client who receives a report again reasonably reads it as a
+    correction, and a correction is a new version (AC-M1-07).
+
+    A *failed* delivery is the exception and may be retried: nothing arrived,
+    so nothing is being re-sent.
+    """
     from apps.accounts.permissions import require
     from apps.comms.services import send_report
 
@@ -920,6 +964,16 @@ def publish(instance: ReportInstance, *, recipients: list[str] | None = None) ->
     if instance.status != ReportInstance.Status.ISSUED:
         raise Conflict(
             f"Only an issued report can be published; this one is {instance.status}."
+        )
+
+    previous = publication_of(instance)
+    if previous is not None and previous.delivery_status != "failed":
+        raise Conflict(
+            "This report has already been sent to its recipients. An issued "
+            "report is never re-sent — generate a new version if something "
+            "has to change.",
+            message_ar="تم إرسال هذا التقرير إلى مستلميه بالفعل. لا يُعاد إرسال "
+            "تقرير صادر — أنشئ إصدارًا جديدًا إذا تغيّر شيء.",
         )
 
     from apps.accounts.models import User, UserStatus
@@ -936,10 +990,13 @@ def publish(instance: ReportInstance, *, recipients: list[str] | None = None) ->
             message_ar="لا يوجد مستخدمون نشطون لإرسال التقرير إليهم.",
         )
 
-    send_report(instance, recipients=to)
+    result = send_report(instance, recipients=to)
 
     from apps.audit.services import record
 
+    # What the audit says is what the transport did, not what was intended.
+    # A "sent to 4 recipients" row against a delivery that never left is
+    # the kind of record that stops somebody chasing a report nobody got.
     record(
         category="report",
         action="report.published",
@@ -947,7 +1004,11 @@ def publish(instance: ReportInstance, *, recipients: list[str] | None = None) ->
         object_type="report_instance",
         object_id=str(instance.pk),
         tenant_id=str(instance.tenant_id),
-        after=f"sent to {len(to)} recipient(s)",
+        after=(
+            f"sent to {len(to)} recipient(s)"
+            if result.accepted
+            else f"delivery to {len(to)} recipient(s) failed: {result.error}"
+        ),
     )
 
     from apps.integrations.services import emit_event
@@ -966,9 +1027,11 @@ def publish(instance: ReportInstance, *, recipients: list[str] | None = None) ->
 
 
 def list_reports(tenant_id: str | None = None) -> list[ReportInstance]:
+    # `messages` is prefetched because `publication_of` reads the relation in
+    # Python: one query for the lot rather than one per row.
     qs = ReportInstance.objects.select_related(
         "tenant", "generated_by", "template_version__template"
-    ).prefetch_related("artifacts")
+    ).prefetch_related("artifacts", "messages")
     if tenant_id:
         qs = qs.filter(tenant_id=tenant_id)
     return list(qs.order_by("-generated_at"))
@@ -978,7 +1041,7 @@ def get_report(instance_id: str) -> ReportInstance:
     instance = (
         ReportInstance.objects.filter(pk=instance_id)
         .select_related("tenant", "generated_by", "template_version__template")
-        .prefetch_related("artifacts")
+        .prefetch_related("artifacts", "messages")
         .first()
     )
     if instance is None:

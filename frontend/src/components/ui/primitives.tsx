@@ -864,6 +864,11 @@ export function Input({
   readOnly,
   id,
   ariaDescribedBy,
+  /* The id of a <datalist> of suggestions. Plain HTML, no script: the
+     field stays free text and the list is a shortcut, which is what a
+     report name needs — reusing an existing one supersedes that report,
+     and typing a new one starts a series. */
+  list,
 }: {
   value?: string;
   placeholder?: string;
@@ -879,12 +884,14 @@ export function Input({
   readOnly?: boolean;
   id?: string;
   ariaDescribedBy?: string;
+  list?: string;
 }) {
   return (
     <input
       type={type}
       name={name}
       id={id}
+      list={list}
       required={required}
       autoComplete={autoComplete}
       inputMode={inputMode}

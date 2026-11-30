@@ -1072,3 +1072,420 @@ def test_a_test_notification_goes_to_the_caller_and_nobody_else(
     assert mine["items"][0]["kind"] == "system"
     # Written for the console's own bell, so the Arabic half travels too.
     assert mine["items"][0]["titleAr"]
+
+
+# ── Reports, over the wire (AC-M1-06/07, FR-CAP-03) ───────────────────────
+
+
+def generate_report(client: Client, tenant, name: str = "Monthly report", **overrides):
+    """Generate one report through the endpoint the console posts to."""
+    body = {
+        "tenantId": str(tenant.pk),
+        "name": name,
+        "periodStart": "2026-10-01",
+        "periodEnd": "2026-10-31",
+        "mode": "detailed",
+        "language": "en",
+        "useAgent": False,
+        "formats": ["pdf", "csv"],
+        **overrides,
+    }
+    return client.post(
+        "/api/v1/reports/generate", data=body, content_type="application/json"
+    )
+
+
+@pytest.mark.django_db
+def test_a_generated_report_comes_back_in_the_casing_the_table_reads(
+    approver, tenant_a, scoring_rules
+):
+    """`report.generate` is every operator role, including this one.
+
+    The keys asserted here are the ones the screen decides what to *draw*
+    from: whether to offer the send control (``publishedAt``), whether to put
+    a verification tick on the hash (``evidenceVerified``), and which
+    download links exist (``formats``). A payload that drops any of them
+    leaves the screen drawing the wrong thing rather than failing visibly.
+    """
+    enrol(approver)
+    client = signed_in(approver)
+
+    response = generate_report(client, tenant_a)
+
+    assert response.status_code == 200, response.content
+    body = response.json()
+    assert body["status"] == "issued"
+    assert body["version"] == 1
+    assert body["sha256"]
+    # Only what was asked for. The endpoint defaults to three formats, so a
+    # form that posts two and gets three back is a form being ignored.
+    assert body["formats"] == ["csv", "pdf"]
+    assert body["evidenceVerified"] is True
+    assert body["publishedAt"] is None
+    assert body["recipientCount"] == 0
+    assert body["deliveryStatus"] is None
+    for key in ("periodStart", "periodEnd", "generatedAt", "coveredCases", "supersededBy"):
+        assert key in body, key
+
+
+@pytest.mark.django_db
+def test_regenerating_the_same_name_supersedes_and_keeps_the_first(
+    approver, tenant_a, scoring_rules
+):
+    """AC-M1-07 — the name is the versioning key, not a label.
+
+    This is the behaviour the generation form's name field is built around:
+    reusing a name issues the next version of *that* report, and the earlier
+    one stays retrievable with its own hash and a pointer to what replaced
+    it. The frontend's datalist of existing names exists so this is a choice
+    rather than an accident of typing.
+    """
+    enrol(approver)
+    client = signed_in(approver)
+
+    first = generate_report(client, tenant_a).json()
+    second = generate_report(client, tenant_a).json()
+
+    assert second["version"] == 2
+    assert second["supersededBy"] is None
+
+    again = client.get(f"/api/v1/reports/{first['id']}").json()
+    assert again["status"] == "superseded"
+    assert again["supersededBy"] == second["id"]
+    # Unaltered: the hash it was issued with is still the hash it carries.
+    assert again["sha256"] == first["sha256"]
+
+
+@pytest.mark.django_db
+def test_the_detail_read_carries_the_artefacts_and_the_version_chain(
+    approver, tenant_a, scoring_rules
+):
+    """What the report panel renders, and the only read that has it.
+
+    The artefact hashes and byte sizes are what a download is chosen from,
+    and the history is the evidence that a correction was a new version
+    rather than an edit — neither is on the list payload, which is why the
+    panel is a second read.
+    """
+    enrol(approver)
+    client = signed_in(approver)
+
+    generate_report(client, tenant_a)
+    second = generate_report(client, tenant_a).json()
+
+    detail = client.get(f"/api/v1/reports/{second['id']}")
+
+    assert detail.status_code == 200, detail.content
+    body = detail.json()
+    formats = {a["format"]: a for a in body["artifacts"]}
+    assert set(formats) == {"pdf", "csv"}
+    assert formats["pdf"]["byteSize"] > 0
+    assert len(formats["pdf"]["sha256"]) == 64
+    assert [h["version"] for h in body["history"]] == [1]
+
+
+@pytest.mark.django_db
+def test_a_download_serves_the_artefact_and_refuses_a_format_it_has_not_got(
+    approver, tenant_a, scoring_rules
+):
+    """The download control is a link, so this GET is the whole of it.
+
+    The refusal matters as much as the success: the console only draws links
+    for the formats on the payload, but a bookmarked link, or a format that
+    was never generated, must answer with a reason rather than an empty file.
+    """
+    enrol(approver)
+    client = signed_in(approver)
+
+    report = generate_report(client, tenant_a).json()
+
+    ok = client.get(f"/api/v1/reports/{report['id']}/download/pdf")
+    assert ok.status_code == 200, ok.content
+    assert ok["Content-Type"] == "application/pdf"
+    assert "attachment;" in ok["Content-Disposition"]
+    assert ok.content
+
+    missing = client.get(f"/api/v1/reports/{report['id']}/download/xlsx")
+    assert missing.status_code == 404, missing.content
+
+
+@pytest.mark.django_db
+def test_an_arabic_report_name_survives_the_download_header(
+    approver, tenant_a, scoring_rules
+):
+    """Half the reports in this product are named in Arabic.
+
+    Put straight into ``filename="…"``, a non-ASCII name makes the whole
+    header non-ASCII and Django re-encodes it as an RFC 2047 encoded word —
+    correct for mail, and wrong here, because no browser decodes one in this
+    header. The file then saves as ``=?utf-8?q?…?=``. RFC 6266 is what
+    browsers implement, so both halves travel: an ASCII fallback and
+    ``filename*``.
+    """
+    enrol(approver)
+    client = signed_in(approver)
+
+    report = generate_report(
+        client, tenant_a, name="التقرير الشهري"
+    ).json()
+
+    response = client.get(f"/api/v1/reports/{report['id']}/download/pdf")
+
+    assert response.status_code == 200, response.content
+    disposition = response["Content-Disposition"]
+    assert "=?utf-8?" not in disposition, disposition
+    assert "filename*=UTF-8''" in disposition
+    # The percent-encoded name round-trips to what was asked for.
+    from urllib.parse import unquote
+
+    encoded = disposition.split("filename*=UTF-8''", 1)[1]
+    assert unquote(encoded) == "التقرير-الشهري-v1.pdf"
+
+
+@pytest.mark.django_db
+def test_a_report_is_sent_once_and_the_second_press_is_refused_in_both_languages(
+    operator_admin, tenant_a, client_admin_a, scoring_rules, mailboxes
+):
+    """An issued report is never re-sent, and that is the server's rule.
+
+    The console reads ``publishedAt`` and ``recipientCount`` back and then
+    draws no send control at all — but the screen is not the control, so the
+    endpoint refuses the second post. Both languages travel because the
+    refusal is rendered next to the button in whichever language the form was
+    submitted in.
+    """
+    enrol(operator_admin)
+    client = signed_in(operator_admin)
+
+    report = generate_report(client, tenant_a).json()
+
+    first = client.post(
+        f"/api/v1/reports/{report['id']}/publish", data={}, content_type="application/json"
+    )
+    assert first.status_code == 200, first.content
+    sent = first.json()
+    assert sent["publishedAt"] is not None
+    assert sent["recipientCount"] == 1
+    assert sent["deliveryStatus"] == "sent"
+    # The demo transport, and the payload says so rather than letting a mock
+    # delivery read as a real one.
+    assert sent["deliverySandbox"] is True
+
+    second = client.post(
+        f"/api/v1/reports/{report['id']}/publish", data={}, content_type="application/json"
+    )
+    assert second.status_code == 409, second.content
+    assert second.json()["messageAr"]
+
+
+@pytest.mark.django_db
+def test_an_approver_may_generate_a_report_but_not_send_one(
+    approver, tenant_a, client_admin_a, scoring_rules, mailboxes
+):
+    """The one place in reporting where the two capabilities diverge.
+
+    ``report.generate`` is every operator role and ``report.publish`` is
+    super_admin and operator_admin, so this is a screen an approver works on
+    and cannot finish. The send control is therefore drawn disabled with the
+    capability named rather than hidden — and refused here regardless.
+    """
+    enrol(approver)
+    client = signed_in(approver)
+
+    report = generate_report(client, tenant_a)
+    assert report.status_code == 200, report.content
+
+    refused = client.post(
+        f"/api/v1/reports/{report.json()['id']}/publish",
+        data={},
+        content_type="application/json",
+    )
+    assert refused.status_code == 403, refused.content
+
+
+@pytest.mark.django_db
+def test_one_tenants_report_is_not_readable_by_another(
+    operator_admin, client_admin_b, tenant_a, tenant_b, scoring_rules
+):
+    """The isolation the portal's report list depends on.
+
+    A tenant user reaching the operator read is pinned to their own tenant,
+    so another client's report id is not a 403 naming something that exists —
+    it is a 404, because for them it does not.
+    """
+    enrol(operator_admin)
+    enrol(client_admin_b)
+
+    report = generate_report(signed_in(operator_admin), tenant_a).json()
+
+    theirs = signed_in(client_admin_b)
+    assert theirs.get(f"/api/v1/reports/{report['id']}").status_code == 404
+    assert theirs.get(f"/api/v1/reports/{report['id']}/download/pdf").status_code == 404
+
+
+# ── Report templates, over the wire (FR-ADM-04) ───────────────────────────
+
+
+@pytest.mark.django_db
+def test_a_created_template_arrives_published_with_the_default_sections(operator_admin):
+    """``create_template`` publishes 1.0 in the same breath.
+
+    A template with no version cannot render anything, so the panel that
+    creates one shows the default section list and says that version 1.0
+    comes with it. This is the test that the list it shows is the list the
+    server actually used.
+    """
+    enrol(operator_admin)
+    client = signed_in(operator_admin)
+
+    defaults = client.get("/api/v1/reports/templates/default-sections").json()
+    locked = {s["id"] for s in defaults if s.get("locked")}
+    assert locked == {"cover", "evidence", "methodology"}
+
+    created = client.post(
+        "/api/v1/reports/templates",
+        data={"name": "Quarterly", "nameAr": "ربعي", "mode": "both",
+              "languages": ["en", "ar"]},
+        content_type="application/json",
+    )
+    assert created.status_code == 200, created.content
+    assert created.json()["status"] == "published"
+
+    listed = client.get("/api/v1/reports/templates/list").json()
+    mine = next(tpl for tpl in listed if tpl["id"] == created.json()["id"])
+    assert mine["version"] == "1.0"
+    assert mine["versionCount"] == 1
+    assert mine["assignedTo"] == []
+    assert [s["id"] for s in mine["sections"]] == [s["id"] for s in defaults]
+
+
+@pytest.mark.django_db
+def test_a_published_version_forces_its_locked_sections_back_on(operator_admin):
+    """The lock is the server's, which is why the screen draws a statement.
+
+    The sections form renders a locked section with no checkbox at all. This
+    posts one anyway, cleared, the way a hand-built request would — and gets
+    it back included, because a report that can drop its own evidence
+    manifest or methodology note is not one a client can rely on.
+    """
+    enrol(operator_admin)
+    client = signed_in(operator_admin)
+
+    template_id = client.post(
+        "/api/v1/reports/templates",
+        data={"name": "Monthly", "languages": ["en"]},
+        content_type="application/json",
+    ).json()["id"]
+
+    stripped = [
+        {"id": "cover", "label": "Cover", "labelAr": "الغلاف",
+         "included": False, "locked": True},
+        {"id": "summary", "label": "Executive summary", "labelAr": "الملخص",
+         "included": False},
+        {"id": "evidence", "label": "Evidence manifest", "labelAr": "بيان الأدلة",
+         "included": False, "locked": True},
+    ]
+
+    version = client.post(
+        f"/api/v1/reports/templates/{template_id}/versions",
+        data={"sections": stripped, "label": "1.1", "notes": "Trimmed"},
+        content_type="application/json",
+    )
+
+    assert version.status_code == 200, version.content
+    included = {s["id"]: s["included"] for s in version.json()["sections"]}
+    assert included["cover"] is True
+    assert included["evidence"] is True
+    # The one that is genuinely a choice stays the way it was posted.
+    assert included["summary"] is False
+    assert version.json()["version"] == 2
+
+
+@pytest.mark.django_db
+def test_assigning_a_template_replaces_rather_than_appends(
+    operator_admin, tenant_a, tenant_b
+):
+    """Which is why the panel is the whole tenant list with boxes ticked.
+
+    A second write naming one client is the assignment now, not an addition
+    to it — so clearing a box is how a template comes off a client, from the
+    same control that put it on.
+    """
+    enrol(operator_admin)
+    client = signed_in(operator_admin)
+
+    template_id = client.post(
+        "/api/v1/reports/templates",
+        data={"name": "Monthly", "languages": ["en"]},
+        content_type="application/json",
+    ).json()["id"]
+    path = f"/api/v1/reports/templates/{template_id}/assign"
+
+    both = client.post(
+        path,
+        data={"tenantIds": [str(tenant_a.pk), str(tenant_b.pk)]},
+        content_type="application/json",
+    )
+    assert both.status_code == 200, both.content
+
+    one = client.post(
+        path, data={"tenantIds": [str(tenant_b.pk)]}, content_type="application/json"
+    )
+    assert one.status_code == 200, one.content
+
+    listed = client.get("/api/v1/reports/templates/list").json()
+    mine = next(tpl for tpl in listed if tpl["id"] == template_id)
+    assert mine["assignedTo"] == [str(tenant_b.pk)]
+
+    # And empty is a real submission: it takes the template off everyone.
+    client.post(path, data={"tenantIds": []}, content_type="application/json")
+    listed = client.get("/api/v1/reports/templates/list").json()
+    assert next(tpl for tpl in listed if tpl["id"] == template_id)["assignedTo"] == []
+
+
+@pytest.mark.django_db
+def test_a_draft_template_may_not_be_assigned(operator_admin, tenant_a):
+    """The screen says a draft is not assignable; this makes that true.
+
+    ``template_for`` only ever picks a published template, so an assigned
+    draft would record an intention the generator cannot act on. Nothing
+    reachable through the API creates a draft — ``create_template`` publishes
+    1.0 — so the row is built directly, the way a management command or a
+    shell would.
+    """
+    from apps.common.context import system_context
+    from apps.reporting.models import ReportTemplate
+
+    enrol(operator_admin)
+    client = signed_in(operator_admin)
+
+    with system_context("test fixture"):
+        draft = ReportTemplate.objects.create(name="Half-written", status="draft")
+
+    refused = client.post(
+        f"/api/v1/reports/templates/{draft.pk}/assign",
+        data={"tenantIds": [str(tenant_a.pk)]},
+        content_type="application/json",
+    )
+
+    assert refused.status_code == 409, refused.content
+    assert refused.json()["messageAr"]
+
+
+@pytest.mark.django_db
+def test_an_analyst_may_not_create_a_template(analyst):
+    """``report_template.edit`` is super_admin and operator_admin.
+
+    The templates screen refuses an analyst the page rather than rendering
+    controls that would be refused on every press — and this is the refusal
+    that makes that page guard presentation rather than protection.
+    """
+    enrol(analyst)
+    client = signed_in(analyst)
+
+    created = client.post(
+        "/api/v1/reports/templates",
+        data={"name": "Mine", "languages": ["en"]},
+        content_type="application/json",
+    )
+    assert created.status_code == 403, created.content

@@ -1,21 +1,32 @@
 import { notFound } from "next/navigation";
 import { isLocale, makeT } from "@/i18n";
-import { portalReports } from "@/lib/data";
-import { fmtDate, fmtDateTime, fmtNum } from "@/lib/format";
+import { portalReports, reportDownloadHref } from "@/lib/data";
+import { fmtDate, fmtDateTime, fmtNum, lri } from "@/lib/format";
 import {
-  Button,
   Card,
   CardBody,
+  DateText,
   EmptyState,
   Hash,
   Note,
   SectionHead,
   cn,
 } from "@/components/ui/primitives";
+import { IconDownload } from "@/components/chrome/icons";
 
 /* Tenant report list. Reports the tenant may download, including superseded
  * versions — a prior version stays retrievable with its issue date, which is
- * the whole value of versioning them. */
+ * the whole value of versioning them.
+ *
+ * The format controls are links, not buttons: each one is a GET that returns
+ * a file, and the endpoint verifies the artefact against the hash it was
+ * issued with before serving a byte of it. So a download that works is also
+ * a statement that the file is the one that was issued — which is the claim
+ * the hash beside it is making, and the reason it is worth making twice.
+ *
+ * There is nothing here to press that changes anything, and that is the
+ * design rather than an omission: a client reads reports, and the one report
+ * decision they have — who receives them — is on the settings screen. */
 
 /* Per-viewer and per-tenant: this reads the session cookie, so it is never
    prerendered. Blocking rather than streamed, because a half-rendered
@@ -89,15 +100,48 @@ export default async function PortalReportsPage({
                     <span className="label">{t("reports.templateVersion")}</span>
                     <span className="ident">{r.templateVersion}</span>
                     <span aria-hidden>·</span>
-                    <Hash sha={r.sha256} verified label={t("caseDetail.contentHash")} />
+                    {/* FR-CAP-03 — the tick is a claim about the evidence
+                        this report cites. A report whose evidence no longer
+                        verifies does not get one, and says so below. */}
+                    <Hash
+                      sha={r.sha256}
+                      verified={r.evidenceVerified}
+                      label={t("caseDetail.contentHash")}
+                    />
                   </p>
+
+                  {r.publishedAt ? (
+                    <p className="text-meta text-ink-3">
+                      {t("reports.issuedToYou")}{" "}
+                      <DateText>{fmtDateTime(r.publishedAt, locale)}</DateText>
+                    </p>
+                  ) : null}
+
+                  {r.evidenceVerified ? null : (
+                    <Note tone="bad">{t("reports.evidenceUnverified")}</Note>
+                  )}
                 </div>
 
                 <div className="flex shrink-0 flex-wrap gap-1.5">
                   {r.formats.map((f) => (
-                    <Button key={f} size="sm" variant={f === "pdf" ? "primary" : "default"}>
+                    /* A link rather than a form: the response is a file, and
+                       no server action can hand a browser one. `download`
+                       asks the browser to save rather than navigate. */
+                    <a
+                      key={f}
+                      href={reportDownloadHref(r.id, f)}
+                      download
+                      title={lri(`${t("common.download")} ${f.toUpperCase()}`)}
+                      className={cn(
+                        "tap press t-fast inline-flex h-7 items-center justify-center gap-1.5 whitespace-nowrap rounded-sm border px-2.5 text-body font-medium",
+                        f === "pdf"
+                          ? "border-transparent bg-accent text-white shadow-sm hover:bg-accent-hover"
+                          : "border-border bg-surface text-ink shadow-xs hover:border-border-strong hover:bg-sunken",
+                      )}
+                    >
+                      <IconDownload className="size-4" />
                       {f.toUpperCase()}
-                    </Button>
+                    </a>
                   ))}
                 </div>
               </CardBody>
