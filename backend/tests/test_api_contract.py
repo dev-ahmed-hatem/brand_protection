@@ -1489,3 +1489,332 @@ def test_an_analyst_may_not_create_a_template(analyst):
         content_type="application/json",
     )
     assert created.status_code == 403, created.content
+
+
+# ── Scoring, over the wire (FR-SCORE-02/03/04/05) ─────────────────────────
+
+
+def simulate(client: Client, observation: dict):
+    return client.post(
+        "/api/v1/scoring/simulate", data=observation, content_type="application/json"
+    )
+
+
+def rule_by_code(code: str):
+    from apps.scoring.models import ScoringRule
+
+    rule = ScoringRule.objects.filter(code=code).first()
+    assert rule is not None, f"no seeded rule {code}"
+    return rule
+
+
+@pytest.mark.django_db
+def test_simulate_takes_a_body_and_answers_in_the_shape_the_panel_renders(
+    operator_admin, scoring_rules
+):
+    """The endpoint had never been called, and did not work.
+
+    ``observation: dict`` without ``Body(...)`` is read by django-ninja as a
+    *query* parameter, so every post answered 422 asking for a query field
+    named ``observation`` whatever the body held. This is the test that it
+    takes a body at all — and that what comes back is what the simulate
+    panel reads: a score, a severity, and factors carrying the id of the
+    rule each came from, which is what makes a factor a link.
+    """
+    enrol(operator_admin)
+    client = signed_in(operator_admin)
+
+    response = simulate(
+        client,
+        {
+            "abuseType": "typosquat",
+            "hostingState": "live_content",
+            "resolves": True,
+            "registered": True,
+            "registrationAgeDays": 3,
+            "confusable": True,
+            "highRiskTld": True,
+        },
+    )
+
+    assert response.status_code == 200, response.content
+    body = response.json()
+    assert body["scoreMax"] == 100
+    assert 0 < body["score"] <= 100
+    assert body["severity"] in {"critical", "high", "medium", "low", "informational"}
+
+    codes = {f["code"] for f in body["factors"]}
+    assert {"recent_registration", "confusable_identifier", "high_risk_tld"} <= codes
+    # Every factor can be read back to the control that changes it.
+    assert all(f["ruleId"] for f in body["factors"])
+    assert body["ignoredKeys"] == []
+
+
+@pytest.mark.django_db
+def test_a_mandatory_rule_forces_its_floor_and_says_which_one_did(
+    operator_admin, scoring_rules
+):
+    """FR-SCORE-04 — the floor is applied after the arithmetic.
+
+    The panel renders ``floorFrom`` as a sentence: "high because a credential
+    form was found", not merely "high". So the pair has to arrive, and it has
+    to name the rule rather than the code.
+    """
+    enrol(operator_admin)
+    client = signed_in(operator_admin)
+
+    observation = {
+        "abuseType": "cloned_login",
+        "hostingState": "live_login_form",
+        "resolves": True,
+        "hasPasswordField": True,
+        "domMatchesReference": True,
+    }
+
+    # At its seeded weight the arithmetic reaches `high` on its own, and the
+    # engine then reports no floor — correctly, because nothing was
+    # overridden. The floor is only interesting when it has work to do.
+    unforced = simulate(client, observation).json()
+    assert unforced["severity"] in {"high", "critical"}
+    assert unforced["floorSeverity"] is None
+
+    # So weight it down to nothing. This is the property FR-SCORE-04 is
+    # really asking for: the floor is applied after the arithmetic, and no
+    # combination of weights can reason its way underneath it.
+    rule = rule_by_code("live_credential_form_brand_match")
+    client.patch(
+        f"/api/v1/scoring/rules/{rule.pk}",
+        data={"weight": 1},
+        content_type="application/json",
+    )
+
+    body = simulate(client, observation).json()
+
+    assert body["score"] < 60, body
+    assert body["severity"] == "high"
+    assert body["floorSeverity"] == "high"
+    assert body["floorFrom"] == rule.label
+    assert [f for f in body["factors"] if f["mandatory"]], body["factors"]
+
+
+@pytest.mark.django_db
+def test_a_malformed_observation_is_a_named_refusal_rather_than_a_crash(
+    operator_admin, scoring_rules
+):
+    """A dataclass does not coerce, and nothing had ever noticed.
+
+    The endpoint used to splat the posted record straight into
+    ``Observation``: ``{"phashDistance": "near"}`` stored the string, and the
+    first comparison against it raised ``TypeError`` — a 500 for what is a
+    malformed field. Both halves of the fix are asserted here: the string
+    that *is* a number is accepted, and the one that is not is refused by
+    name.
+    """
+    enrol(operator_admin)
+    client = signed_in(operator_admin)
+
+    # A form posts strings. "4" is a distance.
+    ok = simulate(client, {"phashDistance": "4", "resolves": "true"})
+    assert ok.status_code == 200, ok.content
+    assert any(f["code"] == "visual_phash_match" for f in ok.json()["factors"])
+
+    bad = simulate(client, {"phashDistance": "near"})
+    assert bad.status_code == 422, bad.content
+    assert bad.json()["field"] == "phashDistance"
+    assert bad.json()["messageAr"]
+
+
+@pytest.mark.django_db
+def test_an_empty_observation_scores_nothing_rather_than_failing(
+    operator_admin, scoring_rules
+):
+    """The baseline the simulate panel opens on.
+
+    An unticked checkbox and an unfilled number both mean "not observed", so
+    an empty record is a legitimate question with a correct answer: a domain
+    nobody has observed anything about scores nothing. The panel runs it as
+    soon as it opens, which only works if this is not an error.
+    """
+    enrol(operator_admin)
+    client = signed_in(operator_admin)
+
+    body = simulate(client, {}).json()
+
+    assert body["score"] == 0
+    assert body["severity"] == "informational"
+    assert body["factors"] == []
+
+
+@pytest.mark.django_db
+def test_a_key_the_engine_does_not_know_is_named_rather_than_ignored(
+    operator_admin, scoring_rules
+):
+    """A simulation run against a field this version has never heard of is
+    an answer to a different question, so the panel says so."""
+    enrol(operator_admin)
+    client = signed_in(operator_admin)
+
+    body = simulate(client, {"resolves": True, "hasNftGallery": True}).json()
+
+    assert body["ignoredKeys"] == ["hasNftGallery"]
+
+
+@pytest.mark.django_db
+def test_a_weight_outside_the_bound_is_refused_in_both_languages(
+    operator_admin, scoring_rules
+):
+    """The score is clamped, so an absurd weight does not fail on its own.
+
+    That is the whole reason for the bound: without it a weight of 500 pins
+    every matching case to 100 and the mistake surfaces weeks later as "why
+    is everything critical". The refusal says that rather than "invalid".
+    """
+    enrol(operator_admin)
+    client = signed_in(operator_admin)
+    rule = rule_by_code("confusable_identifier")
+
+    refused = client.patch(
+        f"/api/v1/scoring/rules/{rule.pk}",
+        data={"weight": 500},
+        content_type="application/json",
+    )
+
+    assert refused.status_code == 422, refused.content
+    assert refused.json()["field"] == "weight"
+    assert refused.json()["messageAr"]
+
+    rule.refresh_from_db()
+    assert rule.weight != 500
+
+
+@pytest.mark.django_db
+def test_a_mandatory_rule_may_be_reweighted_but_not_disabled(
+    operator_admin, scoring_rules
+):
+    """FR-SCORE-04/05, and why the row's switch is drawn fixed on.
+
+    The switch being inert is presentation. This is the control: the
+    endpoint refuses, in both languages, naming the rule and the floor it
+    implements. Reweighting one is still allowed — the floor is applied
+    after the arithmetic, so a weight is a separate question from whether
+    the rule is in play.
+    """
+    enrol(operator_admin)
+    client = signed_in(operator_admin)
+    rule = rule_by_code("live_credential_form_brand_match")
+    path = f"/api/v1/scoring/rules/{rule.pk}"
+
+    refused = client.patch(
+        path, data={"enabled": False}, content_type="application/json"
+    )
+    assert refused.status_code == 422, refused.content
+    assert refused.json()["field"] == "enabled"
+    assert refused.json()["messageAr"]
+
+    rule.refresh_from_db()
+    assert rule.enabled is True
+
+    allowed = client.patch(path, data={"weight": 40}, content_type="application/json")
+    assert allowed.status_code == 200, allowed.content
+    assert allowed.json()["weight"] == 40
+    assert allowed.json()["mandatory"] is True
+
+
+@pytest.mark.django_db
+def test_changing_a_weight_does_not_rescore_what_was_already_scored(
+    operator_admin, tenant_a, case_a, scoring_rules
+):
+    """The sentence the rule panel puts next to the weight field.
+
+    An operator reasonably expects the opposite, so it is worth a test: a
+    stored score and the factors that explain it are what the case was
+    actually judged by, and `explain` reads them rather than recomputing. A
+    recomputation would explain last month's case with this month's weights,
+    which is a different number and an unanswerable audit question.
+    """
+    from apps.common.context import system_context, tenant_context
+    from apps.detection.models import Finding
+    from apps.scoring.engine import Observation
+    from apps.scoring.services import apply_score
+
+    enrol(operator_admin)
+    client = signed_in(operator_admin)
+
+    with system_context("test fixture"), tenant_context(str(tenant_a.pk)):
+        # Findings are written by the detection pipeline, which is more
+        # machinery than this needs; everything linking one to a scan is
+        # nullable, so the stored score can be hung off a bare row.
+        finding = Finding.objects.create(
+            tenant=tenant_a,
+            case=case_a,
+            identity_key=case_a.identity_key,
+            identifier=case_a.identifier,
+            severity=case_a.severity,
+            abuse_type="typosquat",
+            hosting_state="live_content",
+            source="nrd",
+        )
+        scored = apply_score(
+            finding,
+            Observation(
+                abuse_type="typosquat",
+                hosting_state="live_content",
+                resolves=True,
+                registered=True,
+                confusable=True,
+            ),
+        )
+
+    rule = rule_by_code("confusable_identifier")
+
+    before = client.get(f"/api/v1/scoring/explain/{case_a.pk}").json()
+    assert before["factors"], before
+    # The stored factor records the weight the finding was judged by, which
+    # is the whole reason this read does not recompute.
+    assert any(
+        f["code"] == "confusable_identifier" and f["weight"] == rule.weight
+        for f in before["factors"]
+    ), before["factors"]
+    assert scored.score > 0
+    bumped = client.patch(
+        f"/api/v1/scoring/rules/{rule.pk}",
+        data={"weight": rule.weight + 25},
+        content_type="application/json",
+    )
+    assert bumped.status_code == 200, bumped.content
+
+    after = client.get(f"/api/v1/scoring/explain/{case_a.pk}").json()
+    assert after["score"] == before["score"]
+    assert after["factors"] == before["factors"]
+
+    # ...while the next thing scored uses the new weight.
+    fresh = simulate(
+        client, {"abuseType": "typosquat", "resolves": True, "confusable": True}
+    ).json()
+    confusable = next(f for f in fresh["factors"] if f["code"] == "confusable_identifier")
+    assert confusable["weight"] == rule.weight + 25
+
+
+@pytest.mark.django_db
+def test_an_analyst_may_read_the_catalogue_and_not_change_it(analyst, scoring_rules):
+    """`operations.view` reads the rules; `scoring_rule.manage` changes them.
+
+    The screen guards itself on the second and shows an analyst a sentence
+    naming it rather than a page of controls that would be refused — and
+    simulate sits behind the same capability, because asking what a weight
+    change would do is part of making one.
+    """
+    enrol(analyst)
+    client = signed_in(analyst)
+
+    assert client.get("/api/v1/scoring/rules").status_code == 200
+
+    rule = rule_by_code("confusable_identifier")
+    refused = client.patch(
+        f"/api/v1/scoring/rules/{rule.pk}",
+        data={"weight": 5},
+        content_type="application/json",
+    )
+    assert refused.status_code == 403, refused.content
+
+    assert simulate(client, {"resolves": True}).status_code == 403

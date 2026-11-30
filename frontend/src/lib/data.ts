@@ -1,4 +1,4 @@
-import { get, getOrNull, softGet, type Paged } from "./api";
+import { get, getOrNull, post, softGet, type Paged } from "./api";
 import { OPEN_STATES, SEVERITY_ORDER } from "./types";
 import type {
   ApiKey,
@@ -24,6 +24,7 @@ import type {
   TakedownDraft,
   Role,
   ScanRun,
+  ScoreSimulation,
   ScoringRule,
   Severity,
   SuppressionEntry,
@@ -842,6 +843,24 @@ export async function listPlaybooks(): Promise<ProviderPlaybook[]> {
 
 export async function listScoringRules(): Promise<ScoringRule[]> {
   return get<ScoringRule[]>("/scoring/rules");
+}
+
+/**
+ * Score a hypothetical observation against the current rule catalogue.
+ *
+ * A read, despite being a POST: the engine is asked what it makes of a set
+ * of observations and nothing is written. It is a POST because an
+ * observation is a record with thirty fields rather than an identifier, and
+ * that does not belong in a URL on the wire.
+ *
+ * The *panel's* state is still the URL, which is what makes a simulation
+ * linkable and survives the weight edit it leads to — the screen reads the
+ * observation from the query string and posts it from here.
+ */
+export async function simulateScore(
+  observation: Record<string, string | number | boolean>,
+): Promise<ScoreSimulation> {
+  return post<ScoreSimulation>("/scoring/simulate", observation);
 }
 
 /** The score thresholds that map a score to a severity.

@@ -9,7 +9,7 @@ from apps.common.context import current_principal
 from apps.common.enums import SEVERITY_RANK, Severity
 from apps.common.errors import NotFound, ValidationFailed
 
-from .engine import Observation, ScoreResult, evaluate
+from .engine import SCORE_MAX, Observation, ScoreResult, evaluate
 from .models import ScoreFactor, ScoringRule, SeverityOverride
 
 #: The catalogue the platform ships with. Loaded by `seed_scoring_rules`,
@@ -101,10 +101,26 @@ def list_rules(*, enabled_only: bool = False) -> list[ScoringRule]:
     return list(qs)
 
 
+#: A weight is points on a 0-100 scale, so this is already far wider than any
+#: rule in the catalogue needs. It exists because the score is clamped: a
+#: weight of 10,000 does not fail, it quietly pins every matching case to 100
+#: and the mistake is invisible until somebody asks why everything is
+#: critical. Negative weights are deliberate — "redirects to the legitimate
+#: site" subtracts.
+WEIGHT_LIMIT = 100
+
+
 def update_rule(
     rule_id: str, *, weight: int | None = None, enabled: bool | None = None
 ) -> ScoringRule:
-    """Adjust a rule, refusing to disable a mandatory one (FR-SCORE-04/05)."""
+    """Adjust a rule, refusing to disable a mandatory one (FR-SCORE-04/05).
+
+    Changing a weight changes what is scored *next*. Findings already scored
+    keep the score they were given and the factors that explain it, which is
+    why `explain` reads stored factors rather than recomputing: a case must
+    stay explicable in the terms it was actually judged by. The admin screen
+    says so beside the field.
+    """
     rule = ScoringRule.objects.filter(pk=rule_id).first()
     if rule is None:
         raise NotFound(f"No scoring rule with id {rule_id}")
@@ -117,6 +133,19 @@ def update_rule(
             "implements a severity floor the specification requires.",
             message_ar="هذه قاعدة إلزامية ولا يمكن تعطيلها.",
             field="enabled",
+        )
+
+    if weight is not None and abs(weight) > WEIGHT_LIMIT:
+        raise ValidationFailed(
+            f"A weight is points on a 0-{SCORE_MAX} score, so it has to sit "
+            f"between -{WEIGHT_LIMIT} and {WEIGHT_LIMIT}. The score is clamped, "
+            "so a larger number would not raise an error — it would quietly "
+            "pin every matching case to the maximum.",
+            message_ar=(
+                f"الوزن نقاط على مقياس من ٠ إلى {SCORE_MAX}، فيجب أن يقع بين "
+                f"-{WEIGHT_LIMIT} و{WEIGHT_LIMIT}."
+            ),
+            field="weight",
         )
 
     if weight is not None:

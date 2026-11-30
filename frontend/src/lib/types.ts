@@ -494,13 +494,56 @@ export interface InboundReply {
 
 export interface ScoringRule {
   id: string;
+  /** The predicate this rule is bound to in the engine. Stable, and what the
+   *  catalogue health check reports against, so it is shown. */
+  code: string;
   label: string;
   labelAr: string;
+  /** Points contributed when the factor is present. May be negative —
+   *  "redirects to the legitimate site" subtracts. */
   weight: number;
   enabled: boolean;
+  /** FR-SCORE-04/05 — cannot be disabled, and forces `floor` when it fires
+   *  whatever the arithmetic says. */
   mandatory: boolean;
   floor?: Severity;
   appliesTo: AbuseType[];
+  description: string;
+  updatedBy: string | null;
+  updatedAt: string | null;
+}
+
+/** One factor of a *simulated* score: a rule that fired, and what it
+ *  contributed.
+ *
+ *  Distinct from `ScoreFactor` above, which is a stored factor on a case and
+ *  carries its own row id. This one has never been written down — it is the
+ *  engine's answer about a hypothetical — so it is identified by the rule
+ *  that produced it instead. */
+export interface SimulatedFactor {
+  code: string;
+  /** The rule that produced it, so a factor can be read back to the control
+   *  that changes it. Null only for a factor from a rule since removed. */
+  ruleId: string | null;
+  label: string;
+  labelAr: string;
+  weight: number;
+  contribution: number;
+  detail: string;
+  mandatory: boolean;
+}
+
+/** What the engine makes of a hypothetical observation (FR-SCORE-03). */
+export interface ScoreSimulation {
+  score: number;
+  scoreMax: number;
+  severity: Severity;
+  /** The rule whose floor applied, if the arithmetic was overridden. */
+  floorFrom: string | null;
+  floorSeverity: Severity | null;
+  factors: SimulatedFactor[];
+  /** Keys the engine did not recognise, named rather than dropped silently. */
+  ignoredKeys: string[];
 }
 
 /* ─────────────────────────────────────────────────────────────────────────

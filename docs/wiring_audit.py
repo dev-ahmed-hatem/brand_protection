@@ -37,11 +37,17 @@ for api in sorted(BACK.glob("*/api.py")):
 VERB = r"\b(?:post|patch|put|del|callAuth)\s*(?:<[^>]*>)?\s*\(\s*"
 call = re.compile(VERB + r"(?:`([^`]+)`|\"([^\"]+)\"|'([^']+)')")
 
+# Server-action modules are where writes live, but not every POST is a
+# write: `POST /scoring/simulate` asks the engine to score a hypothetical and
+# stores nothing, so its caller is a read in `data.ts`. Scanning only
+# "use server" modules left it permanently red while being wired, which is
+# exactly the kind of thing this script exists to stop somebody believing.
+# The source column says which module, so the distinction stays visible.
 called = set()
 sources = {}
 for f in sorted(FRONT.glob("*.ts")):
     text = f.read_text(encoding="utf-8")
-    if '"use server"' not in text:
+    if f.name == "api.ts":
         continue
     for groups in call.findall(text):
         path = next((g for g in groups if g), "")
@@ -56,7 +62,7 @@ for app, method, path in endpoints:
 
 flat = [x for v in by_app.values() for x in v]
 done = sum(1 for _, _, w in flat if w)
-print(f"{done} of {len(flat)} mutating endpoints are posted to by a server action\n")
+print(f"{done} of {len(flat)} non-GET endpoints are called by the frontend\n")
 for app in sorted(by_app):
     rows = sorted(by_app[app], key=lambda r: r[1])
     n = sum(1 for _, _, w in rows if w)

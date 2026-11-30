@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
-from typing import Any
+from functools import lru_cache
+from typing import Any, get_args, get_type_hints
 
 from django.http import HttpRequest
+from ninja import Body
 
 from apps.accounts.permissions import require
 from apps.common.auth import operator_scope, session_auth
+from apps.common.errors import ValidationFailed
 from apps.common.schemas import CamelRouter, CamelSchema
 
 from . import services
@@ -160,21 +163,24 @@ def explain(request: HttpRequest, case_id: str):  # type: ignore[no-untyped-def]
 
 
 @scoring_router.post("/simulate", response=dict)
-def simulate(request: HttpRequest, observation: dict):  # type: ignore[no-untyped-def]
+def simulate(request: HttpRequest, observation: dict = Body(...)):  # type: ignore[no-untyped-def]
     """Score a hypothetical observation against the current rule catalogue.
 
     Exists so a weight change can be reasoned about before it is released:
     FR-SCORE-03 makes the catalogue editable, and an operator editing weights
     with no way to see the effect is one who will discover it on live cases.
+
+    ``Body(...)`` is load bearing. django-ninja resolves a bare ``dict``
+    annotation as *query* parameters, so this endpoint had never been
+    callable the way it was written — it answered 422 asking for a query
+    field named ``observation``, whatever was posted. Nothing had called it
+    until the admin screen did.
     """
     require("scoring_rule.manage")
 
     from .engine import Observation, evaluate
 
-    fields = set(Observation.__dataclass_fields__)
-    cleaned = {
-        _snake(key): value for key, value in observation.items() if _snake(key) in fields
-    }
+    cleaned = _observation_from(observation)
     result = evaluate(Observation(**cleaned))
 
     return {
@@ -186,6 +192,11 @@ def simulate(request: HttpRequest, observation: dict):  # type: ignore[no-untype
         "factors": [
             {
                 "code": f.code,
+                # The rule this factor came from, so a simulation can be read
+                # back to the control that changes it. The panel links every
+                # factor to its rule; without the id it would have to match
+                # on `code`, which is the one field a rule rename would move.
+                "ruleId": f.rule_id,
                 "label": f.label,
                 "labelAr": f.label_ar,
                 "weight": f.weight,
@@ -195,8 +206,97 @@ def simulate(request: HttpRequest, observation: dict):  # type: ignore[no-untype
             }
             for f in result.factors
         ],
+        # Keys the engine does not know about, named rather than dropped
+        # silently: a caller simulating with a field this version has never
+        # heard of is getting an answer to a different question.
         "ignoredKeys": sorted(set(observation) - {_camel(k) for k in cleaned}),
     }
+
+
+#: Values a checkbox or a query string may carry for a boolean field.
+_TRUE = {"1", "true", "yes", "on"}
+_FALSE = {"0", "false", "no", "off"}
+
+
+@lru_cache(maxsize=1)
+def _observation_types() -> dict[str, Any]:
+    """The declared type of every Observation field.
+
+    ``get_type_hints`` rather than ``__dataclass_fields__[...].type``: this
+    module is under ``from __future__ import annotations``, so the raw field
+    type is the *string* ``"int | None"`` and comparing against it would be
+    string matching.
+    """
+    from .engine import Observation
+
+    return get_type_hints(Observation)
+
+
+def _observation_from(payload: dict[str, Any]) -> dict[str, Any]:
+    """Turn a posted observation into keyword arguments for ``Observation``.
+
+    The previous version splatted the payload straight into the dataclass.
+    Nothing had ever called this endpoint, so nothing had noticed that a
+    dataclass does not coerce: ``{"phashDistance": "4"}`` stored the string
+    and the first comparison against it raised a ``TypeError`` — a 500 for
+    what is a malformed field.
+
+    An absent or empty value is dropped rather than coerced, so the field
+    keeps its default. That is the right reading of a form: a checkbox that
+    was not ticked and a number nobody filled in both mean "not observed",
+    and the defaults on ``Observation`` are exactly that.
+    """
+    types = _observation_types()
+    cleaned: dict[str, Any] = {}
+
+    for key, value in payload.items():
+        name = _snake(key)
+        hint = types.get(name)
+        if hint is None or value is None or value == "":
+            continue
+        cleaned[name] = _coerce(key, value, hint)
+
+    return cleaned
+
+
+def _coerce(key: str, value: Any, hint: Any) -> Any:
+    """One field, as the type the engine declared for it."""
+    args = get_args(hint)
+    base = next((a for a in args if a is not type(None)), hint)
+
+    if base is bool:
+        if isinstance(value, bool):
+            return value
+        text = str(value).strip().lower()
+        if text in _TRUE:
+            return True
+        if text in _FALSE:
+            return False
+        raise ValidationFailed(
+            f"{key} is a yes-or-no observation; {value!r} is neither.",
+            message_ar="هذه الملاحظة إجابتها نعم أو لا فقط.",
+            field=key,
+        )
+
+    if base is int or base is float:
+        # bool is a subclass of int, and `True` as a distance is a mistake
+        # worth naming rather than scoring as 1.
+        if isinstance(value, bool):
+            raise ValidationFailed(
+                f"{key} is a number, not a yes-or-no observation.",
+                message_ar="هذه الملاحظة رقم وليست نعم أو لا.",
+                field=key,
+            )
+        try:
+            return base(str(value).strip())
+        except (TypeError, ValueError):
+            raise ValidationFailed(
+                f"{key} must be a number; {value!r} is not one.",
+                message_ar="يجب أن تكون هذه الملاحظة رقمًا.",
+                field=key,
+            ) from None
+
+    return str(value)
 
 
 def _snake(name: str) -> str:

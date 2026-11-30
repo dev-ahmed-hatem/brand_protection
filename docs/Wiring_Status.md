@@ -21,7 +21,7 @@ this file were true at the commit that last touched it.
 no mock modules left — `src/lib/mock/` is gone, and any instruction to edit
 it is out of date.
 
-**Writes: 73 of 93 mutating endpoints**, covering eight slices:
+**Writes: 75 of 93 non-GET endpoints**, covering nine slices:
 
 | Slice | State |
 |---|---|
@@ -33,9 +33,9 @@ it is out of date.
 | Agents (triage, investigate, proposal review) | done |
 | Integrations, SIEM, distribution lists, test notification | done |
 | Reports, templates, downloads | done |
+| Scoring rules and simulation | done |
 | Detection triggers | **not started** |
 | Takedown playbooks | **not started** |
-| Scoring rules | **not started** |
 | Cases (bulk, saved searches) | **not started** |
 | Notifications (mark read) | **not started** |
 
@@ -45,10 +45,15 @@ endpoint for the same act is not duplication. The agents slice added none —
 all three endpoints already existed and had nothing calling them, and
 neither did the reports slice.
 
-The count is of *mutating* endpoints, which is why the reports slice moved
-it by five while wiring eight controls: the three download links it also
-connected are GETs that return a file, and a server action cannot hand a
-browser one. They are `<a download>` through the same-origin API proxy.
+The count is of non-GET endpoints, which is not the same as the number of
+controls wired. The reports slice moved it by five while connecting eight,
+because the three download links are GETs that return a file and a server
+action cannot hand a browser one — they are `<a download>` through the
+same-origin API proxy. The scoring slice moved it by two, one of which is a
+POST that writes nothing: `POST /scoring/simulate` asks the engine to score a
+hypothetical, so its caller is a read in `data.ts` rather than an action. The
+audit script scans both and names the module in its source column, which is
+how you tell the two kinds apart.
 
 No screen claims to be inert any more: `common.unsavedHint` — "This is a
 demonstration build… nothing here saves" — has been removed from the
@@ -136,6 +141,11 @@ leaking into the API.
   report that had been sent from one that had not, and "an issued report is
   never re-sent" would have been a sentence rather than a behaviour. See
   "Publication has three states, not two" below.
+- `apps/scoring.services.WEIGHT_LIMIT`, and `Body(...)` plus per-field
+  coercion on `POST /scoring/simulate`. The simulate endpoint had never been
+  called and did not work: django-ninja read its bare `dict` parameter as
+  query parameters, and the payload was splatted into a dataclass that does
+  not coerce. See "Three things found by wiring it" below.
 
 ---
 
@@ -596,6 +606,136 @@ approver who may generate and may not send, a locked section forced back on
 when the post clears it, assignment replacing rather than appending, a draft
 refused, and an Arabic report name surviving `Content-Disposition`.
 
+## The scoring slice, as built
+
+`frontend/src/lib/scoringActions.ts`, `frontend/src/lib/observation.ts` and
+`frontend/src/components/domain/scoringForms.tsx`. One screen carries all of
+it: `console/admin/scoring`.
+
+The screen makes one claim — severity comes from a weighted rule engine whose
+rules are *data*, editable with an audit record and no deployment, and no
+model output ever sets one (FR-SCORE-02/03). Before this slice it asserted
+that with a table of inert number fields. Now it shows it.
+
+**There is no global Save, and there never could have been.** The screen had
+one, next to twenty-four live weight inputs and twenty-four toggles. A single
+button cannot collect twenty-four rows without client state, and the endpoint
+is per-rule anyway. Each decision is now its own press: the switch posts the
+state it wants, and the weight is a panel. One rule, one audit record, one
+thing to explain later.
+
+**A weight is edited in a panel rather than in the row.** It is a
+configuration change with an audit record and a real effect on everything
+scored afterwards, so it gets the context needed to decide it: the
+predicate's own code (`recent_registration` — what the catalogue health check
+reports against and what somebody would grep for), what it applies to, the
+floor it forces if it is mandatory, and the sentence people get wrong.
+
+**That sentence is the point of the panel.** Changing a weight changes what
+is scored *next*. Findings already scored keep their score and the factors
+that explain them — `GET /scoring/explain/{case}` reads stored factors rather
+than recomputing, so a case stays explicable in the terms it was actually
+judged by. An operator reasonably expects the opposite, and discovering it
+from a case that no longer explains itself is the wrong way to find out.
+
+**A mandatory rule's switch is drawn on and inert**, with the reason in the
+row's own badge. That is presentation; the endpoint refuses the post whatever
+was drawn. Reweighting one is still allowed, because the floor is applied
+after the arithmetic — whether a rule is in play and what it contributes are
+different questions.
+
+### A simulation is a URL
+
+`POST /scoring/simulate` had no control at all, and the note here said it
+wanted a panel showing the score before and after rather than a toast. It has
+one, and the whole thing is built out of the query string:
+
+- The form is `method="get"` posting to the same page. No action, no client
+  state — the observation ends up in the URL and the page reads it back.
+- Every factor in the result links to the rule that produced it, carrying
+  `was=<score>`.
+- The weight edit's `return` is that same URL, so saving re-runs the
+  simulation against the new catalogue and renders `58 → 46`.
+
+So the before-and-after is not a thing the screen remembers; it is a thing
+the link carries. A simulation is pasteable into a message, survives a
+reload, and works with scripting off.
+
+**It is `?sim=1`, not `?act=simulate`.** `act` belongs to the write-path
+convention and `safeBack` strips it from a returned-to URL — right when the
+panel *is* the decision being made, and wrong here, where the simulation is
+the view the decision was made from and has to survive it. The first version
+used `act` and silently returned to the table after every save. A question is
+not an action.
+
+`observation.ts` holds the vocabulary: twenty-one fields in the seven groups
+the engine's own rule catalogue uses, so a factor in the result can be found
+in the form that produced it. Nothing in that file decides what a value
+*means* — which rules fire, what each contributes and which floor wins are
+all the engine's, and the panel renders what comes back.
+
+Four engine fields are deliberately not offered. `clipScore` and
+`visionScore` are the M2 stages of the similarity ladder and are floats with
+no natural control; the shared-nameserver and shared-ASN fields are
+correlations a person cannot usefully assert by hand. The rules that depend
+on them therefore do not fire in a simulation, and the panel says so rather
+than letting their absence read as a rule that failed to match.
+
+### Three things found by wiring it
+
+All three were sitting behind an endpoint nothing had ever called.
+
+**`POST /scoring/simulate` did not work at all.** The parameter was annotated
+`observation: dict`, and django-ninja resolves a bare `dict` as *query*
+parameters — so every post answered `422` asking for a query field named
+`observation`, whatever the body held. It is `Body(...)` now.
+
+**It also trusted the shape of its input.** The payload was splatted straight
+into the `Observation` dataclass, which does not coerce: `{"phashDistance":
+"4"}` stored the string and the first comparison against it raised a
+`TypeError`, i.e. a 500 for a malformed field. A form posts strings, so this
+would have been the first thing the panel did. The endpoint now coerces per
+field against the engine's declared types (`get_type_hints`, because the
+module is under `from __future__ import annotations` and the raw field type
+is the string `"int | None"`), and refuses a bad value by name in both
+languages. Absent and empty values are dropped rather than coerced, so the
+engine's own default applies — an unticked checkbox and an unfilled number
+both mean "not observed", which is exactly what those defaults encode.
+
+**A weight had no bound.** The score is clamped to 0–100, so a weight of 500
+does not fail — it quietly pins every matching case to the maximum, and the
+mistake surfaces weeks later as "why is everything critical". `WEIGHT_LIMIT`
+is ±100 with the reason in the refusal. Negative weights stay legal, because
+"redirects to the legitimate site" is a reason to score lower.
+
+### A note on the audit script
+
+`docs/wiring_audit.py` scanned only `"use server"` modules, which left
+`POST /scoring/simulate` permanently red while being wired — it is a POST
+that writes nothing, so its caller is a read in `data.ts`. The script now
+scans every `lib/*.ts` and names the calling module, so the two kinds stay
+distinguishable without one of them reading as unfinished.
+
+### Tested over the wire
+
+`tests/test_api_contract.py`, nine cases. The engine itself is exercised
+through detection; what was not covered is the layer this screen talks to —
+that simulate takes a body at all, that every factor carries the `ruleId`
+that makes it a link, that a string `"4"` is a distance and `"near"` is a
+`422` naming the field rather than a 500, that an empty observation scores
+nothing rather than failing (it is the baseline the panel opens on), that an
+unknown key is named in `ignoredKeys`, that a mandatory rule may be
+reweighted but not disabled, that a weight of 500 is refused in both
+languages, and that changing a weight leaves an already-scored case and its
+stored factors exactly as they were.
+
+The floor test is worth reading. At its seeded weight the credential-form
+rule reaches `high` on the arithmetic alone, and the engine then reports no
+floor — correctly, because nothing was overridden. So the test weights it
+down to 1 first: the arithmetic lands under 60, the severity is still `high`,
+and `floorFrom` names the rule that did it. That is the property FR-SCORE-04
+is actually asking for.
+
 ---
 
 ## Two things that were broken underneath
@@ -637,13 +777,6 @@ is `AbstractBaseUser` without `PermissionsMixin`. It now deletes the
 
 Endpoints are grouped the way the screens group them. Each line is a control
 that exists on a screen today and does nothing, unless marked otherwise.
-
-### Scoring — `console/admin/scoring`
-```
-PATCH  /scoring/rules/{id}
-POST   /scoring/simulate                         no control exists yet
-```
-Simulate wants a panel showing the score before and after, not a toast.
 
 ### Notifications — `console/notifications`
 ```
