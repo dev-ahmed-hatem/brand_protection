@@ -21,7 +21,7 @@ this file were true at the commit that last touched it.
 no mock modules left — `src/lib/mock/` is gone, and any instruction to edit
 it is out of date.
 
-**Writes: 57 of 93 mutating endpoints**, covering five slices:
+**Writes: 60 of 93 mutating endpoints**, covering six slices:
 
 | Slice | State |
 |---|---|
@@ -30,16 +30,17 @@ it is out of date.
 | Account (profile, password, sessions, notifications) + portal writes | done |
 | Admin & tenancy (onboarding, configuration, quotas, users) | done |
 | Assets, allowlist, suppressions, discovered inventory | done |
+| Agents (triage, investigate, proposal review) | done |
 | Integrations & settings | **not started** |
 | Reports | **not started** |
 | Detection triggers | **not started** |
 | Notifications (read/poll/test) | **not started** |
-| Agents (triage, investigate, proposal review) | **not started** |
 | Scoring rules | **not started** |
 
 The endpoint count went from 92 to 93 because the assets slice added one:
 `POST /portal/assets/discovered/{id}/classify`. See below for why a second
-endpoint for the same act is not duplication.
+endpoint for the same act is not duplication. The agents slice added none —
+all three endpoints already existed and had nothing calling them.
 
 No screen claims to be inert any more: `common.unsavedHint` — "This is a
 demonstration build… nothing here saves" — has been removed from the
@@ -145,6 +146,79 @@ Not oversights. Changing any of these back needs a reason.
   per-device removal; wire it when the UI offers more than one device.
 
 ---
+
+## The agents slice, as built
+
+`frontend/src/lib/agentActions.ts`, `RejectProposalPanel` in
+`components/domain/actions.tsx`, and the controls in `AgentPanel`
+(`components/domain/evidence.tsx`). One screen carries all of it: the AI
+analysis tab of `console/cases/[id]`.
+
+**Accepting agrees; it does not apply.** This is the whole shape of the
+slice. FR-AI makes agents reasoning-only — the application acts, the model
+proposes — so Accept records that an analyst read the proposal and agreed
+with it, and changes nothing else. The case's severity after an accepted
+triage proposal is the severity it had before. Changing it is "Override
+severity", a separate act with its own mandatory reason. Fusing the two into
+one button would have been the obvious convenience and would have left the
+case history unable to say whether the analyst or the model decided, which
+is exactly what FR-AUD-05 exists to prevent.
+
+**Accept and Reject are deliberately asymmetric.** Accept is an
+`ActionButton` — agreement needs no words, and a note field nobody fills
+teaches people to skip note fields. Reject opens a panel with a mandatory
+note, because the note *is* the product: a rejection feeds the evaluation
+set (FR-AI-12), and "rejected" alone tells the golden-dataset maintainer
+nothing. The endpoint accepts an empty note quite happily, so the refusal is
+the action's own — one of the few local refusals, alongside the password
+confirmation in `auth.ts`.
+
+The note is internal. `Reason` grew an optional `hint` for this: its default
+says the text is readable in the client report, which is true of a case
+closure and false of this, and the kind of false that changes what somebody
+writes.
+
+**An invocation that produced nothing is still a row.** `outcome` is on the
+payload: `ok`, `schema_invalid`, `unavailable`, `budget_exceeded`. Anything
+but `ok` means there is no proposal, so the card draws no review controls
+and states which of the three happened — and states in the same breath that
+detection, scoring and reporting were unaffected. FR-AI-10 wants the gap
+visible in the console rather than inferred from an absence, and "the agent
+failed" reads as "the platform failed" unless the card says otherwise.
+
+That is also why running an agent by hand has no failure path. An
+unreachable provider is a successful press that records a gap; refusing the
+form would report the wrong thing failing and would leave the recorded row
+unmentioned.
+
+**`?id=` arrives on the case screen.** A case can carry several agent runs,
+so the reject panel is the first on this screen opened from a row rather
+than from a single control. It renders above the tab strip like every other
+panel here — nothing moved — but `?id=` naming a run also seeds the tab
+strip's initial tab to the agents tab, through a new optional `initial` prop
+on `Tabs`. Without it, a panel link opened cold asks what was wrong with an
+output the reader cannot see.
+
+The two run actions reuse the same key: they redirect to `?id=<the new run>`
+rather than to the bare case URL, so pressing "Run triage" leaves you
+looking at what it said instead of back on the overview tab.
+
+**`agent_output.review` is super_admin, analyst and approver.** The console
+default dev identity is an approver, so the controls are live without
+changing `NEXT_PUBLIC_DEV_AUTH_CONSOLE_USER`. operator_admin does *not* hold
+it, and for that role the buttons are drawn disabled with the capability
+named — presentation, as always; the endpoint refuses the post regardless
+(`test_operator_admin_may_not_review_agent_output`).
+
+### Tested over the wire
+
+`tests/test_api_contract.py`, eight cases. The service layer was already
+covered in `test_agents.py`; what was not was the layer the console talks
+to — `reviewedBy`, `reviewNote`, `outcome` and `synthetic` arriving in the
+casing the card reads them in, the second-decision conflict carrying
+`messageAr` as well as `message` (the Accept button's failure redirect
+renders whichever matches the submitted language), and the budget-exhausted
+run coming back with `outcome: budget_exceeded` and no proposal.
 
 ## The assets slice, as built
 
@@ -278,16 +352,6 @@ POST   /reports/templates/{id}/assign
 An issued report is immutable and is never re-sent; the portal already says
 so, and publish must not contradict it.
 
-### Agents — `console/cases/[id]` (AI analysis tab)
-```
-POST   /agents/invocations/{id}/review           Accept / Reject a proposal
-POST   /agents/triage
-POST   /agents/investigate
-```
-The Accept/Reject buttons at `components/domain/evidence.tsx:422`
-(`caseDetail.acceptProposal` / `rejectProposal`) are the inert pair most
-visible in a demo — they sit on the case screen's AI analysis tab.
-
 ### Scoring — `console/admin/scoring`
 ```
 PATCH  /scoring/rules/{id}
@@ -327,7 +391,7 @@ POST   /cases/search                             saved searches
 ```bash
 # backend
 cd backend && .venv/Scripts/python.exe manage.py runserver        # :8000
-cd backend && .venv/Scripts/python.exe -m pytest tests/ -q        # 320 passing
+cd backend && .venv/Scripts/python.exe -m pytest tests/ -q        # 328 passing
 cd backend && .venv/Scripts/python.exe -m ruff check apps/ tests/
 
 # frontend

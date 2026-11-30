@@ -43,6 +43,7 @@ import { ActionButton, ActionLink } from "@/components/domain/formShell";
 import {
   CommentPanel,
   DraftTakedownPanel,
+  RejectProposalPanel,
   RaiseEscalationPanel,
   EscalateTakedownPanel,
   FalsePositivePanel,
@@ -83,6 +84,10 @@ export default async function CaseDetailPage({
      reload-proof and workable with scripting off. */
   searchParams: Promise<{
     act?: string;
+    /* Which row an open panel or a refusal belongs to, where a screen has
+       several of one kind of thing on it — several agent runs, say. Scoped
+       the same way the tenant admin screen scopes its row panels. */
+    id?: string;
     error?: string;
     m?: string;
     mAr?: string;
@@ -107,7 +112,19 @@ export default async function CaseDetailPage({
      exact prefix the actions check a submitted `return` against. */
   const back = `/${locale}/console/cases/${encodeURIComponent(id)}`;
   const panel = query.act ?? "";
+  const openId = query.id ?? "";
   const error = errorMessage(locale, query, t("actions.failed"));
+
+  /* `?id=` names one agent run, and the run it names is on the agents tab.
+     Every panel on this screen renders above the tab strip, so the panel
+     itself is visible whichever tab is open — but the proposal the note is
+     about would not be, and a panel asking what was wrong with an output
+     you cannot see is a panel you cannot answer. The tab strip holds its
+     own state, so the server seeds the initial value; nothing else needs
+     this, which is why no other panel sets `?id=`. */
+  const agentRun = openId ? kase.agentRuns.find((run) => run.id === openId) : undefined;
+  const reviewing = panel === "proposal" ? agentRun : undefined;
+  const initialTab = agentRun ? "agents" : undefined;
 
   /* Only for the drafting panel. It is a platform-wide configuration read,
      and every other view of this screen has no use for it. */
@@ -148,7 +165,15 @@ export default async function CaseDetailPage({
       id: "agents",
       label: t("caseDetail.agents"),
       count: kase.agentRuns.length || undefined,
-      content: <AgentPanel kase={kase} t={t} locale={locale} />,
+      content: (
+        <AgentPanel
+          kase={kase}
+          t={t}
+          locale={locale}
+          capabilities={me.capabilities}
+          back={back}
+        />
+      ),
     },
     ...(kase.takedown
       ? [
@@ -398,9 +423,23 @@ export default async function CaseDetailPage({
           error={error}
         />
       ) : null}
+      {/* The only panel here opened from a row rather than from a single
+          control, because a case can carry several agent runs. `?id=` names
+          which one; a stale id draws nothing rather than guessing. */}
+      {reviewing ? (
+        <RejectProposalPanel
+          run={reviewing}
+          t={t}
+          locale={locale}
+          back={back}
+          closeHref={back}
+          error={error}
+        />
+      ) : null}
 
       {/* A refusal from an action that has no panel of its own — approve,
-          submit, assign — would otherwise have nowhere to be read. */}
+          submit, assign, accept a proposal — would otherwise have nowhere
+          to be read. */}
       {error && !panel ? <Note tone="bad">{error}</Note> : null}
 
       {/* Four-eyes notice: shown wherever an approval is pending and the
@@ -409,7 +448,7 @@ export default async function CaseDetailPage({
         <ApprovalBar kase={kase} t={t} locale={locale} back={back} />
       ) : null}
 
-      <Tabs panels={panels} />
+      <Tabs panels={panels} initial={initialTab} />
     </div>
   );
 }

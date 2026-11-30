@@ -482,3 +482,261 @@ def test_an_unknown_classification_is_rejected_by_the_schema(client_admin_a, ten
     )
 
     assert response.status_code == 422, response.content
+
+
+# ── Agent output, reviewed over the wire (FR-AI-12) ───────────────────────
+
+# The service layer is tested in test_agents.py. What is tested here is the
+# layer the console actually talks to: the field names on the way back, the
+# refusal wording both languages of the UI render, and the role check that
+# makes the drawn-disabled button on the agents tab presentation rather than
+# protection.
+
+
+@pytest.fixture
+def _templates(db):
+    from apps.agents.services import ensure_prompt_templates
+
+    ensure_prompt_templates()
+
+
+def _invocation(tenant, case):
+    """One triage run, as the system would have produced it."""
+    from apps.agents.services import run_triage
+    from apps.common.context import system_context, tenant_context
+
+    with system_context("test fixture"), tenant_context(str(tenant.pk)):
+        return run_triage(case=case).invocation
+
+
+@pytest.mark.django_db
+def test_an_approver_can_accept_a_proposal_over_the_wire(
+    approver, tenant_a, case_a, evidence_a, _templates
+):
+    """The case screen's Accept button, end to end.
+
+    Accepting records agreement and nothing else — FR-AI makes agents
+    reasoning-only, so the case's severity is the same afterwards as it was
+    before. A control that both agreed with a model and rewrote the case
+    would leave the history unable to say which of the two decided
+    (FR-AUD-05), which is why the console keeps them as two acts.
+    """
+    invocation = _invocation(tenant_a, case_a)
+    severity_before = case_a.severity
+    enrol(approver)
+    client = signed_in(approver)
+
+    response = client.post(
+        f"/api/v1/agents/invocations/{invocation.pk}/review",
+        data={"decision": "accepted"},
+        content_type="application/json",
+    )
+
+    assert response.status_code == 200, response.content
+    body = response.json()
+    assert body["reviewed"] == "accepted"
+    # The fields the card reads back, in the casing it reads them in.
+    assert body["reviewedBy"] == approver.name
+    assert "reviewNote" in body
+    assert "outcome" in body
+    assert "synthetic" in body
+    assert_camel(body)
+
+    case_a.refresh_from_db()
+    assert case_a.severity == severity_before
+
+
+@pytest.mark.django_db
+def test_a_rejection_carries_its_note_back(
+    approver, tenant_a, case_a, evidence_a, _templates
+):
+    """The note is the product of a rejection, so the screen is sent it.
+
+    It feeds the evaluation set (FR-AI-12), and the card shows it so a second
+    reviewer reads what the first one objected to rather than only that
+    somebody objected.
+    """
+    note = "Severity too high: the form posts back to the same host."
+    invocation = _invocation(tenant_a, case_a)
+    enrol(approver)
+    client = signed_in(approver)
+
+    response = client.post(
+        f"/api/v1/agents/invocations/{invocation.pk}/review",
+        data={"decision": "rejected", "note": note},
+        content_type="application/json",
+    )
+
+    assert response.status_code == 200, response.content
+    body = response.json()
+    assert body["reviewed"] == "rejected"
+    assert body["reviewNote"] == note
+
+
+@pytest.mark.django_db
+def test_a_second_decision_is_refused_in_both_languages(
+    approver, tenant_a, case_a, evidence_a, _templates
+):
+    """Two analysts with the screen open is the ordinary case.
+
+    This refusal is what the Accept button's failure redirect carries back,
+    so both ``message`` and ``messageAr`` have to be present — the console
+    renders whichever matches the language the form was submitted in, and a
+    missing Arabic message would silently fall back to a generic one.
+    """
+    invocation = _invocation(tenant_a, case_a)
+    enrol(approver)
+    client = signed_in(approver)
+    path = f"/api/v1/agents/invocations/{invocation.pk}/review"
+
+    first = client.post(
+        path, data={"decision": "accepted"}, content_type="application/json"
+    )
+    assert first.status_code == 200, first.content
+
+    second = client.post(
+        path,
+        data={"decision": "rejected", "note": "disagree"},
+        content_type="application/json",
+    )
+
+    assert second.status_code == 409, second.content
+    body = second.json()
+    assert "already" in body["message"]
+    assert body["messageAr"]
+
+
+@pytest.mark.django_db
+def test_operator_admin_may_not_review_agent_output(
+    operator_admin, tenant_a, case_a, evidence_a, _templates
+):
+    """``agent_output.review`` is analyst, approver and super_admin.
+
+    The console draws the buttons disabled for every other role with the
+    capability named, and that is presentation: the endpoint refuses the post
+    regardless of what was drawn (FR-RBAC-02).
+    """
+    invocation = _invocation(tenant_a, case_a)
+    enrol(operator_admin)
+    client = signed_in(operator_admin)
+
+    response = client.post(
+        f"/api/v1/agents/invocations/{invocation.pk}/review",
+        data={"decision": "accepted"},
+        content_type="application/json",
+    )
+
+    assert response.status_code == 403, response.content
+
+
+@pytest.mark.django_db
+def test_an_unknown_decision_is_refused(
+    approver, tenant_a, case_a, evidence_a, _templates
+):
+    """Only two decisions exist. A third is refused, not quietly ignored."""
+    invocation = _invocation(tenant_a, case_a)
+    enrol(approver)
+    client = signed_in(approver)
+
+    response = client.post(
+        f"/api/v1/agents/invocations/{invocation.pk}/review",
+        data={"decision": "maybe"},
+        content_type="application/json",
+    )
+
+    assert response.status_code == 409, response.content
+
+
+@pytest.mark.django_db
+def test_running_triage_by_hand_returns_the_run_the_card_renders(
+    approver, tenant_a, case_a, evidence_a, _templates
+):
+    """FR-AI-01 on demand — the agents tab's "Run triage" button.
+
+    The response nests the invocation under ``run``, which is the shape read
+    after the redirect. ``synthetic`` travels with it because the mock
+    provider is what a demo runs on, and output a room might mistake for a
+    live model's answer is labelled as not being one.
+    """
+    enrol(approver)
+    client = signed_in(approver)
+
+    response = client.post(
+        "/api/v1/agents/triage",
+        data={"caseId": str(case_a.pk)},
+        content_type="application/json",
+    )
+
+    assert response.status_code == 200, response.content
+    body = response.json()
+    assert body["valid"] is True
+    assert body["unavailable"] is False
+    assert body["run"]["kind"] == "triage"
+    assert body["run"]["reviewed"] == "pending"
+    assert body["run"]["outcome"] == "ok"
+    assert body["run"]["synthetic"] is True
+    assert_camel(body)
+
+
+@pytest.mark.django_db
+def test_running_an_investigation_by_hand_cites_its_evidence(
+    approver, tenant_a, case_a, evidence_a, _templates
+):
+    """FR-AI-02 — every factual claim names an evidence object it rests on.
+
+    Asserted over the wire rather than only at the service layer because the
+    cited ids are what the card renders beside each claim. A citation that
+    did not survive serialisation leaves an assertion with nothing visible
+    behind it, which is the one thing this panel exists to prevent.
+    """
+    enrol(approver)
+    client = signed_in(approver)
+
+    response = client.post(
+        "/api/v1/agents/investigate",
+        data={"caseId": str(case_a.pk)},
+        content_type="application/json",
+    )
+
+    assert response.status_code == 200, response.content
+    run = response.json()["run"]
+    assert run["kind"] == "investigation"
+    facts = [claim for claim in run["claims"] if claim["kind"] == "fact"]
+    assert facts, run["claims"]
+    assert all(claim["cites"] for claim in facts)
+
+
+@pytest.mark.django_db
+def test_an_exhausted_budget_records_a_run_saying_so(
+    approver, tenant_a, case_a, evidence_a, _templates, settings
+):
+    """FR-AI-10 — the gap is a row, not an absence.
+
+    The button succeeds and the new card explains itself, which is why the
+    action has no error path for this: there is nothing to refuse. Everything
+    else about the case is untouched, and the card says so rather than
+    leaving "the agent failed" to be read as "the platform failed".
+    """
+    settings.LLM_MONTHLY_CAP_USD = 0.0
+
+    from apps.agents.models import AgentSpend
+    from apps.common.context import cross_tenant_read, system_context
+
+    with system_context("test fixture"), cross_tenant_read("test fixture"):
+        AgentSpend.objects.all().delete()
+
+    enrol(approver)
+    client = signed_in(approver)
+
+    response = client.post(
+        "/api/v1/agents/triage",
+        data={"caseId": str(case_a.pk)},
+        content_type="application/json",
+    )
+
+    assert response.status_code == 200, response.content
+    body = response.json()
+    assert body["unavailable"] is True
+    assert body["run"]["outcome"] == "budget_exceeded"
+    # No proposal to accept, which is what the card reads `outcome` to say.
+    assert body["run"]["proposal"] is None

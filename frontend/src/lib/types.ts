@@ -183,6 +183,19 @@ export interface AgentRun {
   costUsd: number;
   ranAt: string;
   reviewed: "accepted" | "rejected" | "pending";
+  /** Who recorded the decision, and what they said about it. A rejection's
+   *  note feeds the evaluation set (FR-AI-12), so it is shown rather than
+   *  only stored. */
+  reviewedBy?: string | null;
+  reviewNote?: string | null;
+  /** Why this invocation ended the way it did (FR-AI-09, FR-AI-10). Anything
+   *  other than `ok` means there is no proposal to review: the provider was
+   *  unreachable, the spend cap was reached, or the output failed validation
+   *  after the bounded retries and the finding went to a human instead. */
+  outcome?: "ok" | "schema_invalid" | "unavailable" | "budget_exceeded";
+  /** True whenever the output came from the mock provider, so a demo is
+   *  never mistaken for live model output. */
+  synthetic?: boolean;
   /** Each claim is either observed (cites evidence) or labelled an inference. */
   claims: Array<{
     text: string;
@@ -190,10 +203,13 @@ export interface AgentRun {
     kind: "fact" | "inference";
     cites: string[];
   }>;
+  /** Present when the run proposed either an abuse type or a severity.
+   *  Either half may be absent on its own — the server sends the block if
+   *  it has one of them, not both. */
   proposal?: {
-    abuseType: AbuseType;
-    severity: Severity;
-    duplicateOf?: string;
+    abuseType?: AbuseType | null;
+    severity?: Severity | null;
+    duplicateOf?: string | null;
   };
   nextSteps?: Array<{ text: string; textAr: string }>;
 }

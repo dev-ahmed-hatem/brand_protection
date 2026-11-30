@@ -309,10 +309,22 @@ export function TenantSwitcher({
  *  scroll position when moving between them. */
 export function Tabs({
   panels,
+  initial,
 }: {
   panels: Array<{ id: string; label: string; count?: number; content: ReactNode }>;
+  /** Which tab to open on first render, when something in the URL says so.
+   *
+   *  Tab state is client state deliberately — switching panels is not a
+   *  decision and should not cost a request. But an action panel *is* URL
+   *  state, and a panel that lives on a tab other than the first would be
+   *  invisible when its link was opened cold or returned to after a
+   *  refusal. The server knows which tab the open panel belongs to, so it
+   *  seeds the initial value rather than this component guessing. */
+  initial?: string;
 }) {
-  const [active, setActive] = useState(panels[0]?.id);
+  const [active, setActive] = useState(
+    initial && panels.some((p) => p.id === initial) ? initial : panels[0]?.id,
+  );
   const baseId = useId();
 
   return (

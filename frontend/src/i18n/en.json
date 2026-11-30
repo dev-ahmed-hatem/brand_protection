@@ -329,7 +329,22 @@
     "action": "Action",
     "when": "When",
     "systemActor": "System",
-    "agentActor": "Agent"
+    "agentActor": "Agent",
+    "runAgent": "Run an agent",
+    "runAgentHint": "Produces a proposal for review. Nothing is applied to the case.",
+    "runTriage": "Run triage",
+    "runInvestigation": "Run investigation",
+    "rejectProposalTitle": "Reject this proposal",
+    "rejectionNote": "What was wrong with it",
+    "rejectionNoteHint": "Internal, and never shown to the client. It is what the evaluation set learns from.",
+    "reviewAccepted": "Accepted",
+    "reviewRejected": "Rejected",
+    "reviewPending": "Awaiting review",
+    "reviewScope": "Records your agreement. Severity and abuse type are changed separately.",
+    "synthetic": "Synthetic",
+    "outcomeInvalid": "The output failed validation after the permitted retries, so this case was routed to human review. There is no proposal to accept.",
+    "outcomeUnavailable": "The model provider was unreachable. Detection, scoring, case creation and reporting ran unaffected; only enrichment is missing.",
+    "outcomeBudget": "The monthly agent budget cap was reached, so enrichment paused here. Detection, scoring and reporting are unaffected."
   },
   "actions": {
     "panelTitle": "Action",

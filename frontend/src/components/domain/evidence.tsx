@@ -17,6 +17,12 @@ import {
   TH,
 } from "@/components/ui/primitives";
 import { Disclosure } from "@/components/chrome/interactive";
+import { ActionButton, ActionLink } from "@/components/domain/formShell";
+import {
+  acceptProposalAction,
+  runInvestigationAction,
+  runTriageAction,
+} from "@/lib/agentActions";
 
 /* ─────────────────────────────────────────────────────────────────────────
  * Evidence presentation.
@@ -374,63 +380,151 @@ export function ScorePanel({ kase, t, locale }: { kase: Case; t: T; locale: Loca
   );
 }
 
+/* Why an invocation produced nothing to review.
+ *
+ * Anything other than `ok` means there is no proposal on the card, and the
+ * reason is the interesting part: FR-AI-09 routes invalid output to a human,
+ * and FR-AI-10 requires an unreachable provider or an exhausted budget to be
+ * visible as a gap rather than as an absence. So the card says which of the
+ * three happened, and says in the same breath that detection and scoring
+ * were unaffected — otherwise "the agent failed" reads as "the platform
+ * failed". */
+const OUTCOME_NOTE = {
+  schema_invalid: "caseDetail.outcomeInvalid",
+  unavailable: "caseDetail.outcomeUnavailable",
+  budget_exceeded: "caseDetail.outcomeBudget",
+} as const;
+
 /** Agent output. Every claim is tagged observed-or-inferred and carries the
- *  evidence ids it rests on, and the whole panel is framed as a proposal. */
-export function AgentPanel({ kase, t, locale }: { kase: Case; t: T; locale: Locale }) {
-  if (!kase.agentRuns.length) {
-    return (
-      <Card>
-        <CardBody className="px-5 py-10 text-center">
-          <p className="display text-title text-ink-2">
-            {kase.agentEnrichmentMissing
-              ? locale === "ar"
-                ? "لا يوجد إثراء من الوكلاء لهذه الحالة"
-                : "No agent enrichment for this case"
-              : t("common.noResults")}
-          </p>
-          {kase.agentEnrichmentMissing ? (
-            <p className="mx-auto mt-2 max-w-[56ch] text-ui text-ink-3">
-              {t("health.fallbackNote")}
-            </p>
-          ) : null}
-        </CardBody>
-      </Card>
-    );
-  }
+ *  evidence ids it rests on, and the whole panel is framed as a proposal.
+ *
+ *  The review controls live here rather than in a queue because a proposal
+ *  cannot be judged without the evidence it cites, and that is on this
+ *  screen. Accepting records agreement and nothing else: it does not set the
+ *  severity or the abuse type. Changing either is `overrideSeverityAction`,
+ *  with its own mandatory reason — a button that both agreed with a model
+ *  and rewrote the case would leave the history unable to say which of the
+ *  two decided (FR-AUD-05). */
+export function AgentPanel({
+  kase,
+  t,
+  locale,
+  capabilities,
+  back,
+}: {
+  kase: Case;
+  t: T;
+  locale: Locale;
+  /** Drawn from, never decided by: every endpoint re-checks (FR-RBAC-02). */
+  capabilities: readonly string[];
+  back: string;
+}) {
+  const mayReview = capabilities.includes("agent_output.review");
+  const needs = t("actions.needsCapability", { capability: "agent_output.review" });
 
   return (
     <div className="flex flex-col gap-5">
       <Note tone="accent">{t("caseDetail.agentDisclaimer")}</Note>
 
-      {kase.agentRuns.map((run) => (
+      {/* On-demand triage and investigation (FR-AI-01, FR-AI-02). Both are
+          re-runnable: each run is its own invocation with its own cost and
+          review decision, so a second one after a re-capture is a new
+          question rather than an overwrite. */}
+      <Card>
+        <CardHead title={t("caseDetail.runAgent")} caption={t("caseDetail.runAgentHint")} dense />
+        <CardBody className="flex flex-wrap items-center gap-1.5 px-4 py-3.5">
+          <ActionButton
+            action={runTriageAction}
+            fields={{ caseId: kase.id }}
+            locale={locale}
+            back={back}
+            label={t("caseDetail.runTriage")}
+            disabled={!mayReview}
+            title={mayReview ? undefined : needs}
+          />
+          <ActionButton
+            action={runInvestigationAction}
+            fields={{ caseId: kase.id }}
+            locale={locale}
+            back={back}
+            label={t("caseDetail.runInvestigation")}
+            disabled={!mayReview}
+            title={mayReview ? undefined : needs}
+          />
+        </CardBody>
+      </Card>
+
+      {!kase.agentRuns.length ? (
+        <Card>
+          <CardBody className="px-5 py-10 text-center">
+            <p className="display text-title text-ink-2">
+              {kase.agentEnrichmentMissing
+                ? locale === "ar"
+                  ? "لا يوجد إثراء من الوكلاء لهذه الحالة"
+                  : "No agent enrichment for this case"
+                : t("common.noResults")}
+            </p>
+            {kase.agentEnrichmentMissing ? (
+              <p className="mx-auto mt-2 max-w-[56ch] text-ui text-ink-3">
+                {t("health.fallbackNote")}
+              </p>
+            ) : null}
+          </CardBody>
+        </Card>
+      ) : null}
+
+      {kase.agentRuns.map((run) => {
+        /* `outcome` is absent on older rows, which were all valid output —
+           the field was added when the failure paths were. */
+        const produced = (run.outcome ?? "ok") === "ok";
+        const reviewable = produced && run.reviewed === "pending";
+
+        return (
         <Card key={run.id}>
           <CardHead
             title={run.kind === "triage" ? t("caseDetail.agentTriage") : t("caseDetail.agentInvestigation")}
             caption={`${t("caseDetail.confidence")} ${lri(run.confidence.toFixed(2))} · ${fsi(fmtDateTime(run.ranAt, locale))}`}
             trailing={
-              <span
-                className={cn(
-                  "inline-flex items-center rounded-sm border px-1.5 py-0.5 text-meta font-medium",
-                  run.reviewed === "accepted"
-                    ? "border-ok/30 bg-ok-subtle text-ok-ink"
+              <span className="flex items-center gap-1.5">
+                {/* FR-AI: synthetic output is labelled as such, so nothing in
+                    a demo is mistaken for a live model's answer. */}
+                {run.synthetic ? (
+                  <span className="inline-flex items-center rounded-sm border border-border bg-sunken px-1.5 py-0.5 text-micro font-semibold uppercase tracking-wider text-ink-3">
+                    {t("caseDetail.synthetic")}
+                  </span>
+                ) : null}
+                <span
+                  className={cn(
+                    "inline-flex items-center rounded-sm border px-1.5 py-0.5 text-meta font-medium",
+                    run.reviewed === "accepted"
+                      ? "border-ok/30 bg-ok-subtle text-ok-ink"
+                      : run.reviewed === "rejected"
+                        ? "border-crit/30 bg-crit-subtle text-crit-ink"
+                        : "border-accent-border bg-accent-subtle text-accent-text",
+                  )}
+                >
+                  {run.reviewed === "accepted"
+                    ? t("caseDetail.reviewAccepted")
                     : run.reviewed === "rejected"
-                      ? "border-crit/30 bg-crit-subtle text-crit-ink"
-                      : "border-accent-border bg-accent-subtle text-accent-text",
-                )}
-              >
-                {run.reviewed === "accepted"
-                  ? t("caseDetail.acceptProposal")
-                  : run.reviewed === "rejected"
-                    ? t("caseDetail.rejectProposal")
-                    : t("state.pending_approval")}
+                      ? t("caseDetail.reviewRejected")
+                      : t("caseDetail.reviewPending")}
+                </span>
               </span>
             }
           />
           <CardBody className="flex flex-col gap-4 px-5 py-4">
+            {!produced ? (
+              <Note tone="warn">{t(OUTCOME_NOTE[run.outcome as keyof typeof OUTCOME_NOTE])}</Note>
+            ) : null}
+
             {run.proposal ? (
               <dl className="flex flex-col rounded-sm border border-border bg-sunken px-3 py-1">
-                <DataRow label={t("abuse.label")}>{t(`abuse.${run.proposal.abuseType}`)}</DataRow>
-                <DataRow label={t("severity.label")}>{t(`severity.${run.proposal.severity}`)}</DataRow>
+                {run.proposal.abuseType ? (
+                  <DataRow label={t("abuse.label")}>{t(`abuse.${run.proposal.abuseType}`)}</DataRow>
+                ) : null}
+                {run.proposal.severity ? (
+                  <DataRow label={t("severity.label")}>{t(`severity.${run.proposal.severity}`)}</DataRow>
+                ) : null}
               </dl>
             ) : null}
 
@@ -501,9 +595,52 @@ export function AgentPanel({ kase, t, locale }: { kase: Case; t: T; locale: Loca
               </dl>
               <Note tone="neutral">{t("caseDetail.rejectionRecorded")}</Note>
             </Disclosure>
+
+            {/* The FR-AI-12 decision, or the record of it once taken.
+                Accept is a one-control form — agreement needs no words.
+                Reject opens a panel, because the note is the thing the
+                evaluation set learns from and is the reason the rejection
+                is worth recording at all. */}
+            {reviewable ? (
+              <div className="flex flex-wrap items-center gap-1.5 border-t border-border pt-3.5">
+                <ActionButton
+                  action={acceptProposalAction}
+                  fields={{ invocationId: run.id }}
+                  locale={locale}
+                  back={back}
+                  label={t("caseDetail.acceptProposal")}
+                  variant="primary"
+                  disabled={!mayReview}
+                  title={mayReview ? undefined : needs}
+                />
+                {mayReview ? (
+                  <ActionLink href={`${back}?act=proposal&id=${encodeURIComponent(run.id)}`} variant="danger">
+                    {t("caseDetail.rejectProposal")}
+                  </ActionLink>
+                ) : null}
+                <span className="ps-1 text-meta text-ink-3">
+                  {mayReview ? t("caseDetail.reviewScope") : needs}
+                </span>
+              </div>
+            ) : run.reviewed !== "pending" ? (
+              <div className="flex flex-col gap-1 border-t border-border pt-3.5">
+                <p className="text-body text-ink-2">
+                  {run.reviewed === "accepted"
+                    ? t("caseDetail.reviewAccepted")
+                    : t("caseDetail.reviewRejected")}
+                  {run.reviewedBy ? ` · ${run.reviewedBy}` : ""}
+                </p>
+                {run.reviewNote ? (
+                  <p className="border-s-2 border-s-border ps-2 text-body leading-snug text-ink-2">
+                    {run.reviewNote}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
           </CardBody>
         </Card>
-      ))}
+        );
+      })}
     </div>
   );
 }

@@ -195,11 +195,17 @@ export function Submit({
 
 /** A reason field. Separate because several panels need the identical one,
  *  and the hint — that it is read back in the client report — is the part
- *  that makes people write a usable sentence rather than "fp". */
+ *  that makes people write a usable sentence rather than "fp".
+ *
+ *  `hint` overrides that sentence for the few reasons that go somewhere
+ *  else: a rejected agent proposal's note is never shown to a client, it
+ *  feeds the evaluation set, and telling the writer it will be read by the
+ *  client is both wrong and the kind of wrong that changes what they write. */
 export function Reason({
   t,
   name = "reason",
   label,
+  hint,
   required = true,
   rows = 3,
   value,
@@ -207,13 +213,16 @@ export function Reason({
   t: T;
   name?: string;
   label?: string;
+  hint?: string;
   required?: boolean;
   rows?: number;
   value?: string;
 }) {
   return (
     <label className="flex flex-col gap-1.5">
-      <FieldLabel hint={t("actions.reasonHint")}>{label ?? t("actions.reason")}</FieldLabel>
+      <FieldLabel hint={hint ?? t("actions.reasonHint")}>
+        {label ?? t("actions.reason")}
+      </FieldLabel>
       <Textarea name={name} rows={rows} required={required} value={value} maxLength={2000} />
     </label>
   );

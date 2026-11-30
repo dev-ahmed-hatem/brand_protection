@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Locale, T } from "@/i18n";
 import type {
+  AgentRun,
   Case,
   CaseStateOption,
   ProviderPlaybook,
@@ -8,7 +9,7 @@ import type {
   TakedownDraft,
 } from "@/lib/types";
 import { SEVERITY_ORDER } from "@/lib/types";
-import { fmtNum } from "@/lib/format";
+import { fmtDateTime, fmtNum, fsi } from "@/lib/format";
 import {
   Button,
   cn,
@@ -39,6 +40,7 @@ import {
   resolveReplyAction,
   transitionCaseAction,
 } from "@/lib/caseActions";
+import { rejectProposalAction } from "@/lib/agentActions";
 
 /* ─────────────────────────────────────────────────────────────────────────
  * The controls that change a case or a takedown.
@@ -782,6 +784,70 @@ export function RaiseEscalationPanel({
         </label>
 
         <Submit label={t("actions.raiseEscalation")} t={t} closeHref={closeHref} />
+      </form>
+    </Panel>
+  );
+}
+
+/* ── Agent output ──────────────────────────────────────────────────────── */
+
+/**
+ * Reject an agent's proposal, saying what was wrong with it (FR-AI-12).
+ *
+ * The note is the point of the panel. A rejection is recorded and feeds the
+ * evaluation set, so "rejected" alone is a row the golden-dataset maintainer
+ * cannot learn anything from — and the server stores an empty note quite
+ * happily, which is why the action refuses one itself.
+ *
+ * What is being rejected is restated in the hint — which agent, when — so
+ * that a panel reached from a link, with the card scrolled out of view,
+ * still says which of several runs the note is about.
+ *
+ * There is no matching accept panel. Agreement needs no explanation, so
+ * accepting is a one-control form on the card itself.
+ */
+export function RejectProposalPanel({
+  run,
+  t,
+  locale,
+  back,
+  closeHref,
+  error,
+}: {
+  run: AgentRun;
+  t: T;
+  locale: Locale;
+  back: string;
+  closeHref: string;
+  error?: string;
+}) {
+  return (
+    <Panel
+      title={t("caseDetail.rejectProposalTitle")}
+      hint={`${
+        run.kind === "triage"
+          ? t("caseDetail.agentTriage")
+          : t("caseDetail.agentInvestigation")
+      } · ${fsi(fmtDateTime(run.ranAt, locale))}`}
+      closeHref={closeHref}
+      t={t}
+      error={error}
+    >
+      <form action={rejectProposalAction} className="flex flex-col gap-4">
+        <Context locale={locale} back={back} />
+        <input type="hidden" name="invocationId" value={run.id} />
+        <Reason
+          t={t}
+          label={t("caseDetail.rejectionNote")}
+          hint={t("caseDetail.rejectionNoteHint")}
+        />
+        <Note tone="neutral">{t("caseDetail.rejectionRecorded")}</Note>
+        <Submit
+          label={t("caseDetail.rejectProposal")}
+          t={t}
+          closeHref={closeHref}
+          variant="danger"
+        />
       </form>
     </Panel>
   );
