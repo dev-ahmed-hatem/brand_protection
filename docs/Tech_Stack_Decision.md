@@ -4,7 +4,7 @@
 |---|---|
 | **Version** | 1.0 |
 | **Date** | 2 November 2026 |
-| **Status** | Decided, except ADR-OPEN-001 (awaiting team decision) |
+| **Status** | Decided. ADR-OPEN-001 answered in implementation on 30 November 2026 — see `AI_Build_State.md` §4; awaiting signature. |
 | **Companion documents** | `System_Specification.md`, `Architecture.md`, `AI_Options_Paper.md`, `Open_Questions_and_Risks.md` |
 
 ---
@@ -24,15 +24,15 @@
 | **Browser automation** | Playwright (Python) | Best reliability and artefact capture; also the PDF renderer, removing a component |
 | **PDF rendering** | Playwright / Chromium | Full CSS support, which is what makes Arabic RTL reports feasible |
 | **Report templates** | HTML + Jinja2, edited in-app, versioned | FR-REP-04: Operator edits templates without a developer |
-| **Image similarity** | `imagehash` (pHash/dHash) → CLIP ViT-B/32 on CPU → LLM vision | Three-stage cost ladder (FR-SCORE-07) |
+| **Image similarity** | `imagehash` (pHash/dHash) → CLIP ViT-B/32 on CPU → LLM vision. **Stage 1 only is built** — `AI_Build_State.md` G-4 | Three-stage cost ladder (FR-SCORE-07) |
 | **Authentication** | Django auth + `mozilla-django-oidc` | Works identically cloud and on-premise; no extra service to operate |
 | **Audit trail** | `django-pghistory` + append-only triggers + hash chain | Database-enforced immutability (FR-AUD-02) |
 | **Object storage** | Host filesystem via `django-storages` abstraction | Budget and on-premise; S3-compatible backend swappable without code change |
 | **Secrets** | Environment variables + application-layer envelope encryption | Operator decision; compensating controls in `System_Specification.md` §7.4 |
 | **Field encryption** | Fernet (per-Tenant DEK wrapped by a master key) | Crypto-shredding for PDPL erasure (FR-FDB-08) |
-| **Redaction** | Microsoft Presidio + pattern rules + per-Tenant deny list | FR-AI-08 |
-| **LLM access** | OpenAI-compatible chat-completions interface behind one `LLMProvider` | Provider-agnostic; local model is a configuration change |
-| **AI orchestration** | **Open — see ADR-OPEN-001** | Team decision required |
+| **Redaction** | Pattern rules + per-Tenant deny list. **Presidio NER not installed** — `AI_Build_State.md` G-2 | FR-AI-08 |
+| **LLM access** | OpenAI-compatible chat-completions interface behind one `LLMProvider`. **No real provider implemented — mock only** — `AI_Build_State.md` G-1 | Provider-agnostic; local model is a configuration change |
+| **AI orchestration** | Option 1 — no framework: narrow provider Protocol + Pydantic/JSON-schema contracts + one shared `_invoke()` | Built as specified; see ADR-OPEN-001 below and `AI_Build_State.md` §4 |
 | **Mail** | Microsoft Graph (cloud) / SMTP+IMAP (on-premise) behind one interface | FR-COM-01 |
 | **Deployment** | Docker images, Coolify-managed, single Saudi host | Budget plus on-premise portability |
 | **Local dev** | Docker Compose | Also serves as the on-premise bundle baseline |
@@ -363,9 +363,23 @@ Build i18n infrastructure and RTL-capable layout from the first commit; deliver 
 
 ## ADR-OPEN-001 — AI agent orchestration approach
 
-**Status:** 🔶 **OPEN — team decision required before sprint 5 (27 December 2026)**
+**Status:** ✅ **Answered in implementation (30 November 2026) — Option 1. Awaiting signature.**
 **Decision owner:** development team
-**Not urgent:** no M1 work depends on it. It must be settled before agent implementation begins in S5.
+
+The agent layer was built ahead of the Sprint 5 date and implements **Option 1**:
+a narrow `LLMProvider` Protocol, Pydantic and JSON-schema output contracts,
+prompts as versioned database rows, and one shared `_invoke()` carrying
+redaction, the data boundary, tenant binding, spend caps, validation and audit.
+
+`AI_Build_State.md` §4 records what was built, measures it against the
+estimate in this ADR, and tests the original reasoning against the result.
+The short version: the part a framework would have replaced is about 300
+lines; the compliance machinery around it, which no framework supplies, is
+about 1,700. The exclusion of Options 3 and 4 was the firm part of the
+recommendation and it was correct.
+
+The options and criteria below are retained unchanged, as the record of how
+the decision was reached.
 
 ### Context
 

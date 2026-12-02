@@ -282,7 +282,7 @@ Scope: **passive only.** Purpose is twofold — give the Tenant an inventory (NC
 | FR-SCORE-04 | Mandatory rule: a live page presenting a credential input form with visual or textual similarity to the Tenant's brand is classified **`high` or above**. | M1 |
 | FR-SCORE-05 | Mandatory rule: a verified active executive-impersonation account that is messaging targets is classified **`critical`**. | M2 |
 | FR-SCORE-06 | Severity may be overridden manually by an `analyst` or `approver`; the override records the actor, the previous value, the new value and a mandatory reason. | M1 |
-| FR-SCORE-07 | **Visual similarity**, three stages, cheapest first: (1) perceptual hash screening against reference screenshots and logos; (2) CLIP image-embedding cosine similarity stored in `pgvector`; (3) LLM vision description and similarity explanation, invoked **only** on candidates that pass stages 1–2. | M1 (stages 1–2), M2 (stage 3) |
+| FR-SCORE-07 | **Stage 1 built; stages 2–3 not — `AI_Build_State.md` G-4.** **Visual similarity**, three stages, cheapest first: (1) perceptual hash screening against reference screenshots and logos; (2) CLIP image-embedding cosine similarity stored in `pgvector`; (3) LLM vision description and similarity explanation, invoked **only** on candidates that pass stages 1–2. | M1 (stages 1–2), M2 (stage 3) |
 | FR-SCORE-08 | Textual/DOM similarity: title and heading comparison, form-field name comparison, DOM structure fingerprint, favicon hash. | M1 |
 
 ### 5.9 Deduplication and Case Management — `FR-CASE`
@@ -301,6 +301,12 @@ Scope: **passive only.** Purpose is twofold — give the Tenant an inventory (NC
 | FR-CASE-10 | **Case review queue:** a single screen surfacing everything awaiting a human decision — pending escalations, pending takedown approvals, rejected takedowns, ambiguous inbound replies, stale cases. | M1 |
 
 ### 5.10 AI Agents — `FR-AI`
+
+> **Build state.** The orchestration for every requirement in this section is
+> built and tested, but no real `LLMProvider` exists — only a deterministic
+> mock — so nothing here can presently reach a model. FR-AI-08's redaction
+> runs without its named-entity stage, and FR-AI-11's evaluation harness is
+> not built. See `AI_Build_State.md`.
 
 All agents are **reasoning-only**: they consume data and emit validated structured output. The application code performs every action.
 

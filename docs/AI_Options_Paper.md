@@ -12,6 +12,15 @@
 
 ---
 
+> **Status note added 30 November 2026.** This paper decides *where
+> inference happens* and remains unsigned — §10 is still blank, and no
+> provider has been selected, so §7's verification table is still empty. The
+> agent layer has since been built against a deterministic mock, which is why
+> that gap has not blocked anything yet. It blocks everything the moment a
+> real model is wanted. `AI_Build_State.md` records the build state and the
+> separate engineering decision about *how* we call a provider once this
+> paper is signed.
+
 ## 1. Purpose
 
 The SOW deliberately left the LLM hosting model open to our technical proposal, subject to one hard constraint. This paper presents the options, recommends one, and asks for a recorded signature.

@@ -374,6 +374,14 @@ Retention purging is the one permitted removal, performed by a privileged mainte
 
 ## 7. AI Layer Design
 
+> **Build state (30 November 2026).** The pipeline below is built and tested
+> (`apps/agents/`, 36 tests). What it calls is not: the only `LLMProvider`
+> implementations are the deterministic mock and two deliberate-failure
+> variants, so the platform cannot presently reach a model. The redaction NER
+> stage, the evaluation harness of §7.6 and stages 2–3 of the visual ladder
+> are likewise unbuilt. See `AI_Build_State.md` for what exists, what does
+> not, and the sequence for closing it.
+
 ### 7.1 Structure
 
 ```mermaid
@@ -417,7 +425,7 @@ Delimiters are generated with an unpredictable per-invocation nonce so collected
 
 Redaction is mandatory and runs before any prompt leaves the process. It detects and tokenises: person names, email addresses, phone numbers, national identifiers, IBANs and card-like numbers, passwords and credential-shaped strings, and Tenant-internal asset names. Replacement is a stable token (`[[PERSON_1]]`), so the model can reason about relationships without seeing the value, and re-hydration happens locally after the response returns.
 
-Redaction is a pipeline of a named-entity recogniser plus pattern rules plus a Tenant-specific deny list. It is **not** claimed to be airtight — the SOW itself notes redaction pipelines are hard to make airtight. It is therefore positioned as **defence in depth behind the primary control**, which is the choice of inference location. See `AI_Options_Paper.md`.
+Redaction is a pipeline of a named-entity recogniser plus pattern rules plus a Tenant-specific deny list. **The recogniser stage is not installed today** — the pattern and deny-list halves are, and `_ner_entities()` is a named drop-in point (`AI_Build_State.md` G-2). The practical gap is unstructured person names. It is **not** claimed to be airtight — the SOW itself notes redaction pipelines are hard to make airtight. It is therefore positioned as **defence in depth behind the primary control**, which is the choice of inference location. See `AI_Options_Paper.md`.
 
 ### 7.5 Cost control
 
@@ -434,7 +442,7 @@ Under P7 the LLM budget is tight, so spend is controlled structurally rather tha
 
 ### 7.6 Evaluation
 
-A golden dataset of labelled findings (true positives, false positives, edge cases, and adversarial pages containing injection attempts) is maintained from M2. The evaluation harness runs in CI on prompt or model change and reports precision, recall, false-positive rate and unsupported-claim rate. A regression beyond threshold blocks release (FR-AI-11).
+**Not yet built** (`AI_Build_State.md` G-3); `quality_metrics()` measures the same definitions against live reviewer decisions, which reports what analysts did rather than gating a release. As designed: a golden dataset of labelled findings (true positives, false positives, edge cases, and adversarial pages containing injection attempts) is maintained from M2. The evaluation harness runs in CI on prompt or model change and reports precision, recall, false-positive rate and unsupported-claim rate. A regression beyond threshold blocks release (FR-AI-11).
 
 ---
 

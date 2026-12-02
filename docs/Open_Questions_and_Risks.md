@@ -22,12 +22,14 @@ Ordered by urgency. Items 1–5 are overdue or due within days.
 | 4 | **Resolve the escalation-timer contradiction in writing** (§RISK-01) | Operator sponsor | M0 — 12 Nov | 🔴 Open |
 | 5 | **Sign the Scope Reconciliation table** (`System_Specification.md` §2) | Operator sponsor | M0 — 12 Nov | 🔴 Open |
 | 6 | **Verify SPF, DKIM and DMARC** on the Operator's sending domain | Operator + us | M0 — 12 Nov | 🟡 Open |
-| 7 | **Approve the AI Options Paper** and record the provider decision | Operator + GRC | M0 — 12 Nov | 🟡 Open |
+| 7 | **Approve the AI Options Paper** and record the provider decision | Operator + GRC | M0 — 12 Nov | 🔴 **Overdue.** §10 unsigned, §7 provider table still empty. Nothing AI-shaped can reach a model until this is settled (`AI_Build_State.md` §7) |
 | 8 | **Grant a constrained Microsoft Graph application registration** for four mailboxes with an ApplicationAccessPolicy | Operator | Week 2 | 🟡 Open |
 | 9 | **Name the pilot Tenant and provide written brand-seed authorisation** for 3–5 brands | Operator | Week 2 | 🟡 Open |
 | 10 | **Acknowledge the secrets-management deviation** (§DEV-01) | Operator GRC | Before any regulated Tenant | 🟡 Open |
 | 11 | **Acknowledge the backup RPO/RTO deviation** (§DEV-02) | Operator GRC | Before any regulated Tenant | 🟡 Open |
-| 12 | **Decide ADR-OPEN-001** (agent orchestration approach) | Development team | Before Sprint 5 — 27 Dec | 🟡 Open |
+| 12 | **Sign ADR-OPEN-001** (agent orchestration approach) | Development team | Before Sprint 5 — 27 Dec | 🟢 **Answered in implementation — Option 1.** Built and tested; signature outstanding (`AI_Build_State.md` §4) |
+| 12a | **Build a real `LLMProvider`.** Only the mock exists, so nothing can reach a model today. Blocked on action 7 | Us | With action 7 | 🔴 **Blocking all AI work** (`AI_Build_State.md` G-1) |
+| 12b | **Start collecting the agent golden dataset** from reviewer decisions already recorded | Us | Start now | 🔴 Not started — accumulating 200 labelled findings takes calendar time (`AI_Build_State.md` G-3) |
 | 13 | Register controlled test domains and provision the test brand and social account | Us | Week 3 | 🟡 Open |
 | 14 | Apply for ICANN CZDS access for newly-registered-domain zone files | Us | Week 2 | 🟡 Open |
 | 15 | Supply report template, logos and escalation contacts | Operator | Week 4 | ⚪ Scheduled |
@@ -345,8 +347,8 @@ Ours to make, recorded so the reasoning is visible.
 
 | # | Decision | Needed by | Current position |
 |---|---|---|---|
-| T-01 | **ADR-OPEN-001** — agent orchestration approach | Sprint 5, 27 Dec | Recommended ordering `1 > 2 >> 3 > 4`; team to decide |
-| T-02 | CLIP model variant and whether CPU inference latency is acceptable at pilot volume | Sprint 3 | ViT-B/32 on CPU; measure in S3 |
+| T-01 | **ADR-OPEN-001** — agent orchestration approach | Sprint 5, 27 Dec | **Answered in implementation: Option 1, no framework.** Built and tested ahead of the date; `AI_Build_State.md` §4 records the evidence. Awaiting signature in the ADR. |
+| T-02 | CLIP model variant and whether CPU inference latency is acceptable at pilot volume | Sprint 3 | **Cannot be answered yet** — stage 2 of the ladder is not built (`AI_Build_State.md` G-4). pHash is in place and feeds scoring; nothing has been measured. |
 | T-03 | Whether `pg_trgm` fuzzy matching is sufficient for feed matching or a dedicated index is needed | Sprint 2 | `pg_trgm` sufficient; benchmark against real CT volume |
 | T-04 | Permutation generation priority order, so the 3,000 cap drops the least likely candidates | Sprint 2 | Weight by observed real-world abuse frequency per permutation class |
 | T-05 | Whether to drop Redis in favour of a PostgreSQL-based queue | Post-M1 | Keep Redis — locks and rate-limit counters are wanted anyway (ADR-004) |
@@ -354,7 +356,9 @@ Ours to make, recorded so the reasoning is visible.
 | T-07 | Arabic font selection and licensing for PDF embedding | Before M2 | Open-licensed Arabic font; licence recorded in the SBOM |
 | T-08 | Whether the Django Admin remains the Operator back office long-term or is progressively replaced by Next.js screens | Post-M1 | Keep for low-traffic configuration; build Next.js screens for high-traffic analyst workflows |
 | T-09 | Whether to add continuous WAL archiving within the current budget | Before first regulated Tenant | **Recommend yes** — near-zero cost, largest availability gain (RISK-05) |
-| T-10 | Golden dataset composition and size for the agent evaluation harness | Sprint 5 | Minimum 200 labelled findings including adversarial injection cases |
+| T-10 | Golden dataset composition and size for the agent evaluation harness | Sprint 5 | Minimum 200 labelled findings including adversarial injection cases. **Nothing collected yet** (`AI_Build_State.md` G-3). Reviewer decisions are already recorded and are the natural source — start drawing from them now, because accumulating 200 takes calendar time. |
+| T-11 | **Provider adapter approach** — how `LLMProvider` actually reaches a model | Before any real inference | **Recommend P-1:** one `HttpLLMProvider` against the OpenAI-compatible contract; add a vendor-native adapter behind the same Protocol later only if a measurement justifies it. Options and reasoning in `AI_Build_State.md` §5. |
+| T-12 | **Presidio** — install it, or amend the stack document to describe the pattern-and-deny-list redaction that exists | Before the first regulated tenant | Either outcome is acceptable; the current mismatch is not (`AI_Build_State.md` G-2). Unstructured person names are the uncovered case. |
 
 ---
 
