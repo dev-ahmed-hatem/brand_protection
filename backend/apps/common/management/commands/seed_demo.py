@@ -282,6 +282,9 @@ class Command(BaseCommand):
         #: Collected as the accounts are enrolled and printed at the end. They
         #: are held on the command rather than on the user objects, because
         #: the summary re-queries and would get fresh instances without them.
+        #:
+        #: Empty in this phase: sign-in is email and password only, so there
+        #: is nothing to enrol and nothing to print. See ``_enrol_mfa``.
         self.totp_secrets: dict[str, str] = {}
         self.api_key_secret = ""
         self.webhook_secret = ""
@@ -417,19 +420,38 @@ class Command(BaseCommand):
                     is_staff=role in {"super_admin", "operator_admin"},
                     locale=locale,
                 )
-            # Operator MFA is mandatory (NFR-SEC-04). The seed enrols a TOTP
-            # device and confirms it, so a demo sign-in is not blocked by an
+            # A no-op while the deployment has no second factor, which is
+            # the case for this phase. Where it does have one, it enrols and
+            # confirms a TOTP device, so a demo sign-in is not blocked by an
             # enrolment screen the demonstrator did not expect.
             self._enrol_mfa(user)
             ensure_preferences(user)
             users[email] = user
 
-        self.stdout.write(f"Operator users: {len(users)} (MFA enrolled)")
+        enrolled = " (MFA enrolled)" if self.totp_secrets else ""
+        self.stdout.write(f"Operator users: {len(users)}{enrolled}")
         return users
 
     def _enrol_mfa(self, user) -> None:  # type: ignore[no-untyped-def]
+        """Give the account a confirmed TOTP device, where the phase has one.
+
+        Nothing to do while ``settings.MFA_ENABLED`` is off, as it is for
+        this phase: sign-in is email and password only. Enrolling anyway
+        would be worse than pointless. ``begin_totp_enrolment`` refuses
+        outright with the factor switched off (FR-RBAC-02), so the seed
+        would not merely print a secret nobody is asked for — it would
+        fail partway through creating the operator accounts.
+
+        Left in place rather than deleted, for the same reason the rest of
+        the TOTP path was: flip ``MFA_ENABLED`` back on and the seeded
+        accounts come back with working authenticators, instead of a demo
+        that stops at an enrolment screen.
+        """
         from apps.accounts.models import MfaDevice, MfaMethod
-        from apps.accounts.services import begin_totp_enrolment
+        from apps.accounts.services import begin_totp_enrolment, mfa_available
+
+        if not mfa_available():
+            return
 
         if user.mfa_devices.filter(confirmed_at__isnull=False).exists():
             return
@@ -1016,12 +1038,18 @@ class Command(BaseCommand):
             f"    client portal (admin)    h.almutairi@alnoor.example        {password}"
         )
         self.stdout.write("")
-        self.stdout.write(
-            "  Operator accounts require a second factor (NFR-SEC-04). Add one "
-            "of these TOTP secrets to an authenticator app:"
-        )
-        for email, secret in self.totp_secrets.items():
-            self.stdout.write(f"    {email:34s} {secret}")
+        if self.totp_secrets:
+            self.stdout.write(
+                "  Operator accounts require a second factor (NFR-SEC-04). Add "
+                "one of these TOTP secrets to an authenticator app:"
+            )
+            for email, secret in self.totp_secrets.items():
+                self.stdout.write(f"    {email:34s} {secret}")
+        else:
+            self.stdout.write(
+                "  Email and password only: this deployment has no second "
+                "factor (MFA_ENABLED is off), so no code is asked for."
+            )
         self.stdout.write("")
 
         if self.api_key_secret:
