@@ -97,6 +97,7 @@ class CaptureProvider(Protocol):
         *,
         tenant_id: str,
         reference_phashes: tuple[str, ...] = (),
+        legitimate_hosts: tuple[str, ...] = (),
         timeout_seconds: int = 30,
     ) -> CaptureResult:
         """Visit a URL and return its artefacts and observations.
@@ -105,6 +106,28 @@ class CaptureProvider(Protocol):
         in so stage one of the visual ladder can be computed during the
         capture while the screenshot is already in memory — rather than
         re-reading it from the evidence store afterwards.
+
+        ``legitimate_hosts`` are the tenant's own hostnames. A capture cannot
+        decide ``redirects_to_legitimate`` without them: landing somewhere
+        else is only reassuring if the somewhere else belongs to the client,
+        and an adapter has no way to know that. Passed in rather than looked
+        up because an adapter reaching into the tenant's data would put an
+        unscoped query behind the row-level security boundary.
+        """
+        ...
+
+    def render_pdf(self, html: str, *, base_url: str = "") -> bytes:
+        """Render a trusted HTML document to PDF bytes.
+
+        ADR-005: the browser that captures pages is also the report renderer.
+        That removes a component, and it is what makes Arabic right-to-left
+        reports practical — a PDF toolkit with its own layout engine is where
+        bidirectional text usually goes wrong.
+
+        Unlike :meth:`capture`, the HTML here is ours: a report template
+        rendered by Jinja2. Nothing from a captured look-alike is ever passed
+        to this method, which is why it may be given a document rather than a
+        URL.
         """
         ...
 
@@ -118,6 +141,10 @@ class BaseCaptureProvider(Adapter):
         *,
         tenant_id: str,
         reference_phashes: tuple[str, ...] = (),
+        legitimate_hosts: tuple[str, ...] = (),
         timeout_seconds: int = 30,
     ) -> CaptureResult:
         raise NotImplementedError(f"{self.name} does not implement capture")
+
+    def render_pdf(self, html: str, *, base_url: str = "") -> bytes:
+        raise NotImplementedError(f"{self.name} does not implement PDF rendering")

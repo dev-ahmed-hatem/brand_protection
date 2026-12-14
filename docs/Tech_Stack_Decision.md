@@ -496,7 +496,7 @@ Principal dependencies, for review and for the SBOM.
 | Database | `psycopg[binary]`, `pgvector`, `django-pghistory` |
 | Jobs | `celery`, `redis`, `django-celery-beat`, `django-celery-results` |
 | HTTP | `httpx` |
-| Domain intelligence | `dnspython`, `cryptography` (certificate parsing), `idna`, `tldextract`, `publicsuffix2`, `whoisit` (RDAP) |
+| Domain intelligence | `dnspython`, `cryptography` (certificate parsing), `idna`, `tldextract`, `publicsuffix2`. **RDAP is spoken directly over `httpx`** against IANA's bootstrap registry — `whoisit` was planned and not adopted: the client half is one GET and the value is in parsing jCard entities and redaction markers, which a library does not do for us. WHOIS fallback (FR-DOM-06) is still unbuilt |
 | Capture and PDF | `playwright` |
 | Images | `pillow`, `imagehash`, `open-clip-torch` or `sentence-transformers` (CPU), `numpy` |
 | Redaction | `presidio-analyzer`, `presidio-anonymizer` |

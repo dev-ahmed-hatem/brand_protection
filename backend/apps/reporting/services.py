@@ -7,11 +7,10 @@ marks the old one ``superseded``, chaining them with ``superseded_by``.
 
 Rendering is HTML → PDF through the capture adapter's browser (ADR-005, where
 Playwright serves double duty as the renderer, which is what makes Arabic RTL
-reports practical). While the real renderer is unbuilt, a report still
-produces real artefacts with real hashes: the HTML is rendered and stored, and
-the PDF artefact records the same bytes. Nothing downstream — versioning,
-hashing, evidence verification, distribution — is stubbed, so the one piece
-that lands later is the PDF conversion itself.
+reports practical). A capture adapter that cannot render — the mock, or a
+deployment with no browser installed — falls back to storing the HTML under
+the pdf format with its own content type, so a demo still exercises
+versioning, hashing, evidence verification and distribution end to end.
 """
 
 from __future__ import annotations
@@ -19,6 +18,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import logging
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any
@@ -39,6 +39,8 @@ from .models import (
     ReportTemplate,
     ReportTemplateVersion,
 )
+
+logger = logging.getLogger(__name__)
 
 #: Sections a template may contain. `locked` sections cannot be removed: a
 #: report that lets an operator drop the evidence manifest or the methodology
@@ -787,16 +789,35 @@ def _methodology_section(data: ReportData, arabic: bool) -> str:
 # ── Artefacts ─────────────────────────────────────────────────────────────
 
 
+def _render_pdf(html: str) -> tuple[bytes, str]:
+    """PDF bytes and their content type, or the HTML and its own.
+
+    Degrading rather than failing is deliberate: a report is useful without
+    being a PDF, and a generation job that died because no browser was
+    installed would lose the CSV and XLSX alongside it. The content type is
+    the honest signal — a reader, a download header and a test can all tell
+    which of the two they were given.
+    """
+    from adapters.base import AdapterUnavailable, capture_provider
+
+    try:
+        return capture_provider().render_pdf(html), "application/pdf"
+    except (AdapterUnavailable, NotImplementedError) as exc:
+        logger.info("pdf rendering unavailable, storing html instead: %s", exc)
+        return html.encode(), "text/html"
+
+
 def _write_artifacts(
     instance: ReportInstance, data: ReportData, html: str, formats: list[str]
 ) -> list[ReportArtifact]:
     """Store one artefact per requested format.
 
-    The PDF artefact currently holds the rendered HTML bytes: the renderer
-    (Chromium via the capture adapter) is not built yet, and storing the HTML
-    under the pdf format keeps the hash, the size, the download path and the
-    version chain all real so that only the conversion step remains. The
-    artefact's content type says what it actually is.
+    The PDF is rendered by Chromium through the capture adapter (ADR-005). A
+    capture adapter that cannot render — the mock, or a deployment with no
+    browser — falls back to storing the HTML under the pdf format, with a
+    content type that says what it actually is. That fallback keeps the hash,
+    the size, the download path and the version chain real, so a demo on the
+    mock still exercises everything except the conversion itself.
     """
     from apps.evidence.services import absolute_path, tenant_prefix
 
@@ -804,7 +825,7 @@ def _write_artifacts(
     prefix = tenant_prefix(str(instance.tenant_id)) / "reports" / str(instance.pk)
 
     renderers = {
-        "pdf": (html.encode(), "text/html"),
+        "pdf": _render_pdf(html),
         "csv": (_csv_bytes(data), "text/csv"),
         "xlsx": (_xlsx_bytes(data), "application/vnd.openxmlformats-officedocument."
                                    "spreadsheetml.sheet"),

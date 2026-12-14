@@ -269,6 +269,57 @@ LLM_MONTHLY_CAP_USD = env_float("LLM_MONTHLY_CAP_USD", 60.0)
 # long tail at zero marginal cost (Architecture §7.5).
 AGENT_MIN_SEVERITY = env("AGENT_MIN_SEVERITY", "high")
 
+# ── Live feed adapter ─────────────────────────────────────────────────────
+# Only read by adapters.feeds.live. The mock ignores all of it.
+#
+# The three TTLs and the budget are the cost controls that make 3,000 RDAP
+# lookups per asset per scan survivable against a real registry. Raising the
+# budget without measuring the registry's own limit is how an IP gets blocked.
+
+FEED_HTTP_TIMEOUT = env_float("FEED_HTTP_TIMEOUT", 10.0)
+FEED_DNS_TIMEOUT = env_float("FEED_DNS_TIMEOUT", 5.0)
+FEED_TLS_TIMEOUT = env_float("FEED_TLS_TIMEOUT", 6.0)
+FEED_USER_AGENT = env(
+    "FEED_USER_AGENT",
+    "brand-protection-platform/0.1 (+abuse monitoring; contact: abuse@example.com)",
+)
+
+#: RDAP queries allowed per registry per minute before work is deferred.
+RDAP_BUDGET_PER_MINUTE = env_int("RDAP_BUDGET_PER_MINUTE", 60)
+#: How long "not registered" is trusted. The overwhelming majority answer, and
+#: the one that almost never changes between two scans of the same permutation.
+RDAP_NEGATIVE_TTL = env_int("RDAP_NEGATIVE_TTL", 21600)   # 6 hours
+#: How long a registration record is trusted. Shorter, because registrar,
+#: nameservers and expiry all move and all carry scoring weight.
+RDAP_POSITIVE_TTL = env_int("RDAP_POSITIVE_TTL", 86400)   # 24 hours
+#: IANA's TLD-to-RDAP-service map. Rarely changes; refetched daily.
+RDAP_BOOTSTRAP_URL = env("RDAP_BOOTSTRAP_URL", "https://data.iana.org/rdap/dns.json")
+RDAP_BOOTSTRAP_TTL = env_int("RDAP_BOOTSTRAP_TTL", 86400)
+
+DNS_CACHE_TTL = env_int("DNS_CACHE_TTL", 900)             # 15 minutes
+TLS_CACHE_TTL = env_int("TLS_CACHE_TTL", 3600)
+NETWORK_CACHE_TTL = env_int("NETWORK_CACHE_TTL", 86400)
+
+#: Reputation enrichment is free-tier and key-gated. With no key the adapter
+#: reports `unknown` rather than pretending a clean verdict (A-17).
+VIRUSTOTAL_API_KEY = os.environ.get("VIRUSTOTAL_API_KEY", "")
+REPUTATION_CACHE_TTL = env_int("REPUTATION_CACHE_TTL", 86400)
+
+# ── Live capture adapter ──────────────────────────────────────────────────
+# Only read by adapters.capture.live. The mock ignores all of it.
+
+#: Sent on every captured page. Identifying the crawler is what keeps an
+#: ordinary retrieval (FR-DOM-13) from reading as evasion.
+CAPTURE_USER_AGENT = env(
+    "CAPTURE_USER_AGENT",
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
+    "Chrome/131.0.0.0 Safari/537.36 brand-protection-platform/0.1",
+)
+#: FR-CAP-09. Honoured by the scheduler, not by the adapter: one browser
+#: context per capture is already serial within a worker.
+CAPTURE_CONCURRENCY = env_int("CAPTURE_CONCURRENCY", 2)
+CAPTURE_TIMEOUT_SECONDS = env_int("CAPTURE_TIMEOUT_SECONDS", 30)
+
 # ── Detection, scoring and escalation defaults ────────────────────────────
 
 PERMUTATION_CAP = env_int("PERMUTATION_CAP", 3000)

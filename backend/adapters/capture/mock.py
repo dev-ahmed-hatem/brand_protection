@@ -90,6 +90,7 @@ class MockCaptureProvider(BaseCaptureProvider):
         *,
         tenant_id: str,
         reference_phashes: tuple[str, ...] = (),
+        legitimate_hosts: tuple[str, ...] = (),
         timeout_seconds: int = 30,
     ) -> CaptureResult:
         self.log.record("capture", url=url, tenant_id=tenant_id)

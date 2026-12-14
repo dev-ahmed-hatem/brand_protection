@@ -378,15 +378,29 @@ def _capture(tenant, host: str, summary: ScanSummary):  # type: ignore[no-untype
     stop a finding being raised: a live look-alike with a recent registration
     and an MX record is worth raising on registration data alone.
     """
+    from apps.assets.models import Asset as AssetModel
     from apps.assets.services import reference_logins
 
     references = tuple(
         ref.phash for ref in reference_logins(str(tenant.pk)) if ref.phash
     )
+    # The tenant's own hostnames, so a look-alike that merely forwards to the
+    # real site can be recognised as `redirects_to_legitimate` (FR-DOM-09)
+    # rather than scored as live content. Read here rather than in the
+    # adapter: this query runs inside the tenant's row-level security context
+    # and an adapter has none.
+    legitimate = tuple(
+        AssetModel.objects.for_tenant(str(tenant.pk))
+        .filter(is_active=True, asset_type__in=[AssetType.DOMAIN, AssetType.EMAIL_DOMAIN])
+        .values_list("normalised_value", flat=True)
+    )
 
     try:
         return capture_provider().capture(
-            f"https://{host}/", tenant_id=str(tenant.pk), reference_phashes=references
+            f"https://{host}/",
+            tenant_id=str(tenant.pk),
+            reference_phashes=references,
+            legitimate_hosts=legitimate,
         )
     except AdapterUnavailable as exc:
         summary.errors.append(f"capture unavailable for {host}: {exc}")
