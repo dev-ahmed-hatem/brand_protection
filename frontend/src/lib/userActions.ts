@@ -49,15 +49,24 @@ const text = (form: FormData, field: string) => String(form.get(field) ?? "").tr
 const id = (form: FormData, field: string) => encodeURIComponent(text(form, field));
 
 /**
- * Invite somebody, and hand back the link.
+ * Invite somebody. The platform emails the link; the screen shows it only
+ * when the email did not go out.
  *
- * The invitation link is returned to the screen rather than only emailed,
- * because the mail adapter in this deployment is mock-backed and delivers
- * nowhere — without it an invitation could be issued and never completed.
- * It travels in the query string, which is a deliberate difference from the
- * recovery-code path: a recovery code is a standing credential and belongs
- * in an httpOnly cookie, while an invitation link is single-use, expires in
- * a week, and has to be copied out of the page and sent to somebody by hand.
+ * The endpoint used to return the token unconditionally, because the mail
+ * adapter delivered to an in-memory list and an invitation could otherwise be
+ * issued and never completed. With a real transport that is the wrong default:
+ * an invitation token in a query string is a credential in a browser history
+ * and a server log, for an account that does not exist yet. So the endpoint
+ * now sends the mail and reports `delivered`, and only returns the token where
+ * there is nowhere for mail to go (DEBUG, which is where the mock lives).
+ *
+ * When it did not send — no mailbox configured, a transport that refused — the
+ * link is shown so an operator can get it to the person by hand rather than
+ * having issued an invitation nobody can act on. That is the one case the
+ * query string is still used for, and it is a deliberate difference from the
+ * recovery-code path: a recovery code is a standing credential and belongs in
+ * an httpOnly cookie, while an invitation link is single-use and expires in a
+ * week.
  *
  * Inviting an address that is already invited reissues rather than refusing
  * — that is what the "Resend invite" control does, and the superseded token
@@ -82,9 +91,9 @@ export async function inviteUserAction(form: FormData): Promise<void> {
       ? "tenant"
       : "operator";
 
-  let result: { inviteToken: string; email: string };
+  let result: { inviteToken?: string; email: string; delivered: boolean };
   try {
-    result = await post<{ inviteToken: string; email: string }>("/users", {
+    result = await post<{ inviteToken?: string; email: string; delivered: boolean }>("/users", {
       email: text(form, "email"),
       name: text(form, "name"),
       nameAr: text(form, "nameAr"),
@@ -98,10 +107,12 @@ export async function inviteUserAction(form: FormData): Promise<void> {
     redirect(failure(back, error, "&act=invite"));
   }
 
-  const query = new URLSearchParams({
-    invited: result.email,
-    token: result.inviteToken,
-  });
+  const query = new URLSearchParams({ invited: result.email });
+  /* Only when the email did not go out. A token the invitee already has in
+     their inbox does not also need to be in the operator's address bar. */
+  if (!result.delivered && result.inviteToken) {
+    query.set("token", result.inviteToken);
+  }
   redirect(`${back}${back.includes("?") ? "&" : "?"}${query.toString()}`);
 }
 

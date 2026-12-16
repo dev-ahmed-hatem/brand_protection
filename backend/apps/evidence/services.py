@@ -23,7 +23,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.common import crypto
-from apps.common.errors import NotFound
+from apps.common.errors import Conflict, NotFound
 from apps.tenancy.services import tenant_dek
 
 from .models import EvidenceChain, EvidenceObject
@@ -178,9 +178,22 @@ def read_plaintext(obj: EvidenceObject, *, verify: bool = True) -> bytes:
         ok = crypto.sha256_hex(plaintext) == obj.sha256
         _mark_verified(obj, ok=ok)
         if not ok:
-            raise ValueError(
-                f"Evidence object {obj.pk} failed hash verification: stored "
-                f"digest {obj.sha256} does not match its content"
+            # A Conflict rather than a ValueError: this is reachable from three
+            # endpoints — download, verify, and the inline image — and a bare
+            # ValueError reaches a client as a 500 with nothing for the screen
+            # to say. It is also not a programming error: the stored bytes
+            # really do not match the digest they were recorded with, which is
+            # a fact an auditor needs stated rather than a stack trace. The
+            # same refusal `apps.reporting.services.artifact_bytes` makes, for
+            # the same reason.
+            raise Conflict(
+                f"Evidence object {obj.pk} failed hash verification: the stored "
+                f"bytes do not match the digest recorded when it was captured, "
+                f"so this is not the artefact that was collected.",
+                message_ar=(
+                    "فشل التحقق من بصمة الدليل: المحتوى المخزَّن لا يطابق "
+                    "البصمة المُسجَّلة عند الالتقاط."
+                ),
             )
 
     return plaintext
@@ -287,7 +300,7 @@ def verify_case_chain(case_id: str) -> EvidenceVerification:
         if obj.tiered_at is None:
             try:
                 read_plaintext(obj, verify=True)
-            except (NotFound, ValueError) as exc:
+            except (NotFound, Conflict) as exc:
                 result.failed += 1
                 result.findings.append(
                     {

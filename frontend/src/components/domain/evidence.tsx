@@ -1,6 +1,7 @@
 import type { Locale, T } from "@/i18n";
 import type { Case, EvidenceObject } from "@/lib/types";
 import { fmtBytes, fmtDateTime, fmtNum, fmtPct, fsi, lri } from "@/lib/format";
+import { evidenceImageHref } from "@/lib/data";
 import {
   Card,
   CardBody,
@@ -37,21 +38,32 @@ import {
  *     evidence is only worth as much as its provenance (FR-CAP-03).
  * ───────────────────────────────────────────────────────────────────────── */
 
-/** A drawn stand-in for a captured screenshot.
+/** A drawn stand-in for a captured screenshot, used when there is no real one.
  *
  *  Deliberately a diagram, not a fake screenshot: it shows the *shape* of
  *  what was captured (brand bar, two credential fields, a submit button)
  *  and is visibly a schematic, so nobody in the room mistakes it for a real
- *  captured page or for a real institution's site. Real deployments show
- *  the actual PNG from the evidence store. */
+ *  captured page or for a real institution's site.
+ *
+ *  This used to be what every case showed, including on the client's own case
+ *  page in the portal — where it was their primary visual proof. It is now the
+ *  fallback: `CapturedScreenshot` below renders the stored PNG when the case
+ *  has one, and falls back here when the capture was mock-generated, failed,
+ *  or has been tiered to offsite storage. Each of those says which it is,
+ *  because "we drew this" and "the capture failed" are different facts. */
 export function CapturedPageMock({
   kind = "login",
   label,
-  locale,
+  caption,
 }: {
   kind?: "login" | "social" | "careers" | "parked";
   label: string;
-  locale: Locale;
+  /** Why a schematic is being shown. Omitted, the figure carries no caption —
+   *  a diagram with no explanation is the thing this component used to be.
+   *  Passed in already translated, which is why this component no longer
+   *  takes a locale: the sentence depends on *which* of four states produced
+   *  the schematic, and only the caller knows that. */
+  caption?: string;
 }) {
   return (
     <figure className="flex flex-col gap-2">
@@ -129,12 +141,105 @@ export function CapturedPageMock({
           )}
         </svg>
       </div>
-      <figcaption className="text-meta leading-snug text-ink-3">
-        {locale === "ar"
-          ? "رسم تخطيطي يمثّل الصفحة الملتقطة. يعرض النظام الحقيقي صورة PNG من مخزن الأدلة."
-          : "Schematic of the captured page. A real deployment renders the stored PNG from the evidence store."}
-      </figcaption>
+      {caption ? (
+        <figcaption className="text-meta leading-snug text-ink-3">{caption}</figcaption>
+      ) : null}
     </figure>
+  );
+}
+
+/** The captured screenshot, or an honest account of why there is not one.
+ *
+ *  Four states, and they are four different facts rather than one absence:
+ *
+ *  - a real capture, shown as the stored PNG through the evidence proxy;
+ *  - a mock-generated capture, shown as the schematic and labelled as one;
+ *  - a capture that failed, where the pipeline recorded the failure as its own
+ *    evidence kind and the reason is worth reading;
+ *  - a capture tiered to offsite storage under the retention policy, which is
+ *    not missing — it is somewhere else, and says so.
+ *
+ *  A plain `img` rather than `next/image`: the bytes sit behind a session, the
+ *  endpoint verifies the hash before serving them, and an optimiser in front of
+ *  that would either drop the cookie or cache one tenant's evidence in a layer
+ *  shared with every other. */
+export function CapturedScreenshot({
+  kase,
+  t,
+  locale,
+}: {
+  kase: Case;
+  t: T;
+  locale: Locale;
+}) {
+  /* Viewport before full-page: it is the framing a reviewer recognises, and a
+     full-page capture of a long phishing site is mostly footer. */
+  const shot =
+    kase.evidence.find(
+      (e) => e.kind === "screenshot_viewport" && !e.synthetic && !e.tiered,
+    ) ??
+    kase.evidence.find((e) => e.kind === "screenshot_full" && !e.synthetic && !e.tiered);
+
+  if (shot) {
+    return (
+      <figure className="flex flex-col gap-2">
+        <div className="overflow-hidden rounded-sm border border-border-strong bg-sunken">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={evidenceImageHref(shot.id)}
+            alt={t("caseDetail.screenshotAlt")}
+            className="block h-auto w-full"
+            /* Both meaningless here and both worth refusing: the host in the
+               picture is hostile, and nothing about it should learn that we
+               looked. */
+            referrerPolicy="no-referrer"
+            loading="lazy"
+          />
+        </div>
+        <figcaption className="flex flex-wrap items-center gap-x-2 gap-y-1 text-meta leading-snug text-ink-3">
+          <span>
+            {t("caseDetail.capturedAt")}{" "}
+            <DateText>{fmtDateTime(shot.capturedAt, locale)}</DateText>
+          </span>
+          <span aria-hidden>·</span>
+          <Hash sha={shot.sha256} verified={shot.verified} />
+        </figcaption>
+      </figure>
+    );
+  }
+
+  const isShot = (e: EvidenceObject) =>
+    e.kind === "screenshot_viewport" || e.kind === "screenshot_full";
+
+  const failure = kase.evidence.find((e) => e.kind === "capture_failure");
+  const tiered = kase.evidence.find((e) => isShot(e) && e.tiered);
+  const mocked = kase.evidence.find((e) => isShot(e) && e.synthetic);
+
+  const kind =
+    kase.abuseType === "social_impersonation" ||
+    kase.abuseType === "executive_impersonation"
+      ? "social"
+      : kase.abuseType === "job_fraud"
+        ? "careers"
+        : kase.hostingState === "parked" || kase.hostingState === "unregistered"
+          ? "parked"
+          : "login";
+
+  const caption = failure
+    ? t("caseDetail.captureFailed")
+    : tiered
+      ? t("caseDetail.captureTiered")
+      : mocked
+        ? t("caseDetail.captureSynthetic")
+        : t("caseDetail.captureNone");
+
+  return (
+    <div className="flex flex-col gap-3">
+      <CapturedPageMock kind={kind} label={kase.whois.finalUrl} caption={caption} />
+      {failure?.note ? (
+        <Note tone="warn">{(locale === "ar" && failure.noteAr) || failure.note}</Note>
+      ) : null}
+    </div>
   );
 }
 
@@ -160,14 +265,6 @@ export function EvidencePanel({
   locale: Locale;
 }) {
   const withPayload = kase.evidence.filter((e) => e.payload);
-  const mockKind =
-    kase.abuseType === "social_impersonation" || kase.abuseType === "executive_impersonation"
-      ? "social"
-      : kase.abuseType === "job_fraud"
-        ? "careers"
-        : kase.hostingState === "parked" || kase.hostingState === "unregistered"
-          ? "parked"
-          : "login";
 
   return (
     <div className="flex flex-col gap-5">
@@ -175,7 +272,7 @@ export function EvidencePanel({
         <Card>
           <CardHead title={t("caseDetail.evidence")} caption={t("caseDetail.screenshotNotice")} dense />
           <CardBody className="px-4 py-4">
-            <CapturedPageMock kind={mockKind} label={kase.whois.finalUrl} locale={locale} />
+            <CapturedScreenshot kase={kase} t={t} locale={locale} />
           </CardBody>
         </Card>
 

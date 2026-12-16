@@ -49,6 +49,23 @@ MATRIX: dict[str, frozenset[str]] = {
     # the matrix's treatment of remediation.confirm — reading the inventory
     # and changing it are different rights.
     "asset.classify_own": frozenset({SUPER, OPADMIN, CADMIN}),
+    # Also not a row in §3.3, and added for the same kind of reason as the one
+    # above. FR-TEN-07 puts a self-service tier in scope: a client registers,
+    # names the domain they want watched, and expects it to be watched. Without
+    # this they could not add it — `asset.configure` is the operator's act and
+    # no tenant role holds it — so a self-registered client would have signed up
+    # to monitor a domain and then been unable to say which one.
+    #
+    # Narrower than `asset.configure` in two ways that matter. The portal
+    # endpoints take the tenant from the session and never from the request, so
+    # this cannot reach another client's inventory; and it does not carry the
+    # allowlist, the suppressions or the per-type cadence, which are judgements
+    # about detection rather than statements about what the client owns.
+    #
+    # A client_viewer does not hold it, matching how this matrix treats
+    # `remediation.confirm` and `asset.classify_own`: reading an inventory and
+    # changing it are different rights.
+    "asset.manage_own": frozenset({SUPER, OPADMIN, CADMIN}),
     "escalation.configure": frozenset({SUPER, OPADMIN}),
     "report_template.edit": frozenset({SUPER, OPADMIN}),
     "cc_list.manage": frozenset({SUPER, OPADMIN}),

@@ -1053,7 +1053,8 @@ def accept_invitation(token: str, *, password: str) -> User:
         user.is_staff = is_staff
         user.save(
             update_fields=[
-                "password", "role", "scope", "tenant", "status", "is_staff", "updated_at",
+                "password", "password_changed_at", "role", "scope", "tenant",
+                "status", "is_staff", "updated_at",
             ]
         )
 
@@ -1130,7 +1131,7 @@ def reset_password(token: str, *, password: str) -> User:
     user = row.user
     assert_password_allowed(password, user=user, field="password")
     user.set_password(password)
-    user.save(update_fields=["password", "updated_at"])
+    user.save(update_fields=["password", "password_changed_at", "updated_at"])
 
     row.used_at = timezone.now()
     row.save(update_fields=["used_at"])
@@ -1161,7 +1162,7 @@ def change_password(user: User, *, current: str, new: str, request: HttpRequest)
         )
     assert_password_allowed(new, user=user, field="newPassword")
     user.set_password(new)
-    user.save(update_fields=["password", "updated_at"])
+    user.save(update_fields=["password", "password_changed_at", "updated_at"])
     revoke_all_sessions(user, reason="password_changed", except_key=request.session.session_key)
     _audit_auth("auth.password_changed", "تغيير كلمة المرور", user=user, request=request)
 

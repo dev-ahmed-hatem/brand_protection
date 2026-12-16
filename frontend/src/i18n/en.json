@@ -71,7 +71,6 @@
     "switchToPortal": "Open client portal",
     "switchToConsole": "Back to operator console",
     "milestone": "Milestone",
-    "demoData": "Demonstration data",
     "skipToContent": "Skip to content",
     "toggleMenu": "Open navigation",
     "collapseMenu": "Collapse menu",
@@ -347,7 +346,13 @@
     "synthetic": "Synthetic",
     "outcomeInvalid": "The output failed validation after the permitted retries, so this case was routed to human review. There is no proposal to accept.",
     "outcomeUnavailable": "The model provider was unreachable. Detection, scoring, case creation and reporting ran unaffected; only enrichment is missing.",
-    "outcomeBudget": "The monthly agent budget cap was reached, so enrichment paused here. Detection, scoring and reporting are unaffected."
+    "outcomeBudget": "The monthly agent budget cap was reached, so enrichment paused here. Detection, scoring and reporting are unaffected.",
+    "screenshotAlt": "Screenshot of the captured page",
+    "hashMismatch": "hash does not match",
+    "captureSynthetic": "Schematic. This capture was produced by the mock adapter, not by a browser.",
+    "captureFailed": "Schematic. The capture did not complete; the recorded reason is below.",
+    "captureTiered": "Schematic. The screenshot has moved to offsite storage under the retention policy.",
+    "captureNone": "Schematic. No screenshot has been captured for this case."
   },
   "actions": {
     "panelTitle": "Action",
@@ -607,7 +612,8 @@
       "domains": "Monitored domains / brand keywords",
       "handles": "Social handles / brand terms",
       "takedowns": "Takedown requests per month",
-      "interval": "Minimum scan interval"
+      "interval": "Minimum scan interval",
+      "unlimited": "Unlimited"
     },
     "cadence": "Scan cadence",
     "cadenceSubtitle": "Resolution order: asset override, then tenant and asset type, then tenant default, then package minimum.",
@@ -668,7 +674,7 @@
     "authorisingParty": "Authorising party",
     "authorisingPartyAr": "Authorising party in Arabic",
     "documentName": "Document",
-    "documentHash": "SHA-256",
+    "documentHash": "Document hash",
     "documentHashHint": "Names which document, without this product becoming a document store it has no retention policy for.",
     "effectiveFrom": "Effective from",
     "expiresHint": "Leave empty for an open-ended authorisation.",
@@ -692,7 +698,10 @@
     "rotateKeyHint": "Issues a new key and re-wraps. Existing evidence stays readable.",
     "destroyWhenClosed": "Crypto-shredding is offered once this client is closed.",
     "renew": "Renew",
-    "applyLifecycle": "Change lifecycle"
+    "applyLifecycle": "Change lifecycle",
+    "roadmapNotice": "Not delivered in this phase, and held as roadmap items on the package:",
+    "authorisationDocument": "Document lodged",
+    "documentHashMissing": "no hash recorded"
   },
   "assets": {
     "title": "Monitored assets",
@@ -930,7 +939,7 @@
     "mfaHint": "Six-digit code from your authenticator app.",
     "mfaRequired": "Operator accounts always sign in with a second factor. A client account can turn one on from its own profile.",
     "continue": "Continue",
-    "demoNotice": "Demonstration deployment. Accounts are real and credentials are verified; the collection, capture, model and mail connectors are synthetic."
+    "noAccount": "No account yet? Create one"
   },
   "roles": {
     "super_admin": "Super administrator",
@@ -1072,7 +1081,8 @@
     "changePasswordSessions": "Changing your password signs you out everywhere except here.",
     "regenerateHint": "Issues eight new codes and retires any unused ones. Shown once.",
     "enrolFirst": "Enrol a second factor first.",
-    "signOutAllHint": "Ends every session except this one."
+    "signOutAllHint": "Ends every session except this one.",
+    "passwordChangedUnknown": "not recorded"
   },
   "settings": {
     "title": "Platform settings",
@@ -1482,7 +1492,7 @@
     "inviteHint": "They choose their own password from the link. The role is fixed here and cannot be changed by accepting.",
     "inviteLinkNote": "Mail is mock-backed in this deployment, so the invitation link is shown here rather than delivered. Copy it before leaving the page.",
     "invited": "Invited {email}. The link below works once and expires in seven days.",
-    "inviteLinkHint": "This is the only place the link appears.",
+    "inviteLinkHint": "The email could not be sent, so this is the only place the link appears. Send it to them yourself, and prepend your site address.",
     "roleHint": "Fixed by the invitation. Accepting cannot change it.",
     "scopeHint": "Leave as operator staff for a colleague, or pick a client to create a portal user.",
     "changeRoleHint": "Takes effect immediately. A role change invalidates their existing sessions.",
@@ -1490,7 +1500,8 @@
     "suspendReasonHint": "Optional, and recorded in the audit log where given.",
     "suspendSessions": "Suspending ends their sessions immediately rather than waiting for one to expire.",
     "notYourself": "Your own account. You cannot change your own role or suspend yourself.",
-    "viewerOnly": "Viewers cannot manage users."
+    "viewerOnly": "Viewers cannot manage users.",
+    "inviteSent": "Invitation sent to {email}."
   },
   "templates": {
     "title": "Report templates",
@@ -1685,7 +1696,31 @@
       "users": "The client cannot see their own cases without a portal account.",
       "quotas": "Only where the agreement differs from the package; otherwise the package decides.",
       "delivery": "Reports generate either way, but go nowhere without recipients."
-    }
+    },
+    "progress": "{done} of {total} done",
+    "stepDone": "Done",
+    "stepTodo": "To do",
+    "needsAdmin": "Your account can read this. An administrator on your team completes it.",
+    "assetTitle": "What we are watching",
+    "assetBody": "Your own domains and brand terms. We generate look-alike variations of each and check them against the registries on your package's schedule.",
+    "assetAdd": "Add a domain",
+    "assetAddMore": "Add another",
+    "assetPanelHint": "The domain on its own — no scheme, no path.",
+    "domainLabel": "Domain",
+    "domainHint": "Yours, not the look-alike. We find those.",
+    "authTitle": "Authority to act",
+    "authBody": "Needed before we can file a removal request in your name. Detection, evidence and reporting all work without it; submission does not, because we will not ask a provider to act on a brand we cannot show we were authorised to represent.",
+    "authAdd": "Record authorisation",
+    "authReplace": "Replace authorisation",
+    "authPanelHint": "A record of the document you hold, not the document itself.",
+    "authPartyHint": "Who granted it — your legal department, the rights holder",
+    "authExpired": "The authorisation on record has expired, so submission is blocked again. Record the current one.",
+    "hashHint": "SHA-256 of the file, if you have it. Optional, and it is what lets anyone later confirm they are looking at the same document.",
+    "expiresAt": "Expires",
+    "waitTitle": "What happens next",
+    "waitBody": "The first scan runs on your package's schedule rather than immediately. When something is found you will see a case here, with the evidence attached, before anybody asks you to decide anything.",
+    "toDashboard": "Go to your dashboard",
+    "toAssets": "See what is monitored"
   },
   "security": {
     "twoFactor": "Two-factor sign-in",
@@ -1713,5 +1748,47 @@
     "orgStopRequiring": "Stop requiring",
     "notInUse": "Not in use",
     "notInUseHint": "This deployment signs in with an email address and a password. Two-factor authentication is switched off for the current phase and nobody is being asked for a code."
+  },
+  "register": {
+    "title": "Create an account",
+    "subtitle": "Monitor your brand for look-alike domains, cloned sign-in pages and impersonation.",
+    "organisation": "Organisation",
+    "organisationHint": "The name this account belongs to",
+    "primaryDomain": "Domain to monitor",
+    "primaryDomainHint": "Your own domain, on its own — we watch for look-alikes of it. Monitoring is passive and needs no authority; filing a removal request does, and we ask for that separately.",
+    "sector": "Sector",
+    "sectorHint": "Banking, payments, insurance…",
+    "name": "Your name",
+    "email": "Work email",
+    "cta": "Create account",
+    "haveAccount": "Already have an account? Sign in",
+    "failed": "The account could not be created.",
+    "privacyNote": "We send one email to confirm the address. Nothing is monitored and no account exists until you open the link in it."
+  },
+  "verify": {
+    "sentTitle": "Check your email",
+    "sentSubtitle": "Open the link we sent to confirm your address.",
+    "sentTo": "We sent a confirmation link to {email}. Open it to finish setting up your account.",
+    "spamNote": "If it has not arrived in a few minutes, check the spam folder. An address that already has an account receives nothing — sign in instead.",
+    "resent": "Another confirmation email is on its way.",
+    "resendCta": "Send it again",
+    "confirmTitle": "Confirm your email",
+    "confirmSubtitle": "This creates your account and starts monitoring.",
+    "confirmCta": "Confirm and continue",
+    "failed": "That link could not be used."
+  },
+  "landing": {
+    "signIn": "Sign in",
+    "register": "Create an account",
+    "headline": "Someone is already registering domains that look like yours.",
+    "lead": "We watch certificate transparency, newly registered domains and the public DNS for look-alikes of your brand, capture what they are serving as evidence, and take the removal through to the provider.",
+    "cta": "Start monitoring a domain",
+    "ctaNote": "One email to confirm your address. Nothing is monitored until you open the link in it.",
+    "detectTitle": "Detect",
+    "detectBody": "Thousands of plausible variations of your domain, checked against the registries on a schedule. Look-alike spellings, swapped characters, and hosts that appear in a certificate before they appear anywhere else.",
+    "evidenceTitle": "Evidence",
+    "evidenceBody": "Every finding is captured as it stood: the page, its markup, its certificate, its hosting. Hashed and chained, so what a provider is shown is demonstrably what we found.",
+    "removeTitle": "Remove",
+    "removeBody": "A drafted request to the right abuse channel, approved by a person, submitted, tracked and re-checked until the content is actually gone — or until the provider says why not."
   }
 }

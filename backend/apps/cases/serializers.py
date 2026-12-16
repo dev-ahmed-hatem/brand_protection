@@ -64,6 +64,11 @@ def evidence_out(obj, *, include_payload: bool = False) -> dict[str, Any]:  # ty
         "noteAr": obj.note_ar or None,
         "contentType": obj.content_type,
         "tiered": obj.tiered_at is not None,
+        # Whether a real browser produced this or the deterministic mock did.
+        # Read from the agent version the capture recorded, the same way
+        # `agent_run_out` reads it off the provider: one source of truth per
+        # artefact rather than a flag somebody has to remember to set.
+        "synthetic": "mock" in (obj.capture_agent_version or "").lower(),
     }
 
 

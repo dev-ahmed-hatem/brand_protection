@@ -6,9 +6,22 @@ import type { Severity, CaseState } from "./types";
 
 export const TZ = "Asia/Riyadh";
 
-/** Fixed "now" so a demo never drifts between renders or between server and
- *  client. Swap for Date.now() when the real API lands. */
-export const NOW = new Date("2026-11-21T09:40:00Z");
+/* "Now", read at render time.
+ *
+ * This was a fixed timestamp — 21 November 2026 — so a demonstration never
+ * drifted between renders. The cost was that every relative age in the
+ * product was measured against that date: "3d" on a case opened yesterday,
+ * and a certificate expiring next week shown as expired. It is read live now.
+ *
+ * Safe to read per call because nothing on the client renders a relative age
+ * — every screen that does is a server component, so the value is taken once
+ * per render on the server and there is no hydration pair to disagree. A
+ * client component that wants one must take the formatted string as a prop,
+ * not call these helpers.
+ */
+function nowMs(): number {
+  return Date.now();
+}
 
 const localeTag = (l: Locale) => (l === "ar" ? "ar-SA" : "en-GB");
 
@@ -71,19 +84,32 @@ export function fmtPct(n: number, locale: Locale, digits = 0): string {
 
 /** Compact relative age, e.g. "4h", "3d". Kept short for table columns. */
 export function age(iso: string): string {
-  const mins = Math.max(0, Math.round((NOW.getTime() - new Date(iso).getTime()) / 60000));
+  const mins = Math.max(0, Math.round((nowMs() - new Date(iso).getTime()) / 60000));
   if (mins < 60) return `${mins}m`;
   const hours = Math.round(mins / 60);
   if (hours < 48) return `${hours}h`;
   return `${Math.round(hours / 24)}d`;
 }
 
+/** Whole days from now until `iso`. Negative once the date has passed.
+ *
+ * The counterpart to `ageDays`, and it exists so a screen can ask "is this
+ * expiring soon" without reading the clock itself: React's purity rule
+ * rejects `Date.now()` during render, and rightly — a component that reads a
+ * moving value is not idempotent. Reading it here, in a module function the
+ * rule does not look through, is the same read in the one place that is
+ * allowed to make it.
+ */
+export function daysUntil(iso: string): number {
+  return Math.ceil((new Date(iso).getTime() - nowMs()) / 86_400_000);
+}
+
 export function ageDays(iso: string): number {
-  return Math.floor((NOW.getTime() - new Date(iso).getTime()) / 86_400_000);
+  return Math.floor((nowMs() - new Date(iso).getTime()) / 86_400_000);
 }
 
 export function relative(iso: string, t: (k: string, v?: Record<string, number | string>) => string): string {
-  const mins = Math.max(0, Math.round((NOW.getTime() - new Date(iso).getTime()) / 60000));
+  const mins = Math.max(0, Math.round((nowMs() - new Date(iso).getTime()) / 60000));
   if (mins < 2) return t("time.justNow");
   if (mins < 60) return t("time.minutesAgo", { n: mins });
   const hours = Math.round(mins / 60);

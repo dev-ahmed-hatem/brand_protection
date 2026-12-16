@@ -2,8 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { isLocale, makeT } from "@/i18n";
 import { NotPermitted } from "@/components/chrome/guard";
-import { can, caseCounts, getQuotas, listTenants } from "@/lib/data";
-import { fmtDate, fmtNum } from "@/lib/format";
+import { can, caseCounts, getQuotas, listPackages, listTenants } from "@/lib/data";
+import { daysUntil, fmtDate, fmtNum } from "@/lib/format";
 import {
   Card,
   CardBody,
@@ -29,6 +29,33 @@ import {
    security screen invites a decision from incomplete information. */
 export const instant = false;
 
+/* The limits the reference table shows, in the order a reader wants them.
+   Taken from the limit vocabulary rather than from whatever keys a package
+   happens to carry, so a tier missing one shows a dash instead of shifting
+   every column along by one. */
+const LIMIT_ROWS = ["domains", "handles", "takedowns", "interval"] as const;
+
+/** Render one stored limit value.
+ *
+ * Limits are strings because "unlimited" is as valid a ceiling as "25", and
+ * the cadence values are vocabulary rather than numbers. Both need their own
+ * wording in each language; an unrecognised value is shown as it is stored,
+ * because inventing a label for it would hide a configuration mistake.
+ */
+function limitValue(
+  value: string | undefined,
+  t: (k: string) => string,
+): string {
+  if (!value) return "—";
+  const known: Record<string, string> = {
+    unlimited: t("admin.limits.unlimited"),
+    hourly: t("admin.hourly"),
+    every_6h: t("admin.every_6h"),
+    daily: t("admin.daily"),
+  };
+  return known[value] ?? value;
+}
+
 export default async function AdminPage({
   params,
 }: {
@@ -46,7 +73,15 @@ export default async function AdminPage({
     return <NotPermitted capability="tenant.manage" locale={locale} t={t} />;
   }
 
-  const tenants = await listTenants();
+  const [tenants, packages] = await Promise.all([listTenants(), listPackages()]);
+
+  /* Every roadmap feature any tier advertises, de-duplicated. RISK-04: three
+     capabilities the package table sells to Pro and Enterprise are not
+     delivered in this engagement, and they are held as data on the package so
+     this notice follows the packages rather than a sentence in this file. */
+  const roadmapFeatures = [
+    ...new Set(packages.flatMap((pkg) => pkg.roadmapFeatures)),
+  ];
 
   /* Counts and quotas per tenant, resolved together. They cannot be fetched
      inside the render callback below — a server component renders
@@ -89,10 +124,12 @@ export default async function AdminPage({
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {rows.map(({ tenant: x, counts, quotas }) => {
           const domainQuota = quotas.find((q) => q.key === "domains");
+          /* Within sixty days of expiry. Measured against the real clock:
+             this was pinned to 21 November 2026, so the warning fired or
+             stayed silent according to a date in the source rather than to
+             when the authorisation actually runs out. */
           const seedExpiring =
-            x.brandSeedExpires &&
-            new Date(x.brandSeedExpires).getTime() - new Date("2026-11-21").getTime() <
-              60 * 86_400_000;
+            x.brandSeedExpires && daysUntil(x.brandSeedExpires) < 60;
 
           return (
             <Card key={x.id}>
@@ -219,9 +256,11 @@ export default async function AdminPage({
         })}
       </div>
 
-      {/* Package reference. Kept visible because the limits are data, and
-          because three advertised Pro/Enterprise features are not delivered
-          in this engagement — the footnote is deliberate. */}
+      {/* Package reference, read from /platform/packages.
+          The limits were four rows of literals here while the same figures
+          were being served as data (FR-QTA-01) — so a tier re-scoped through
+          the API went on being advertised at its old ceiling on this screen,
+          which is the one an operator reads before quoting a client. */}
       <Card>
         <CardHead title={t("admin.quotas")} caption={t("admin.quotasSubtitle")} dense />
         <CardBody pad={false} className="px-2 py-2">
@@ -229,37 +268,28 @@ export default async function AdminPage({
             <thead>
               <tr>
                 <TH>{t("admin.limit")}</TH>
-                <TH width="130px" align="end">
-                  {t("admin.basic")}
-                </TH>
-                <TH width="130px" align="end">
-                  {t("admin.pro")}
-                </TH>
-                <TH width="170px" align="end">
-                  {t("admin.enterprise")}
-                </TH>
+                {packages.map((pkg) => (
+                  <TH key={pkg.id} width="150px" align="end">
+                    {locale === "ar" ? pkg.nameAr || pkg.name : pkg.name}
+                  </TH>
+                ))}
               </tr>
             </thead>
             <tbody>
-              {[
-                [t("admin.limits.domains"), "5", "25", "100"],
-                [t("admin.limits.handles"), "5", "20", "100"],
-                [t("admin.limits.takedowns"), "10", "50", locale === "ar" ? "غير محدود" : "Unlimited"],
-                [t("admin.limits.interval"), t("admin.daily"), t("admin.every_6h"), t("admin.hourly")],
-              ].map(([limit, basic, pro, ent]) => (
-                <tr key={limit}>
+              {LIMIT_ROWS.map((limitName) => (
+                <tr key={limitName}>
                   <TD>
-                    <span className="text-body text-ink">{limit}</span>
+                    <span className="text-body text-ink">
+                      {t(`admin.limits.${limitName}`)}
+                    </span>
                   </TD>
-                  <TD align="end">
-                    <span className="num text-body text-ink-2">{basic}</span>
-                  </TD>
-                  <TD align="end">
-                    <span className="num text-body text-ink-2">{pro}</span>
-                  </TD>
-                  <TD align="end">
-                    <span className="num text-body text-ink-2">{ent}</span>
-                  </TD>
+                  {packages.map((pkg) => (
+                    <TD key={pkg.id} align="end">
+                      <span className="num text-body text-ink-2">
+                        {limitValue(pkg.limits[limitName], t)}
+                      </span>
+                    </TD>
+                  ))}
                 </tr>
               ))}
             </tbody>
@@ -267,11 +297,13 @@ export default async function AdminPage({
         </CardBody>
       </Card>
 
-      <Note tone="warn">
-        {locale === "ar"
-          ? "مراقبة الويب المظلم ومتاجر التطبيقات والنشر داخل مقر العميل مُدرجة كبنود في خطة الطريق ولا تُسلَّم في هذه المرحلة."
-          : "Dark web monitoring, app store monitoring and on-premise deployment are roadmap items and are not delivered in this phase."}
-      </Note>
+      {roadmapFeatures.length > 0 && (
+        <Note tone="warn">
+          {t("admin.roadmapNotice")}
+          {" "}
+          {roadmapFeatures.join(locale === "ar" ? "، " : ", ")}
+        </Note>
+      )}
     </div>
   );
 }

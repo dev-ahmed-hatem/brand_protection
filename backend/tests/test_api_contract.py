@@ -24,6 +24,7 @@ import pytest
 from django.test import Client
 
 from apps.common import crypto
+from apps.reporting.models import ReportArtifact
 
 PASSWORD = "TestPassword!2026"
 
@@ -1201,9 +1202,18 @@ def test_a_download_serves_the_artefact_and_refuses_a_format_it_has_not_got(
 
     ok = client.get(f"/api/v1/reports/{report['id']}/download/pdf")
     assert ok.status_code == 200, ok.content
-    assert ok["Content-Type"] == "application/pdf"
     assert "attachment;" in ok["Content-Disposition"]
     assert ok.content
+
+    # The type is what the bytes are, not what the format is called. The mock
+    # capture adapter cannot render, so `_render_pdf` stored the HTML under the
+    # `pdf` format and recorded `text/html` with it — and serving that as
+    # application/pdf would hand the reader markup labelled as a document.
+    # Against a live capture adapter the same assertion sees application/pdf.
+    assert ok["Content-Type"] in {"application/pdf", "text/html"}
+
+    artefact = ReportArtifact.unsafe.get(instance_id=report["id"], fmt="pdf")
+    assert ok["Content-Type"] == artefact.content_type
 
     missing = client.get(f"/api/v1/reports/{report['id']}/download/xlsx")
     assert missing.status_code == 404, missing.content

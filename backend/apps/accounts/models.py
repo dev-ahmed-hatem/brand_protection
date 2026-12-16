@@ -95,6 +95,12 @@ class User(AbstractBaseUser, UUIDModel, TimestampedModel):
 
     mfa_enrolled = models.BooleanField(default=False)
     last_sign_in_at = models.DateTimeField(null=True, blank=True)
+    #: When the password was last set, by any route — invitation accept,
+    #: self-service reset, or a deliberate change. Null for an account that
+    #: has never had a usable password (an invitation not yet accepted),
+    #: and for rows written before this field existed, which is why the
+    #: profile screen has to be able to say "not recorded".
+    password_changed_at = models.DateTimeField(null=True, blank=True)
     locale = models.CharField(max_length=2, choices=Locale.choices, default=Locale.EN)
     timezone = models.CharField(max_length=64, default="Asia/Riyadh")
 
@@ -128,6 +134,25 @@ class User(AbstractBaseUser, UUIDModel, TimestampedModel):
 
     def __str__(self) -> str:
         return f"{self.name} <{self.email}>"
+
+    def set_password(self, raw_password: str | None) -> None:
+        """Record when the password was set, on every route that sets one.
+
+        Overridden rather than stamped at each call site because there are four
+        of them — the manager, invitation acceptance, self-service reset and a
+        deliberate change — and a fifth is exactly the kind of thing a later
+        feature adds without remembering. Callers that pass ``update_fields``
+        still have to name the column; the tests cover each of those paths.
+
+        ``set_unusable_password`` does not come through here (Django assigns the
+        hash directly), which is correct: an invited account with no usable
+        password has never had one set.
+        """
+        super().set_password(raw_password)
+        if raw_password is not None:
+            from django.utils import timezone
+
+            self.password_changed_at = timezone.now()
 
     def get_full_name(self) -> str:
         return self.name
@@ -290,6 +315,72 @@ class PasswordResetToken(UUIDModel):
     @property
     def spent(self) -> bool:
         return self.used_at is not None or self.expires_at <= timezone.now()
+
+
+class Registration(UUIDModel):
+    """A self-service sign-up that has not yet been verified (FR-TEN-07).
+
+    Deliberately **not** a ``User``. An unverified registration is a claim that
+    somebody controls an address, and creating an account from it would mean
+    anybody could occupy an email address they do not own — permanently, since
+    the real owner could then never register it. So the claim is held here, the
+    account and the tenant are created when the claim is proved, and an
+    unverified row expiring is the whole of the clean-up.
+
+    The password is stored as a hash from the moment it arrives, using the same
+    hasher as a real account: a registration table holding plaintext for a day
+    would be a worse place to keep a password than the user table, and people
+    reuse them.
+
+    Why the organisation details live here rather than being asked for after
+    verification: a client who has typed their company name and domain is
+    invested, and asking again after a round trip through email is where
+    sign-ups are abandoned. The values are theirs to state — nothing here is
+    trusted beyond what an operator would accept from a form.
+    """
+
+    email = models.EmailField(max_length=254, db_index=True)
+    name = models.CharField(max_length=160)
+    password_hash = models.CharField(max_length=256)
+
+    #: What they say their organisation is. Becomes the tenant on verification.
+    organisation = models.CharField(max_length=160)
+    organisation_ar = models.CharField(max_length=160, blank=True)
+    sector = models.CharField(max_length=80, blank=True)
+    #: The domain they want monitored. Registered as their first asset, which
+    #: is the point of the whole flow: a client signs up to watch a domain.
+    primary_domain = models.CharField(max_length=253, blank=True)
+    locale = models.CharField(max_length=2, choices=Locale.choices, default=Locale.EN)
+
+    token_fingerprint = models.CharField(max_length=64, unique=True)
+    created_at = models.DateTimeField(default=timezone.now)
+    expires_at = models.DateTimeField()
+    verified_at = models.DateTimeField(null=True, blank=True)
+    requested_ip = models.GenericIPAddressField(null=True, blank=True)
+    #: How many verification emails have gone out for this registration.
+    #: Resending is rate-limited on it, because the endpoint is unauthenticated
+    #: and would otherwise be a way to have us mail somebody repeatedly.
+    sends = models.PositiveSmallIntegerField(default=1)
+    #: The tenant created when this was verified. Kept so a second verification
+    #: of the same token is idempotent rather than a second tenant.
+    tenant = models.ForeignKey(
+        "tenancy.Tenant",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="registrations",
+    )
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["email", "-created_at"])]
+
+    def __str__(self) -> str:
+        return f"{self.email} ({self.organisation})"
+
+    @property
+    def spent(self) -> bool:
+        return self.verified_at is not None or self.expires_at <= timezone.now()
 
 
 class Invitation(UUIDModel):

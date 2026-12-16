@@ -55,6 +55,14 @@ class TenantOut(CamelSchema):
     takedowns_allowed: int | None
     cadence: str
     brand_seed_expires: Any = None
+    #: The authorisation's own identifiers (FR-TEN-06). The admin screen used
+    #: to render an invented reference of the form ``BSA-<mark>-2026-04``;
+    #: these are the two things that actually identify the document a takedown
+    #: would be submitted under, and the hash is what makes it checkable.
+    brand_seed_document: str = ""
+    brand_seed_sha256: str = ""
+    brand_seed_party: str = ""
+    brand_seed_party_ar: str = ""
     four_eyes_required: bool
     hold_minutes: int
     timeout_policy: str
@@ -192,6 +200,10 @@ def tenant_summary(tenant: Tenant) -> dict[str, Any]:
         "takedownsAllowed": takedowns_limit.as_int(),
         "cadence": tenant.default_cadence,
         "brandSeedExpires": seed.expires_at if seed else None,
+        "brandSeedDocument": seed.document_name if seed else "",
+        "brandSeedSha256": seed.document_sha256 if seed else "",
+        "brandSeedParty": seed.authorising_party if seed else "",
+        "brandSeedPartyAr": seed.authorising_party_ar if seed else "",
         "fourEyesRequired": tenant.four_eyes_required,
         "holdMinutes": tenant.hold_minutes,
         "timeoutPolicy": tenant.timeout_policy,
@@ -259,23 +271,8 @@ def create_tenant(request: HttpRequest, payload: TenantCreateIn):  # type: ignor
         )
 
     with tenant_context(str(tenant.pk)):
-        _bootstrap_tenant(tenant)
+        services.bootstrap_tenant(tenant)
         return tenant_summary(tenant)
-
-
-def _bootstrap_tenant(tenant: Tenant) -> None:
-    """Give a new tenant the rows it cannot function without.
-
-    A tenant with no CC lists and no report template is a tenant whose first
-    report generation fails for a reason nobody configured, so the defaults
-    are created at onboarding rather than discovered later.
-    """
-    from apps.comms.models import CcList
-
-    for report_type in CcList.ReportType.values:
-        CcList.objects.get_or_create(
-            tenant=tenant, report_type=report_type, defaults={"cc": [], "bcc": []}
-        )
 
 
 @tenants_router.get("/{tenant_id}", response=TenantOut)
@@ -787,13 +784,12 @@ def seed_defaults(request: HttpRequest):  # type: ignore[no-untyped-def]
     """Install the catalogues a fresh deployment needs. Idempotent."""
     require("platform.configure")
 
-    from apps.agents.services import ensure_prompt_templates
-    from apps.integrations.services import seed_integrations
-    from apps.scoring.services import seed_scoring_rules
+    from apps.common.catalogues import install_catalogues, install_packages
 
-    return {
-        "ok": True,
-        "scoringRules": seed_scoring_rules(),
-        "integrations": seed_integrations(),
-        "promptTemplates": ensure_prompt_templates(),
-    }
+    # Packages are installed here too. They were not, and `create_tenant`
+    # refuses a tier with no Package row — so a deployment could be configured
+    # through this endpoint right up to the point of onboarding anybody, and
+    # then could not. `manage.py seed_platform` does the same work before any
+    # account exists, which is when a fresh deployment actually needs it.
+    packages = install_packages()
+    return {"ok": True, "packages": packages, **install_catalogues()}

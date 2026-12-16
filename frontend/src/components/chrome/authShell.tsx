@@ -99,13 +99,6 @@ export function AuthShell({
 
         <footer className="flex flex-wrap items-center gap-x-3 gap-y-2 text-meta text-ink-3">
           <span>{locale === "ar" ? OPERATOR.legalAr : OPERATOR.legal}</span>
-          <span aria-hidden className="text-border-strong">
-            ·
-          </span>
-          <span className="inline-flex items-center gap-1.5 rounded-pill border border-med-ring/40 bg-med-subtle px-2 py-0.5 font-medium text-med-ink">
-            <span aria-hidden className="inline-block size-1.5 rounded-full bg-med" />
-            {t("common.demoData")}
-          </span>
         </footer>
       </div>
 
@@ -118,7 +111,10 @@ export function AuthShell({
  * Deliberately not the console Wordmark. That one is a link to /console,
  * which on a signed-out screen is a link to a redirect back to the screen
  * the reader is already standing on. Here it is plain text. */
-function AuthLockup({
+/** The operator's name and shield. Exported because the public landing
+ *  page needs the same lockup, and a second hand-drawn one would be a
+ *  second thing to re-brand. */
+export function AuthLockup({
   locale,
   tone = "dark",
 }: {

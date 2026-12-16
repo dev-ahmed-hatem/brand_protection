@@ -425,8 +425,23 @@ export default async function TenantAdminPage({
                 <DataRow label={t("admin.expires")}>
                   <DateText>{fmtDate(tenant.brandSeedExpires, locale)}</DateText>
                 </DataRow>
-                <DataRow label={t("cases.reference")} mono>
-                  BSA-{tenant.mark}-2026-04
+                <DataRow label={t("admin.authorisingParty")}>
+                  {(locale === "ar" ? tenant.brandSeedPartyAr : tenant.brandSeedParty) ||
+                    tenant.brandSeedParty ||
+                    "—"}
+                </DataRow>
+                <DataRow label={t("admin.authorisationDocument")}>
+                  {tenant.brandSeedDocument || "—"}
+                </DataRow>
+                {/* The reference that stood here was composed in the browser
+                    from the tenant's two-letter mark and a fixed year —
+                    BSA-XX-2026-04 — and matched nothing. The document hash is
+                    the identifier that exists, and it is the one a reader can
+                    check against the file they are holding. */}
+                <DataRow label={t("admin.documentHash")} mono>
+                  {tenant.brandSeedSha256
+                    ? `${tenant.brandSeedSha256.slice(0, 16)}…`
+                    : t("admin.documentHashMissing")}
                 </DataRow>
                 <DataRow label={t("dashboard.openCases")}>
                   <span className="num">{fmtNum(counts.open, locale)}</span>

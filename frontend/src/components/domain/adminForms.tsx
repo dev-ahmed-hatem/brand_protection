@@ -696,12 +696,20 @@ export function SuspendPanel({
 }
 
 /**
- * The invitation link, shown once after sending.
+ * What happened to an invitation, said once, immediately after sending.
  *
- * The mail adapter in this deployment is mock-backed and delivers nowhere,
- * so without this an invitation could be issued and never completed. It is
- * stated as a fact rather than hidden: the link is what has to reach the
- * person, and the screen that produced it is the only place it exists.
+ * Two outcomes, and they are different facts rather than one message with a
+ * detail. The platform emails the link; when that worked, the invitee has it
+ * and there is nothing for the operator to do. When it did not — no mailbox
+ * configured, a transport that refused, or a development deployment on the
+ * mock — the link is shown here, because the screen that produced it is then
+ * the only place it exists and an invitation nobody can act on is worse than
+ * none.
+ *
+ * `token` is absent in the first case by construction: the endpoint returns it
+ * only when delivery failed or DEBUG is on. So this component cannot show a
+ * credential that is already in somebody's inbox, which is the property that
+ * keeps it from being a convenience that leaks.
  */
 export function InviteIssued({
   email,
@@ -710,12 +718,17 @@ export function InviteIssued({
   t,
 }: {
   email: string;
-  token: string;
+  /** Only present when the email did not go out. */
+  token?: string;
   locale: Locale;
   t: T;
 }) {
+  if (!token) {
+    return <Note tone="good">{t("users.inviteSent", { email })}</Note>;
+  }
+
   return (
-    <Note tone="good">
+    <Note tone="warn">
       <span className="flex min-w-0 flex-col gap-1">
         <span>{t("users.invited", { email })}</span>
         <code className="ident block overflow-x-auto whitespace-nowrap rounded-xs bg-surface px-2 py-1 text-meta text-ink-2">

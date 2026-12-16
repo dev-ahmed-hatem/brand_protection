@@ -439,12 +439,12 @@ export default async function UsersPage({
         }
       />
 
-      {/* The link exists only here, so it is shown before anything else on
-          the page and never folded away. */}
-      {asText("invited") && asText("token") ? (
+      {/* Said before anything else on the page and never folded away: when
+          the email did not go out, the link exists only here. */}
+      {asText("invited") ? (
         <InviteIssued
           email={asText("invited")!}
-          token={asText("token")!}
+          token={asText("token") ?? undefined}
           locale={locale}
           t={t}
         />

@@ -846,6 +846,7 @@ def _write_artifacts(
                 tenant_id=instance.tenant_id,
                 instance=instance,
                 fmt=fmt,
+                content_type=content_type,
                 storage_path=str(relative).replace("\\", "/"),
                 byte_size=len(payload),
                 sha256=crypto.sha256_hex(payload),

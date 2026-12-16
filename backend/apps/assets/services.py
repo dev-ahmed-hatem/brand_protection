@@ -90,6 +90,50 @@ def to_punycode(host: str) -> str:
             return host
 
 
+#: A hostname, loosely: dot-separated labels of letters, digits and hyphens,
+#: with at least one dot. Deliberately not a full RFC 1035 validator — an
+#: underscore appears in real certificate-transparency data and a label may be
+#: longer than the standard permits — because this is a gate on what somebody
+#: typed, not a parser for what the internet contains.
+_HOSTNAME = re.compile(
+    r"^(?!-)[a-z0-9_-]{1,63}(?<!-)(\.(?!-)[a-z0-9_-]{1,63}(?<!-))+$"
+)
+
+
+def assert_plausible(normalised: str, asset_type: str) -> None:
+    """Refuse a "domain" that is not shaped like one.
+
+    ``normalise`` folds a value; it does not judge it. That was adequate while
+    assets were only ever added by an operator from a form they had read — a
+    typo was somebody else's typo and it was noticed. FR-TEN-07 changed it: a
+    client registers and types the domain themselves, and "my company website"
+    normalises to exactly that and is accepted.
+
+    The cost is not cosmetic. Every monitored domain becomes up to three
+    thousand permutations per scan, each an RDAP lookup against a real registry
+    under a per-minute budget (A-17, free sources only). A nonsense asset
+    spends that budget on nothing, and it does so every cadence interval
+    forever.
+
+    Only domain-shaped types are checked. A brand term is free text by
+    definition — "Bank Al-Noor" is a legitimate value — and a social handle is
+    whatever the platform allows.
+    """
+    if asset_type not in {AssetType.DOMAIN, AssetType.EMAIL_DOMAIN}:
+        return
+
+    if not _HOSTNAME.match(normalised):
+        raise ValidationFailed(
+            f"{normalised!r} is not a domain name. Enter the domain on its own, "
+            f"like 'example.com' — no scheme, no path, and no spaces.",
+            message_ar=(
+                "القيمة المُدخلة ليست اسم نطاق. أدخل النطاق وحده، مثل "
+                "example.com، دون بروتوكول أو مسار أو مسافات."
+            ),
+            field="value",
+        )
+
+
 def to_unicode(host: str) -> str:
     """Display form of a punycode host, for a screen that must show both."""
     if not host.startswith("xn--") and ".xn--" not in host:
@@ -130,6 +174,8 @@ def create_asset(
         raise ValidationFailed(
             "An asset needs a value.", message_ar="يجب إدخال قيمة للأصل.", field="value"
         )
+
+    assert_plausible(normalised, asset_type)
 
     if Asset.objects.filter(
         tenant=tenant, asset_type=asset_type, normalised_value=normalised

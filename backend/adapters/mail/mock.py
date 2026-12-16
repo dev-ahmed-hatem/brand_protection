@@ -33,6 +33,7 @@ from adapters.mail.base import (
     OutboundMail,
     SendResult,
 )
+from adapters.mail.intent import classify as classify_intent
 
 #: Reply archetypes with their weights, and the text each produces. Weighted
 #: from what abuse desks really send: most acknowledge, a minority act
@@ -258,98 +259,17 @@ class MockMailTransport(BaseMailTransport):
 
     # ── Classification ────────────────────────────────────────────────────
 
-    #: Phrase sets per intent. Keyword matching, openly — a real deployment
-    #: may put a model behind this, and the interface is the same either way.
-    _SIGNALS: dict[str, tuple[str, ...]] = {
-        "removed": (
-            "has been removed", "been suspended", "taken down", "now closed",
-            "content removed", "account suspended", "disabled the",
-        ),
-        "rejected": (
-            "does not violate", "will not be taking action", "no action",
-            "declined", "unable to action", "outside the scope",
-        ),
-        "more_info": (
-            "require additional", "please provide", "further information",
-            "proof of", "statement of authority", "need more",
-        ),
-        "acknowledgement": (
-            "thank you for your report", "has been logged", "will review",
-            "received your report", "ticket", "reference number",
-        ),
-    }
-
     def classify(self, mail: InboundMail) -> IntentVerdict:
+        """What a reply means. Shared with the live transport.
+
+        The phrase tables and the ambiguity rules moved to
+        ``adapters.mail.intent`` when the SMTP/IMAP transport landed, so the
+        two reach the same verdict on the same words. That matters more than
+        it sounds: the whole argument for having exercised this path against
+        the mock is that the verdict does not change when the transport does.
+        """
         self.log.record("classify", message_id=mail.message_id)
-        text = f"{mail.subject}\n{mail.body}".lower()
-
-        if mail.is_auto_reply or "automated response" in text or "do not reply" in text:
-            return IntentVerdict(
-                intent="auto_reply",
-                confidence=0.95,
-                reason="Message identifies itself as an automated response",
-                reason_ar="الرسالة تُعرّف نفسها كرد آلي",
-            )
-
-        # Score each intent by how many of its phrases appear. Checked in a
-        # fixed order of consequence: a reply that both acknowledges and
-        # confirms removal is a removal.
-        scores = {
-            intent: sum(1 for phrase in phrases if phrase in text)
-            for intent, phrases in self._SIGNALS.items()
-        }
-        ranked = sorted(scores.items(), key=lambda kv: kv[1], reverse=True)
-        best_intent, best_score = ranked[0]
-        runner_up = ranked[1][1] if len(ranked) > 1 else 0
-
-        if best_score == 0:
-            return IntentVerdict(
-                intent="ambiguous",
-                confidence=0.2,
-                reason=(
-                    "No recognised outcome language. The reply does not state "
-                    "whether the content was removed, refused, or is still "
-                    "under review."
-                ),
-                reason_ar=(
-                    "لا توجد صياغة واضحة للنتيجة. الرد لا يوضح ما إذا كان المحتوى "
-                    "قد أُزيل أو رُفض الطلب أو ما زال قيد المراجعة."
-                ),
-            )
-
-        # Two intents equally supported is exactly the case that must not be
-        # guessed: "removed" and "rejected" are opposite outcomes.
-        if best_score == runner_up:
-            return IntentVerdict(
-                intent="ambiguous",
-                confidence=0.45,
-                reason=(
-                    f"The reply carries language for more than one outcome "
-                    f"({ranked[0][0]} and {ranked[1][0]}); a person should read it."
-                ),
-                reason_ar="يحتمل الرد أكثر من نتيجة؛ يحتاج إلى مراجعة بشرية.",
-            )
-
-        confidence = min(0.95, 0.55 + 0.15 * best_score)
-        if best_intent == "removed":
-            reason = "Reply states the content has been removed or suspended"
-            reason_ar = "يفيد الرد بأن المحتوى قد أُزيل أو عُلّق"
-        elif best_intent == "rejected":
-            reason = "Reply declines to act on the request"
-            reason_ar = "يرفض الرد اتخاذ إجراء بشأن الطلب"
-        elif best_intent == "more_info":
-            reason = "Reply asks for further information before acting"
-            reason_ar = "يطلب الرد معلومات إضافية قبل اتخاذ إجراء"
-        else:
-            reason = "Reply acknowledges receipt without stating an outcome"
-            reason_ar = "يؤكد الرد الاستلام دون بيان النتيجة"
-
-        return IntentVerdict(
-            intent=best_intent,
-            confidence=round(confidence, 2),
-            reason=reason,
-            reason_ar=reason_ar,
-        )
+        return classify_intent(mail)
 
     def verify_domain(self, domain: str) -> dict[str, str]:
         """AC-M0-06 — SPF, DKIM and DMARC on the sending domain.

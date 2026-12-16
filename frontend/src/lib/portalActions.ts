@@ -33,7 +33,7 @@
  */
 
 import { redirect } from "next/navigation";
-import { post } from "./api";
+import { del, post } from "./api";
 import { failure, localeOf, safeBack } from "./formResult";
 
 /** The portal, and only the portal. */
@@ -124,6 +124,108 @@ export async function portalClassifyAssetAction(form: FormData): Promise<void> {
     });
   } catch (error) {
     redirect(failure(back, error, `&id=${id}`));
+  }
+
+  redirect(back);
+}
+
+/* ── Self-service configuration (FR-TEN-07) ────────────────────────────── */
+
+/*
+ * Three more writes arrive with the self-service tier, and they extend the
+ * list above rather than contradicting it. The reasoning is the same: these
+ * are places where the client knows something the operator does not.
+ *
+ *   · Which domain is theirs. A client who registered themselves has not
+ *     spoken to anybody; nobody else can name the domain they came here to
+ *     protect.
+ *   · Which domain is no longer worth watching.
+ *   · Who authorised them to act on the brand (FR-TEN-06). This is the one
+ *     that unblocks takedown submission, and it is the step the first-run
+ *     checklist exists to get finished — not because it is an obstacle, but
+ *     because we cannot file against a brand we cannot show we were
+ *     authorised to represent.
+ *
+ * Like the three above, each goes to `/portal/...` under `asset.manage_own`
+ * rather than to the operator endpoint that does the same job under
+ * `asset.configure`, which no tenant role holds.
+ */
+
+/** The onboarding checklist as well as the assets screen. */
+function returnToSetup(locale: string, form: FormData): string {
+  return safeBack(
+    form.get("return"),
+    [
+      `/${locale}/portal/onboarding`,
+      `/${locale}/portal/assets`,
+      `/${locale}/portal/settings`,
+    ],
+    `/${locale}/portal/onboarding`,
+  );
+}
+
+/** Register a domain or a brand term to be monitored. */
+export async function portalAddAssetAction(form: FormData): Promise<void> {
+  const locale = localeOf(form);
+  const back = returnToSetup(locale, form);
+  const value = String(form.get("value") ?? "").trim();
+
+  try {
+    await post("/portal/assets", {
+      value,
+      assetType: String(form.get("assetType") ?? "domain"),
+      label: String(form.get("label") ?? "").trim(),
+    });
+  } catch (error) {
+    /* The value travels back so a refusal — a typo, a duplicate, a package
+       limit — reopens a form that still has it in. */
+    redirect(
+      failure(back, error, `&act=asset&value=${encodeURIComponent(value)}`),
+    );
+  }
+
+  redirect(back);
+}
+
+/** Stop monitoring something. Deactivated, never deleted. */
+export async function portalRemoveAssetAction(form: FormData): Promise<void> {
+  const locale = localeOf(form);
+  const back = returnToSetup(locale, form);
+  const assetId = encodeURIComponent(String(form.get("assetId") ?? ""));
+
+  try {
+    await del(`/portal/assets/${assetId}`);
+  } catch (error) {
+    redirect(failure(back, error, `&act=remove&id=${assetId}`));
+  }
+
+  redirect(back);
+}
+
+/**
+ * Lodge the authority to act on the brand (FR-TEN-06).
+ *
+ * The hash is the field that makes the record worth having: a reference
+ * without one identifies a document nobody can confirm they are looking at.
+ * It is optional because a client who has the document and not its digest
+ * should not be blocked on computing one, and the screen says what it is for.
+ */
+export async function portalBrandAuthorisationAction(form: FormData): Promise<void> {
+  const locale = localeOf(form);
+  const back = returnToSetup(locale, form);
+  const field = (name: string) => String(form.get(name) ?? "").trim();
+
+  try {
+    await post("/portal/brand-authorisation", {
+      authorisingParty: field("authorisingParty"),
+      authorisingPartyAr: field("authorisingPartyAr"),
+      documentName: field("documentName"),
+      documentSha256: field("documentSha256").toLowerCase(),
+      effectiveFrom: field("effectiveFrom"),
+      expiresAt: field("expiresAt") || null,
+    });
+  } catch (error) {
+    redirect(failure(back, error, "&act=authorisation"));
   }
 
   redirect(back);

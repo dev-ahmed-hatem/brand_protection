@@ -231,8 +231,16 @@ def download(request: HttpRequest, instance_id: str, fmt: str) -> HttpResponse:
         )
 
         filename = f"{instance.name}-v{instance.version_number}.{fmt}".replace(" ", "-")
+        # What the bytes are, not what the format is called. A PDF rendered on a
+        # host with no browser is HTML stored under the `pdf` name, and serving
+        # it as application/pdf hands the reader markup labelled as a document.
+        # Rows written before the column existed fall back to the old behaviour.
         response = HttpResponse(
-            payload, content_type=_CONTENT_TYPES.get(fmt, "application/octet-stream")
+            payload,
+            content_type=(
+                artifact.content_type
+                or _CONTENT_TYPES.get(fmt, "application/octet-stream")
+            ),
         )
         response["Content-Disposition"] = _disposition(filename)
         response["X-Content-Type-Options"] = "nosniff"

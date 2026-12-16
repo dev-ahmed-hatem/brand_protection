@@ -69,8 +69,15 @@ export default async function LoginPage({
          viewport on a laptop. */
       below={
         <>
-          <p className="text-body leading-relaxed text-ink-3">{t("auth.ssoNotConfigured")}</p>
-          <Note tone="warn">{t("login.demoNotice")}</Note>
+          <p className="text-body leading-relaxed text-ink-3">
+            {t("auth.ssoNotConfigured")}
+          </p>
+          {/* Below the form rather than beside it. Most people reaching this
+              screen already have an account; the ones who do not have come
+              from the landing page and know the way back. */}
+          <AuthFootLink href={`/${locale}/register`}>
+            {t("login.noAccount")}
+          </AuthFootLink>
         </>
       }
     >

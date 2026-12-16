@@ -517,33 +517,60 @@ def test_a_url_nobody_has_submitted_is_unknown_not_harmless(settings):
     assert provider.check_reputation("https://aramco-login.com/").verdict == "unknown"
 
 
-# ── Collection, which is not built ────────────────────────────────────────
+# ── Collection, when its sources are not configured ───────────────────────
+#
+# The collection half is built (adapters/feeds/collection.py and
+# tests/test_feeds_collection.py). What these two cover is the state a fresh
+# deployment is in: built, and pointed at nothing. The refusal has to survive
+# that, because an empty batch would advance the cursor over a source never
+# opened — which records a successful read of a feed that was never configured.
 
 
 @pytest.mark.parametrize(
-    "call",
+    ("call", "setting"),
     [
-        lambda p: p.fetch_certificate_transparency(),
-        lambda p: p.fetch_newly_registered_domains(),
-        lambda p: p.discover_subdomains("example.com"),
+        (lambda p: p.fetch_certificate_transparency(), "CT_LOG_URL"),
+        (lambda p: p.fetch_newly_registered_domains(), "NRD_SOURCE_DIR"),
+        (lambda p: p.discover_subdomains("example.com"), "CRT_SH_URL"),
     ],
 )
-def test_unbuilt_collection_refuses_rather_than_returning_an_empty_batch(call):
-    """An empty batch would advance the cursor over a source never read."""
+def test_an_unconfigured_source_refuses_and_names_the_setting(call, setting, settings):
+    setattr(settings, setting, "")
     provider, _ = build()
 
     with pytest.raises(AdapterUnavailable) as caught:
         call(provider)
 
-    assert "not implemented" in str(caught.value)
+    assert setting in str(caught.value)
 
 
-def test_health_reports_the_collection_gap_in_both_languages():
-    """FR-API-07 — an operator must be able to tell quiet from unbuilt."""
+def test_health_names_the_unconfigured_sources_in_both_languages(settings):
+    """FR-API-07 — an operator must be able to tell quiet from absent.
+
+    "Quiet" and "absent" look identical from a status word, so the sources
+    themselves are named: the answer to "why is nothing arriving" is a
+    configuration value rather than a colour.
+    """
+    settings.CT_LOG_URL = ""
+    settings.NRD_SOURCE_DIR = ""
     provider, _ = build()
     health = provider.health()
 
     assert health.synthetic is False
-    assert "not built" in health.detail
+    assert health.status == "degraded"
+    assert "ct" in health.detail and "nrd" in health.detail
+    assert "not configured" in health.detail
     assert health.detail_ar, "the integrations screen is bilingual"
     assert health.rate_limit_total == 10
+
+
+def test_health_is_available_once_every_source_is_configured(settings, tmp_path):
+    settings.CT_LOG_URL = "https://ct.example/log"
+    settings.CRT_SH_URL = "https://crt.example"
+    settings.NRD_SOURCE_DIR = str(tmp_path)
+
+    provider, _ = build()
+    health = provider.health()
+
+    assert health.status == "available"
+    assert "CT, crt.sh and NRD configured" in health.detail

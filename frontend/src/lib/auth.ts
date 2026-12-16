@@ -466,3 +466,116 @@ export async function acceptInvitationAction(form: FormData): Promise<void> {
 
   redirect(safeNext(locale, result.data.next));
 }
+
+/* ── Self-service registration (FR-TEN-07) ─────────────────────────────── */
+
+/**
+ * Register. Always lands on the "check your email" screen.
+ *
+ * The destination does not depend on the outcome, and that is the whole
+ * design: the endpoint answers identically whether the address is new,
+ * already has an account, or is past a throttle, because a sign-up form that
+ * replies "that address is taken" enumerates the client list. A screen that
+ * said "sent" only on success would reintroduce the oracle the endpoint was
+ * careful to avoid.
+ *
+ * What *is* reported is the password policy and a missing field. Those are
+ * facts about the form just submitted rather than about who else exists, so
+ * they come back as a refusal with the field named — and the typed values are
+ * carried so nobody retypes their company name because of a short password.
+ */
+export async function registerAction(form: FormData): Promise<void> {
+  const locale = localeOf(form);
+  const field = (name: string) => String(form.get(name) ?? "").trim();
+
+  const email = field("email");
+  const password = String(form.get("password") ?? "");
+  const confirm = String(form.get("confirm") ?? "");
+
+  /* Everything except the passwords, so a refusal reopens a filled-in form.
+     The password is deliberately not carried: a credential in a query string
+     is a credential in a browser history. */
+  const typed = new URLSearchParams({
+    email,
+    name: field("name"),
+    organisation: field("organisation"),
+    organisationAr: field("organisationAr"),
+    sector: field("sector"),
+    primaryDomain: field("primaryDomain"),
+  });
+
+  if (password !== confirm) {
+    redirect(
+      failure(
+        `/${locale}/register`,
+        {
+          code: "password_mismatch",
+          message: "The two passwords do not match.",
+          messageAr: "كلمتا المرور غير متطابقتين.",
+        },
+        `&${typed.toString()}`,
+      ),
+    );
+  }
+
+  const result = await callAuth("/auth/register", {
+    email,
+    name: field("name"),
+    password,
+    organisation: field("organisation"),
+    organisationAr: field("organisationAr"),
+    sector: field("sector"),
+    primaryDomain: field("primaryDomain"),
+    locale,
+  });
+
+  if (!result.ok) {
+    redirect(failure(`/${locale}/register`, result.error, `&${typed.toString()}`));
+  }
+
+  redirect(`/${locale}/verify-email?sent=${encodeURIComponent(email)}`);
+}
+
+/**
+ * Follow a verification link, which provisions the tenant and signs them in.
+ *
+ * Signing in here rather than returning to the sign-in screen is the server's
+ * doing and this action only follows its `next` — the same arrangement as
+ * accepting an invitation, so the MFA policy is applied in one place rather
+ * than predicted in two.
+ */
+export async function verifyEmailAction(form: FormData): Promise<void> {
+  const locale = localeOf(form);
+  const token = String(form.get("token") ?? "");
+
+  const result = await callAuth<{ status: string; next: string }>(
+    "/auth/verify-email",
+    { token },
+  );
+
+  if (!result.ok || !result.data) {
+    redirect(
+      failure(
+        `/${locale}/verify-email`,
+        result.error,
+        `&token=${encodeURIComponent(token)}`,
+      ),
+    );
+  }
+
+  /* A freshly verified client has a tenant, an account and possibly a domain
+     already being watched — and nothing else. The onboarding checklist is
+     where they finish, so it is the destination rather than the dashboard.
+     `safeNext` still decides whether they belong in the portal at all. */
+  const next = safeNext(locale, result.data.next, "/portal");
+  redirect(next.endsWith("/portal") ? `${next}/onboarding` : next);
+}
+
+/** Ask for another verification email. Same uninformative answer as above. */
+export async function resendVerificationAction(form: FormData): Promise<void> {
+  const locale = localeOf(form);
+  const email = String(form.get("email") ?? "").trim();
+
+  await callAuth("/auth/resend-verification", { email });
+  redirect(`/${locale}/verify-email?sent=${encodeURIComponent(email)}&again=1`);
+}

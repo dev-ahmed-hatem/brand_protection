@@ -1,10 +1,12 @@
 """Live enrichment: DNS, RDAP, TLS, ASN and reputation, against the internet.
 
 The enrichment half of :class:`~adapters.feeds.base.FeedProvider`. The
-collection half — certificate transparency and newly-registered-domain
-ingestion — is not built yet and says so when called, rather than returning an
-empty batch: a quiet feed and an unbuilt one are indistinguishable from the
-pipeline, and FR-API-07 exists because that difference matters.
+collection half — certificate transparency, per-apex discovery and
+newly-registered-domain ingestion — lives in ``adapters.feeds.collection`` and
+is reached through the three methods at the end of this class. The split is
+along the line where the two halves stop resembling each other: enrichment is
+called three thousand times a scan and is all about caching, and collection is
+called once an hour for everybody and is all about cursors.
 
 Four properties the pipeline depends on.
 
@@ -53,6 +55,7 @@ from django.core.cache import cache
 from django.utils import timezone
 
 from adapters.base import AdapterHealth, AdapterUnavailable
+from adapters.feeds import collection
 from adapters.feeds.base import (
     BaseFeedProvider,
     DnsAnswer,
@@ -224,11 +227,27 @@ class LiveFeedProvider(BaseFeedProvider):
             detail = f"Last lookup failed: {error_detail}"
             detail_ar = "فشل آخر استعلام"
 
+        # Each collection source named rather than summarised. An operator
+        # looking at a quiet feed needs to know whether it is quiet or absent,
+        # and that answer is a configuration value, not a status word
+        # (FR-API-07).
+        sources = collection.describe_sources()
+        unconfigured = [name for name, value in sources.items() if value == "not configured"]
+        if unconfigured:
+            status = "degraded" if status == "available" else status
+            collection_detail = (
+                f"Collection: {', '.join(sorted(unconfigured))} not configured"
+            )
+            collection_detail_ar = "بعض مصادر الجمع غير مُهيأة"
+        else:
+            collection_detail = "Collection: CT, crt.sh and NRD configured"
+            collection_detail_ar = "مصادر الجمع مُهيأة"
+
         return AdapterHealth(
             name=self.name,
             status=status,
-            detail=f"{detail}. Collection (CT, NRD) is not built yet.",
-            detail_ar=f"{detail_ar}. جمع البيانات (CT, NRD) غير مُنفَّذ بعد.",
+            detail=f"{detail}. {collection_detail}.",
+            detail_ar=f"{detail_ar}. {collection_detail_ar}.",
             last_success_at=last_ok,
             last_error_at=error_at,
             last_error=error_detail,
@@ -237,28 +256,38 @@ class LiveFeedProvider(BaseFeedProvider):
             synthetic=False,
         )
 
-    # ── Collection: not built ─────────────────────────────────────────────
-
-    def _collection_gap(self, source: str) -> FeedBatch:
-        """Refuse clearly rather than returning nothing.
-
-        An empty :class:`FeedBatch` would advance the cursor and record a
-        successful run over a source that was never read.
-        """
-        raise AdapterUnavailable(
-            self.name,
-            f"{source} collection is not implemented in {self.name}. "
-            f"The enrichment half is live; the collection half is the next slice.",
-        )
+    # ── Collection (FR-DOM-05, FR-EASM-01) ────────────────────────────────
+    # Delegated to adapters.feeds.collection, which holds the three sources and
+    # the cursor rules. Kept out of this class because collection and enrichment
+    # fail in different ways and are read by different people: this half is
+    # about caching and rate budgets, that half is about resuming.
 
     def fetch_certificate_transparency(self, *, cursor: str = "", limit: int = 500) -> FeedBatch:
-        return self._collection_gap("Certificate transparency")
+        try:
+            batch = collection.fetch_ct_entries(self.client, cursor=cursor, limit=limit)
+        except AdapterUnavailable as exc:
+            self._note(ok=False, detail=exc.detail or str(exc))
+            raise
+        self._note(ok=True)
+        return batch
 
     def fetch_newly_registered_domains(self, *, cursor: str = "", limit: int = 500) -> FeedBatch:
-        return self._collection_gap("Newly registered domain")
+        try:
+            batch = collection.read_nrd_files(cursor=cursor, limit=limit)
+        except AdapterUnavailable as exc:
+            self._note(ok=False, detail=exc.detail or str(exc))
+            raise
+        self._note(ok=True)
+        return batch
 
     def discover_subdomains(self, apex: str, *, limit: int = 200) -> FeedBatch:
-        return self._collection_gap("Passive subdomain")
+        try:
+            batch = collection.discover_from_crtsh(self.client, apex, limit=limit)
+        except AdapterUnavailable as exc:
+            self._note(ok=False, detail=exc.detail or str(exc))
+            raise
+        self._note(ok=True)
+        return batch
 
     # ── DNS (FR-DOM-07) ───────────────────────────────────────────────────
 

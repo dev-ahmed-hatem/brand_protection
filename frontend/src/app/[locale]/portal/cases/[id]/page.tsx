@@ -22,7 +22,7 @@ import {
   Textarea,
   TH,
 } from "@/components/ui/primitives";
-import { CapturedPageMock } from "@/components/domain/evidence";
+import { CapturedScreenshot } from "@/components/domain/evidence";
 import { ActionButton } from "@/components/domain/formShell";
 import {
   portalCommentAction,
@@ -69,15 +69,6 @@ export default async function PortalCaseDetail({
   const failed = errorMessage(locale, query, t("actions.failed"));
   const confirmed = Boolean(kase.remediationConfirmedBy);
   const canConfirm = kase.state === "resolved_removed" && !confirmed;
-
-  const mockKind =
-    kase.abuseType === "social_impersonation" || kase.abuseType === "executive_impersonation"
-      ? "social"
-      : kase.abuseType === "job_fraud"
-        ? "careers"
-        : kase.hostingState === "parked" || kase.hostingState === "unregistered"
-          ? "parked"
-          : "login";
 
   return (
     <div className="flex flex-col gap-5">
@@ -176,7 +167,7 @@ export default async function PortalCaseDetail({
         <Card>
           <CardHead title={t("caseDetail.evidence")} caption={t("portal.evidenceNote")} dense />
           <CardBody className="px-4 py-4">
-            <CapturedPageMock kind={mockKind} label={kase.whois.finalUrl} locale={locale} />
+            <CapturedScreenshot kase={kase} t={t} locale={locale} />
           </CardBody>
         </Card>
 

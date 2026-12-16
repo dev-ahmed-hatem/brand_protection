@@ -178,6 +178,14 @@ class ReportArtifact(TenantScopedModel):
         ReportInstance, on_delete=models.CASCADE, related_name="artifacts"
     )
     fmt = models.CharField(max_length=6, choices=Format.choices)
+    #: What the stored bytes actually are, which is not always what ``fmt``
+    #: says. PDF rendering degrades to storing the HTML under the ``pdf``
+    #: format when no browser is available
+    #: (:func:`apps.reporting.services._render_pdf`), and that fallback is only
+    #: honest if the type travels with the bytes — served as ``application/pdf``
+    #: a reader is handed markup labelled as a document. Blank on rows written
+    #: before this field existed; readers fall back to the format's usual type.
+    content_type = models.CharField(max_length=100, blank=True)
     storage_path = models.CharField(max_length=500, blank=True)
     byte_size = models.PositiveBigIntegerField(default=0)
     sha256 = models.CharField(max_length=64, blank=True)

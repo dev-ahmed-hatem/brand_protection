@@ -31,6 +31,7 @@ from adapters.mail.base import Attachment, OutboundMail, SendResult
 from apps.common.context import current_principal, system_context, tenant_context
 from apps.common.enums import Severity
 from apps.common.errors import NotFound
+from apps.common.links import app_url
 
 from .models import CcList, Mailbox, Message, Notification, NotificationPreference
 
@@ -158,7 +159,13 @@ def send_escalation_notice(escalation, contact, *, token: str) -> SendResult:
 
     case = escalation.case
     deadline = escalation.hold_expires_at
-    link = f"/escalations/decide/{token}"
+
+    # The responder reads this on a phone, outside the console, usually
+    # with no session. The link has to be absolute, and it has to carry a
+    # language: every frontend route lives under /[locale], and a path
+    # without one is redirected rather than served.
+    contact_locale = getattr(contact, "locale", "") or case.tenant.locale
+    link = app_url(f"/escalations/decide/{token}", locale=contact_locale)
 
     subject = f"[{escalation.severity.upper()}] Action required: {case.identifier}"
     body = (
@@ -253,6 +260,57 @@ def notify_escalation_overdue(escalation) -> None:
     )
 
 
+#: Formats attached to a published report, in the order a reader wants them.
+#: XLSX and CSV are the same figures as the PDF and are left in the portal: a
+#: three-file email is a three-file email every month.
+REPORT_ATTACHMENT_FORMATS = ("pdf",)
+
+
+def _report_attachments(instance) -> tuple[Attachment, ...]:  # type: ignore[no-untyped-def]
+    """The report's own files, verified, as mail attachments.
+
+    A format whose stored bytes no longer match the hash recorded at issue is
+    skipped rather than sent: it is not the document that was issued. The body
+    says when nothing could be verified, because an email that silently loses
+    its attachment reads as a platform that forgot.
+
+    The content type comes off the stored row rather than from the format name.
+    On a host with no browser the `pdf` artefact is HTML stored under that name
+    (``apps.reporting.services._render_pdf``), and an attachment labelled
+    ``application/pdf`` that contains markup is the kind of thing a recipient
+    discovers by opening it.
+    """
+    from apps.reporting.services import artifact_bytes
+
+    fallback_types = {
+        "pdf": "application/pdf",
+        "csv": "text/csv",
+        "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    }
+
+    built: list[Attachment] = []
+    for fmt in REPORT_ATTACHMENT_FORMATS:
+        artifact = instance.artifacts.filter(fmt=fmt).first()
+        if artifact is None:
+            continue
+        try:
+            payload = artifact_bytes(artifact)
+        except Exception:  # noqa: BLE001 - a failed verification is not a crash
+            continue
+        stem = f"{instance.name}-v{instance.version_number}".replace(" ", "-")
+        built.append(
+            Attachment(
+                filename=f"{stem}.{fmt}",
+                data=payload,
+                content_type=(
+                    artifact.content_type
+                    or fallback_types.get(fmt, "application/octet-stream")
+                ),
+            )
+        )
+    return tuple(built)
+
+
 def send_report(instance, *, recipients: list[str]) -> SendResult:
     """FR-COM — deliver a published report to its distribution list."""
     mailbox = _mailbox("reports")
@@ -266,6 +324,13 @@ def send_report(instance, *, recipients: list[str]) -> SendResult:
     )
     cc = cc_addresses(str(instance.tenant_id), report_type)
 
+    # The client reads this in a mail client, so the document travels with it
+    # rather than only being announced. artifact_bytes re-verifies the stored
+    # hash, so a report that no longer matches the one issued is not attached —
+    # the same refusal the download endpoint makes, for the same reason.
+    attachments = _report_attachments(instance)
+    link = app_url("/portal/reports", locale=instance.language)
+
     subject = f"{instance.tenant.name} — {instance.name}"
     body = (
         f"The report '{instance.name}' is available.\n\n"
@@ -274,6 +339,16 @@ def send_report(instance, *, recipients: list[str]) -> SendResult:
         f"Version: {instance.version_number}\n"
         f"Content hash (SHA-256): {instance.content_hash}\n\n"
         "The hash lets you verify that the attached file is the one issued."
+        + (
+            "\n\nAttached: " + ", ".join(a.filename for a in attachments)
+            if attachments
+            else (
+                "\n\nThe document is in the portal; no file is attached to this "
+                "message because no artefact could be verified against the hash it "
+                "was issued with."
+            )
+        )
+        + f"\n\nEvery issued report for your organisation: {link}"
     )
 
     mail = OutboundMail(
@@ -284,6 +359,7 @@ def send_report(instance, *, recipients: list[str]) -> SendResult:
         subject=subject,
         body=body,
         language=instance.language,
+        attachments=attachments,
     )
 
     try:

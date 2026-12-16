@@ -101,7 +101,14 @@ def scan_tenant(self, tenant_id: str, *, trigger: str = "scheduled", source: str
 
         try:
             with system_context("scheduled scan"), tenant_context(tenant_id):
-                tenant = Tenant.unsafe.filter(pk=tenant_id).first()
+                # `objects`, not `unsafe`: Tenant is the root of the
+                # isolation hierarchy rather than a row inside it, so it
+                # has one ordinary manager. `Tenant.unsafe` never existed,
+                # and every task in this module reached for it — which is
+                # why the whole scheduled scan path raised AttributeError
+                # the first time anything called it. The same mistake was
+                # already found once in apps/comms/api.py.
+                tenant = Tenant.objects.filter(pk=tenant_id).first()
                 if tenant is None:
                     return {"skipped": True, "reason": "tenant not found"}
                 if not tenant.is_scanning:
@@ -136,7 +143,7 @@ def _note_failure(tenant_id: str) -> None:
     if count == settings.SCAN_FAILURE_ALERT_THRESHOLD:
         from apps.tenancy.models import Tenant
 
-        tenant = Tenant.unsafe.filter(pk=tenant_id).first()
+        tenant = Tenant.objects.filter(pk=tenant_id).first()
         if tenant is None:
             return
 
@@ -291,7 +298,7 @@ def discover_assets_task(tenant_id: str) -> dict[str, object]:
     from .services import discover_assets
 
     with system_context("asset discovery"), tenant_context(tenant_id):
-        tenant = Tenant.unsafe.filter(pk=tenant_id).first()
+        tenant = Tenant.objects.filter(pk=tenant_id).first()
         if tenant is None:
             return {"skipped": True}
         return discover_assets(tenant)
@@ -309,10 +316,57 @@ def recapture_task(tenant_id: str) -> dict[str, object]:
             return {"skipped": True, "reason": "already running"}
 
         with system_context("recapture"), tenant_context(tenant_id):
-            tenant = Tenant.unsafe.filter(pk=tenant_id).first()
+            tenant = Tenant.objects.filter(pk=tenant_id).first()
             if tenant is None or not tenant.is_scanning:
                 return {"skipped": True}
             return recapture_open_cases(tenant)
+
+
+@shared_task(name="detection.dispatch_recaptures")
+def dispatch_recaptures() -> dict[str, object]:
+    """Fan the FR-CAP-07 re-capture schedule out across scanning tenants.
+
+    ``recapture_task`` takes a tenant id, so a scheduler has nothing to call:
+    the per-tenant form cannot be a cron entry. This is the half that can be,
+    and it exists for the same reason ``dispatch_due_scans`` does.
+
+    Idempotent against itself — ``recapture_task`` holds a per-tenant lock and
+    reports ``skipped`` rather than running a second pass beside the first.
+    """
+    from apps.tenancy.services import scanning_tenant_ids
+    from config.celery import tenant_queue
+
+    dispatched: list[str] = []
+    with system_context("recapture scheduler"):
+        for tenant_id in scanning_tenant_ids():
+            recapture_task.apply_async(
+                args=[tenant_id], queue=tenant_queue("scan", tenant_id)
+            )
+            dispatched.append(tenant_id)
+
+    return {"dispatched": dispatched}
+
+
+@shared_task(name="detection.dispatch_discovery")
+def dispatch_discovery() -> dict[str, object]:
+    """Fan passive asset discovery out across scanning tenants (FR-EASM-01).
+
+    Same shape and same reason as :func:`dispatch_recaptures`. Discovery is
+    passive — certificate transparency and DNS only (D-16) — so the cost of
+    running it on a tenant with nothing new is a cache hit.
+    """
+    from apps.tenancy.services import scanning_tenant_ids
+    from config.celery import tenant_queue
+
+    dispatched: list[str] = []
+    with system_context("discovery scheduler"):
+        for tenant_id in scanning_tenant_ids():
+            discover_assets_task.apply_async(
+                args=[tenant_id], queue=tenant_queue("scan", tenant_id)
+            )
+            dispatched.append(tenant_id)
+
+    return {"dispatched": dispatched}
 
 
 @shared_task(name="detection.queue_snapshot")

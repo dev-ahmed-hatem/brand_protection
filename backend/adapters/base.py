@@ -1,10 +1,16 @@
 """Adapter plumbing: resolution, health, and the deterministic mock seed.
 
 Every external dependency in the platform sits behind one of four interfaces
-— feeds, capture, LLM, mail — and each interface has a real implementation and
-a mock one. Right now all four are pointed at their mock: the AI operator is
-not built, and the collection, capture and mail paths it will drive are not
-either. The adapters are the contract those implementations will satisfy.
+— feeds, capture, LLM, mail — and each has both a real implementation and a
+mock one. Which is in force is a dotted path in settings and nothing else; no
+caller knows which answered.
+
+The mock remains the default in ``base.py`` for three reasons that are not
+"the real one is unfinished": a checkout has to run with no API key, no mailbox
+and no browser; the test suite asserts on values, which needs them to be
+deterministic; and ``seed_demo`` drives the whole pipeline through them to
+build a demonstration whose hash chains and score factors are internally
+consistent. The deployment modules point at the live classes.
 
 Two things make the mocks worth more than stubs:
 

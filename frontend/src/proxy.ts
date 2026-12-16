@@ -79,12 +79,16 @@ export function proxy(request: NextRequest) {
     const locale = preferred.startsWith("ar") ? "ar" : DEFAULT_LOCALE;
 
     const url = request.nextUrl.clone();
-    /* The bare root goes to the console, or to sign-in when there is no
-       session — landing a signed-out visitor on a guarded page only to
-       bounce them again is two redirects to say one thing. */
-    const landing =
-      DEV_AUTH_BYPASS || request.cookies.has(SESSION_COOKIE) ? "/console" : "/login";
-    url.pathname = `/${locale}${pathname === "/" ? landing : pathname}`;
+    /* The bare root goes to the locale root, which decides for itself: a
+       landing page for a signed-out visitor, and a redirect to the console or
+       the portal for a signed-in one, by scope.
+       It used to choose here, between `/console` and `/login`. Both were
+       wrong. A signed-in *client* was sent to the console and bounced out by
+       its layout, and a signed-out visitor was sent to a guarded page to be
+       bounced to sign-in — two redirects in each case, to say the opposite
+       things. The scope is not knowable here: this runs on a cookie whose
+       contents it deliberately does not read. */
+    url.pathname = pathname === "/" ? `/${locale}` : `/${locale}${pathname}`;
     return NextResponse.redirect(url);
   }
 

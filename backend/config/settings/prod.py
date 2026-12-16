@@ -12,9 +12,9 @@ the check below refuses to boot on it.
 from __future__ import annotations
 
 from .base import *  # noqa: F403
-from .base import env, env_bool, env_int
-
-DEBUG = False
+from .base import env, env_int
+from .guards import assert_production_safe
+from .hardening import *  # noqa: F403
 
 DATABASES = {
     "default": {
@@ -69,21 +69,25 @@ CACHES = {
 
 MASTER_ENCRYPTION_KEY = env("MASTER_ENCRYPTION_KEY")
 
-# ── Transport and browser hardening (NFR-SEC) ─────────────────────────────
+# ── Adapters: real by default here ────────────────────────────────────────
+# base.py defaults to the mocks so a checkout runs with nothing configured.
+# That default is wrong for a deployment: a production process that fell back
+# to a mock would badge itself honestly on the health screen and still be a
+# platform quietly generating its own evidence. Naming the live classes here
+# means a misconfiguration is a startup failure or a `not_configured` adapter,
+# both of which are visible, rather than a silent substitution.
+#
+# Still overridable by environment: a staging instance may genuinely want the
+# mock capture adapter because it has no Chromium.
 
-SECURE_SSL_REDIRECT = env_bool("SECURE_SSL_REDIRECT", True)
-SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
-SECURE_HSTS_SECONDS = env_int("SECURE_HSTS_SECONDS", 31536000)
-SECURE_HSTS_INCLUDE_SUBDOMAINS = True
-SECURE_HSTS_PRELOAD = True
-SECURE_CONTENT_TYPE_NOSNIFF = True
-SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"
-SESSION_COOKIE_SECURE = True
-CSRF_COOKIE_SECURE = True
-X_FRAME_OPTIONS = "DENY"
-USE_X_FORWARDED_HOST = True
+FEED_PROVIDER = env("FEED_PROVIDER", "adapters.feeds.live.LiveFeedProvider")
+CAPTURE_PROVIDER = env("CAPTURE_PROVIDER", "adapters.capture.live.LiveCaptureProvider")
+LLM_PROVIDER = env("LLM_PROVIDER", "adapters.llm.live.HttpLLMProvider")
+MAIL_TRANSPORT = env("MAIL_TRANSPORT", "adapters.mail.live.SmtpImapMailTransport")
 
-STORAGES = {
-    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
-    "staticfiles": {"BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"},
-}
+# ── Deployment self-checks ────────────────────────────────────────────────
+# Last, so the message names everything that is wrong rather than only the
+# first thing. Every check guards a misconfiguration that is otherwise silent;
+# the reasoning per check is in guards.py.
+
+assert_production_safe()

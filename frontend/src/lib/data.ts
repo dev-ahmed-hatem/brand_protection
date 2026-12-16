@@ -1,4 +1,4 @@
-import { get, getOrNull, post, softGet, type Paged } from "./api";
+import { ApiError, get, getOrNull, post, softGet, type Paged } from "./api";
 import { OPEN_STATES, SEVERITY_ORDER } from "./types";
 import type {
   ApiKey,
@@ -360,6 +360,24 @@ export function reportDownloadHref(id: string, format: string): string {
   return `/api/v1/reports/${encodeURIComponent(id)}/download/${encodeURIComponent(format)}`;
 }
 
+/** The path a captured screenshot is displayed from.
+ *
+ * A plain `<img src>` to the same-origin API proxy, for the same reasons as
+ * the report link above: it is a read, it returns bytes, and going through the
+ * proxy keeps the session cookie first-party.
+ *
+ * Only screenshot artefacts are served this way, and only when their stored
+ * content type is an image type — the endpoint refuses anything else rather
+ * than downgrading it. That is not FR-CAP-06 being relaxed: the rule forbids
+ * rendering captured *markup*, because markup executes, and a PNG does not.
+ * DOM, headers, HAR and the rest still arrive as inert attachments.
+ *
+ * The hash is verified before a byte is served, so an image that loads is also
+ * a statement that it is the artefact that was captured. */
+export function evidenceImageHref(id: string): string {
+  return `/api/v1/evidence/${encodeURIComponent(id)}/image`;
+}
+
 /** The same, for a findings export (FR-FDB-04). The link is time-limited
  *  server-side; `downloadable` on the job says whether it still works. */
 export function exportDownloadHref(id: string): string {
@@ -545,6 +563,28 @@ export interface MfaState {
 /** Who is signed in, what they may do, and which tenant they belong to. */
 export async function currentPrincipal(): Promise<Principal> {
   return get<Principal>("/me");
+}
+
+/** The signed-in principal, or null when nobody is signed in.
+ *
+ * `currentPrincipal` throws on a 401, which is right for every screen behind
+ * the session guard: those pages have no sensible rendering for a signed-out
+ * visitor and the proxy has already sent them to sign in. The locale root is
+ * the one route reachable in both states — it is the public landing page and
+ * also the place a signed-in client lands when they type the bare address —
+ * so it is the one place that needs to ask without assuming. */
+export async function maybePrincipal(): Promise<Principal | null> {
+  try {
+    /* `/auth/session` rather than `/me`: it is the unauthenticated form of the
+       same read, and it answers 401 with the standard envelope rather than a
+       redirect this would have to interpret. `/me` would throw the same way,
+       but asking a session-gated endpoint whether there is a session is asking
+       the wrong door. */
+    return await get<Principal>("/auth/session");
+  } catch (error) {
+    if (error instanceof ApiError && error.isUnauthenticated) return null;
+    throw error;
+  }
 }
 
 /** The signed-in user. */
@@ -1209,3 +1249,27 @@ export async function rateLimits(): Promise<
 /* ── Re-exports kept for the screens ────────────────────────────────────── */
 
 export { OPEN_STATES, SEVERITY_ORDER };
+
+/* ── Self-service onboarding (FR-TEN-07) ───────────────────────────────── */
+
+/** What authorisation the client has lodged, and therefore what we may do.
+ *
+ * `maySubmitTakedowns` is the field the first-run checklist is built around.
+ * A self-registered tenant has nothing on record, which is not a fault — it
+ * is the order things happen in, and FR-TEN-06 is why: we cannot file against
+ * a brand we cannot show we were authorised to represent. */
+export interface PortalBrandAuthorisation {
+  recorded: boolean;
+  maySubmitTakedowns: boolean;
+  authorisingParty?: string;
+  authorisingPartyAr?: string;
+  documentName?: string;
+  documentSha256?: string;
+  effectiveFrom?: string;
+  expiresAt?: string | null;
+  valid?: boolean;
+}
+
+export async function portalBrandAuthorisation(): Promise<PortalBrandAuthorisation> {
+  return get<PortalBrandAuthorisation>("/portal/brand-authorisation");
+}

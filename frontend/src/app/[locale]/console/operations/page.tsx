@@ -19,10 +19,8 @@ import {
   fmtNum,
   fmtPct,
   fmtTime,
-  INK_HEX,
   lri,
   relative,
-  sevHex,
 } from "@/lib/format";
 import {
   Card,
@@ -43,7 +41,6 @@ import {
   TableWrap,
   TenantMark,
 } from "@/components/ui/primitives";
-import { Sparkline } from "@/components/domain/charts";
 import { ActionLink } from "@/components/domain/formShell";
 import { LiftSuppressionPanel } from "@/components/domain/assetForms";
 import {
@@ -455,10 +452,13 @@ export default async function OperationsPage({
                   <span className="min-w-0 flex-1 truncate text-body text-ink">
                     {ar ? w.labelAr : w.label}
                   </span>
-                  <Sparkline
-                    values={w.id === "capture" ? [2, 4, 7, 11, 14, 12, 14] : [1, 0, 2, 1, 3, 1, w.queue]}
-                    tone={w.queue > 10 ? sevHex.critical : INK_HEX.accent}
-                  />
+                  {/* A sparkline stood here over seven invented points —
+                      [2,4,7,11,14,12,14] for capture, [1,0,2,1,3,1,queue] for
+                      everything else — so only the last point was ever real
+                      and the shape in front of the operator was drawn in this
+                      file. Nothing stores queue depth over time, so there is
+                      no series to plot. The live numbers to the right are
+                      measured, and they are what the screen now says. */}
                   <Num className="shrink-0 text-body text-ink-2">
                     {fmtNum(w.up, locale)}/{fmtNum(w.total, locale)}
                   </Num>

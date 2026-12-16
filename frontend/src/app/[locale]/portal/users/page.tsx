@@ -108,9 +108,9 @@ export default async function PortalUsersPage({
         }
       />
 
-      {/* The invitation link exists only here, so it goes above everything
-          else on the page and is never folded away. */}
-      {query.invited && query.token ? (
+      {/* Above everything else and never folded away: when the email did not
+          go out, the invitation link exists only here. */}
+      {query.invited ? (
         <InviteIssued
           email={query.invited}
           token={query.token}

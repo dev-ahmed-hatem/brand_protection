@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from django.conf import settings
 from django.http import HttpRequest
 
 from apps.common.auth import current_user, operator_scope, session_auth
@@ -20,7 +21,7 @@ from apps.common.enums import Locale, Role
 from apps.common.errors import NotFound, PermissionDenied, ValidationFailed
 from apps.common.schemas import CamelRouter, CamelSchema, Ok
 
-from . import services
+from . import registration, services
 from .models import MfaDevice, User, UserStatus
 from .permissions import capabilities_for, has, require
 
@@ -66,6 +67,37 @@ class EnrolConfirmOut(CamelSchema):
     next: str = "/console"
 
 
+class RegisterIn(CamelSchema):
+    """A self-service sign-up (FR-TEN-07).
+
+    Everything the flow needs in one submission. Asking for the organisation
+    and the domain after verification would be a second form on the far side of
+    an email round trip, which is where sign-ups are abandoned — and none of it
+    is trusted any further than an operator trusts the same values typed into
+    the onboarding form.
+    """
+
+    email: str
+    name: str
+    password: str
+    organisation: str
+    organisation_ar: str = ""
+    sector: str = ""
+    #: The domain they want monitored. Registered as their first asset, which
+    #: is the point of the whole flow. Optional, because the portal's first-run
+    #: screen asks again and a typo here should not be a dead end.
+    primary_domain: str = ""
+    locale: str = "en"
+
+
+class VerifyEmailIn(CamelSchema):
+    token: str
+
+
+class ResendVerificationIn(CamelSchema):
+    email: str
+
+
 class ForgotPasswordIn(CamelSchema):
     email: str
 
@@ -106,6 +138,11 @@ class UserOut(CamelSchema):
     mfa_enrolled: bool
     mfa_method: str | None
     last_sign_in_at: Any = None
+    #: Null for an account that has never had a usable password set — an
+    #: invitation not yet accepted — and for rows written before the column
+    #: existed. The profile screen says "not recorded" rather than inventing a
+    #: date, which is what it used to render.
+    password_changed_at: Any = None
     created_at: Any = None
     locale: str
     timezone: str
@@ -219,6 +256,7 @@ def user_out(user: User) -> dict[str, Any]:
         "mfaEnrolled": user.mfa_enrolled,
         "mfaMethod": user.mfa_method,
         "lastSignInAt": user.last_sign_in_at,
+        "passwordChangedAt": user.password_changed_at,
         "createdAt": user.created_at,
         "locale": user.locale,
         "timezone": user.timezone,
@@ -386,10 +424,15 @@ def forgot_password(request: HttpRequest, payload: ForgotPasswordIn):  # type: i
     if token:
         from adapters.base import mail_transport
         from adapters.mail.base import OutboundMail
+        from apps.common.links import app_url
         from apps.comms.services import _mailbox  # noqa: PLC2701
 
         mailbox = _mailbox("general")
         if mailbox is not None:
+            # Absolute, and carrying a locale: a path in an email resolves
+            # against the recipient's mail provider, and a locale-less path
+            # is redirected by the frontend proxy to one that may not exist.
+            link = app_url("/reset-password", token=token)
             mail_transport().send(
                 OutboundMail(
                     from_address=mailbox.address,
@@ -397,7 +440,7 @@ def forgot_password(request: HttpRequest, payload: ForgotPasswordIn):  # type: i
                     subject="Reset your Brand Protection password",
                     body=(
                         "Use this link within two hours to set a new password:\n\n"
-                        f"/reset-password?token={token}\n\n"
+                        f"{link}\n\n"
                         "If you did not ask for this, nothing has changed and "
                         "you can ignore this message."
                     ),
@@ -435,6 +478,85 @@ def accept_invitation(request: HttpRequest, payload: AcceptInviteIn):  # type: i
         "methods": list(result.methods),
         "next": _landing(result.status, result.user),
     }
+
+
+# -- Self-service registration (FR-TEN-07) ---------------------------------
+#
+# Three unauthenticated endpoints. The reasoning behind each refusal, each
+# throttle and each deliberately uninformative response is in
+# apps/accounts/registration.py; what is here is the HTTP shape.
+
+
+@auth_router.post("/register", response=Ok, auth=None)
+def register(request: HttpRequest, payload: RegisterIn):  # type: ignore[no-untyped-def]
+    """Record a registration and send the verification link.
+
+    Always answers the same way, like `forgot-password` and for the same
+    reason: a sign-up form that replies "that address is taken" is an
+    account-enumeration oracle, and on this platform the accounts are the
+    client list. A caller cannot tell a new address from one that already has
+    an account, or either from a throttle.
+
+    What *is* reported is the password policy and a missing required field.
+    Those are facts about the form just submitted rather than about who else
+    exists, so stating them reveals nothing and saves a round trip.
+    """
+    token = registration.register(
+        registration.RegistrationRequest(
+            email=payload.email,
+            name=payload.name,
+            password=payload.password,
+            organisation=payload.organisation,
+            organisation_ar=payload.organisation_ar,
+            sector=payload.sector,
+            primary_domain=payload.primary_domain,
+            locale=payload.locale,
+        ),
+        request=request,
+    )
+
+    if token:
+        registration.send_verification(
+            payload.email.strip().lower(), token, locale=payload.locale
+        )
+
+    return {"ok": True}
+
+
+@auth_router.post("/verify-email", response=SignInOut, auth=None)
+def verify_email(request: HttpRequest, payload: VerifyEmailIn):  # type: ignore[no-untyped-def]
+    """Prove a registration, provision the tenant, and sign the client in.
+
+    Signing in rather than returning to the sign-in screen, for the same reason
+    `accept-invitation` does: the person has just proved they hold the address
+    and chose a password minutes ago, and asking them to type it again is
+    ceremony. It goes through the same `start_session`, so the MFA policy
+    applies exactly as it would on any other sign-in.
+    """
+    provisioned = registration.verify(payload.token)
+    result = services.start_session(request, provisioned.user)
+
+    return {
+        "status": result.status,
+        "methods": list(result.methods),
+        "next": _landing(result.status, result.user),
+    }
+
+
+@auth_router.post("/resend-verification", response=Ok, auth=None)
+def resend_verification(request: HttpRequest, payload: ResendVerificationIn):  # type: ignore[no-untyped-def]
+    """Send a fresh verification link for a pending registration.
+
+    Same uninformative answer as `register`, with one more reason: this
+    endpoint sends mail to an address the caller named, so without a cap it is
+    a way to have us repeatedly email somebody. Three sends per registration,
+    and the response does not change once that is reached.
+    """
+    token = registration.resend(payload.email, request=request)
+    if token:
+        registration.send_verification(payload.email.strip().lower(), token)
+
+    return {"ok": True}
 
 
 @auth_router.post("/sign-out", response=Ok, auth=None)
@@ -797,15 +919,29 @@ def invite(request: HttpRequest, payload: InviteIn):  # type: ignore[no-untyped-
         invited_by=actor,
     )
 
+    delivered = registration.send_invitation(invitation, token)
+
     return {
         "id": str(invitation.pk),
         "email": invitation.email,
         "role": invitation.role,
         "expiresAt": invitation.expires_at,
-        # Returned so the console can show the link. The mock mail transport
-        # does not deliver anywhere, so without this an invitation could not
-        # be completed in a demo.
-        "inviteToken": token,
+        "delivered": delivered,
+        # The token, but only where there is nowhere for an email to go.
+        #
+        # This used to be returned unconditionally, and the comment said why:
+        # the mock transport delivers to an in-memory list, so without it an
+        # invitation could not be completed in a demonstration. That is still
+        # true of a demonstration and was never true of a deployment — an
+        # invitation token in an API response is a credential in a log, a
+        # browser history and whatever the console's own error reporting
+        # captures, for an account that has not been created yet.
+        #
+        # So it travels when DEBUG is on, which is where the mock lives, and
+        # the console falls back to showing the link only when `delivered` is
+        # false. On a deployment with real mail both of those are the same
+        # answer: the invitation went out and nobody needs to copy anything.
+        **({"inviteToken": token} if settings.DEBUG else {}),
     }
 
 

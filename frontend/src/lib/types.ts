@@ -120,6 +120,13 @@ export interface Tenant {
   takedownsAllowed: number | null;
   cadence: Cadence;
   brandSeedExpires: string | null;
+  /** What the authorisation actually is: the document lodged, its SHA-256,
+   *  and who granted it (FR-TEN-06). The hash is the reference worth showing
+   *  — it is the one a reader can check against the file they hold. */
+  brandSeedDocument: string;
+  brandSeedSha256: string;
+  brandSeedParty: string;
+  brandSeedPartyAr: string;
   fourEyesRequired: boolean;
   holdMinutes: number;
   timeoutPolicy: "hold_indefinitely" | "auto_proceed";
@@ -169,6 +176,15 @@ export interface EvidenceObject {
   payload?: string;
   note?: string;
   noteAr?: string;
+  /** What the stored bytes are. Screenshots carry an image type and may be
+   *  shown inline; everything else is served as an inert attachment. */
+  contentType?: string;
+  /** True when the deterministic mock capture adapter produced this rather
+   *  than a real browser. Read off the recorded capture agent version, so it
+   *  cannot disagree with the artefact. */
+  synthetic?: boolean;
+  /** Moved to offsite storage under the retention tier (T-06). */
+  tiered?: boolean;
 }
 
 export interface AgentRun {
@@ -607,6 +623,9 @@ export interface PlatformUser {
   mfaEnrolled: boolean;
   mfaMethod: "totp" | "webauthn" | null;
   lastSignInAt: string | null;
+  /** When the password was last set, by any route. Null for an account that
+   *  has never had a usable one — an invitation not yet accepted. */
+  passwordChangedAt: string | null;
   createdAt: string;
   locale: "en" | "ar";
   timezone: string;

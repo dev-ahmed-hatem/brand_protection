@@ -52,9 +52,27 @@ def env_list(key: str, default: str = "") -> list[str]:
 
 # ── Core ──────────────────────────────────────────────────────────────────
 
-SECRET_KEY = env("DJANGO_SECRET_KEY", "dev-only-insecure-key-change-in-production")
+#: The value ``SECRET_KEY`` falls back to when nothing is configured.
+#:
+#: Named rather than inlined so a deployment module can refuse to boot on it.
+#: A default is kept because a checkout must run with nothing set up, and the
+#: cost of that convenience is that a forgotten environment variable in
+#: production is silent — so prod.py and pythonanywhere.py both assert against
+#: this exact string. The constant is the assertion's only reason to exist.
+INSECURE_DEV_SECRET_KEY = "dev-only-insecure-key-change-in-production"
+
+SECRET_KEY = env("DJANGO_SECRET_KEY", INSECURE_DEV_SECRET_KEY)
 DEBUG = False
 ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1")
+
+#: Where the browser reaches the frontend, with no trailing slash.
+#:
+#: Every link that leaves the system — a password reset, an invitation, an
+#: escalation decision link — is a path in the code and has to become an
+#: absolute URL before it is put in an email. Nothing composes it at the call
+#: site: apps.common.links.absolute_url is the one place that joins the two,
+#: and it refuses rather than sending a half-formed link.
+PUBLIC_APP_URL = env("PUBLIC_APP_URL", "http://localhost:3000").rstrip("/")
 
 INSTALLED_APPS = [
     "django.contrib.auth",
@@ -238,6 +256,33 @@ MASTER_ENCRYPTION_KEY = os.environ.get("MASTER_ENCRYPTION_KEY", "")
 
 EVIDENCE_ROOT = Path(os.environ.get("EVIDENCE_ROOT", str(BASE_DIR / "evidence_store")))
 
+# ── Cache ─────────────────────────────────────────────────────────────────
+# The cache is not only a cache. Three things depend on it being shared
+# between processes rather than private to one:
+#
+#   * the per-tenant scan lock (apps.detection.tasks.exclusive) — with a
+#     per-process cache, two workers both believe they hold it;
+#   * the RDAP per-registry rate budget (adapters.feeds.live._spend) — with a
+#     per-process cache the budget is multiplied by the process count, which
+#     is how an IP gets blocked by a registry;
+#   * the RDAP/DNS/TLS answer TTLs, which stop being a cost control.
+#
+# So the default here is the database rather than LocMem: slower, and correct
+# on any host. A deployment with Redis overrides it (prod.py) and a single
+# developer process overrides it the other way (dev.py). What must not happen
+# is a multi-process deployment falling back to LocMem silently.
+#
+# Run `manage.py createcachetable` once per deployment that uses this default.
+
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.db.DatabaseCache",
+        "LOCATION": "bp_cache",
+        "TIMEOUT": 300,
+        "OPTIONS": {"MAX_ENTRIES": 50000, "CULL_FREQUENCY": 4},
+    }
+}
+
 # ── Celery (ADR-004) ──────────────────────────────────────────────────────
 
 CELERY_BROKER_URL = env("CELERY_BROKER_URL", "redis://localhost:6379/0")
@@ -249,11 +294,32 @@ CELERY_ACCEPT_CONTENT = ["json"]
 CELERY_TIMEZONE = TIME_ZONE
 CELERY_BEAT_SCHEDULER = "django_celery_beat.schedulers:DatabaseScheduler"
 
+#: The periodic work. Defined once in apps.common.schedule and read from
+#: here by `celery beat`; a host with cron but no beat runs the same list
+#: through `manage.py run_due_jobs`. That module imports nothing from
+#: Django, which is what makes importing it from a
+#: settings module safe: the app registry is not loaded yet, and a module
+#: that reached for a model here would fail at import.
+from apps.common.schedule import beat_schedule  # noqa: E402
+
+CELERY_BEAT_SCHEDULE = beat_schedule()
+
 # ── Adapters: the four external subsystems ────────────────────────────────
-# Every external dependency sits behind one interface. The AI operator is not
-# built yet, so all four default to their deterministic mock implementation.
-# Pointing a setting at a real implementation is the only change needed when
-# one lands; no caller changes.
+# Every external dependency sits behind one interface, and all four now have a
+# real implementation as well as a mock:
+#
+#   feeds    adapters.feeds.live.LiveFeedProvider        (enrichment + collection)
+#   capture  adapters.capture.live.LiveCaptureProvider   (Chromium, and report PDFs)
+#   llm      adapters.llm.live.HttpLLMProvider           (OpenAI-compatible contract)
+#   mail     adapters.mail.live.SmtpImapMailTransport    (SMTP out, IMAP back)
+#
+# The default stays on the mock *here* because a checkout must run with nothing
+# configured — no API key, no mailbox, no browser — and because the test suite
+# and `seed_demo` both depend on deterministic answers. The deployment modules
+# point at the live classes; see prod.py.
+#
+# Pointing a setting at a different implementation is the only change needed.
+# No caller knows which one answered.
 
 FEED_PROVIDER = env("FEED_PROVIDER", "adapters.feeds.mock.MockFeedProvider")
 CAPTURE_PROVIDER = env("CAPTURE_PROVIDER", "adapters.capture.mock.MockCaptureProvider")
@@ -268,6 +334,43 @@ LLM_MONTHLY_CAP_USD = env_float("LLM_MONTHLY_CAP_USD", 60.0)
 # Agents run only on high and critical findings; the rule engine handles the
 # long tail at zero marginal cost (Architecture §7.5).
 AGENT_MIN_SEVERITY = env("AGENT_MIN_SEVERITY", "high")
+
+# ── Live LLM provider (ADR-008, AI_Build_State §5 option P-1) ─────────────
+# Only read by adapters.llm.live. The mock ignores all of it.
+#
+# One adapter against the OpenAI-compatible chat-completions contract, which is
+# what makes the on-premise commitment (SOW §4.3) a change of LLM_BASE_URL
+# rather than a second code path: vLLM, Ollama, llama.cpp, LM Studio and every
+# hosted gateway serve it.
+
+LLM_HTTP_TIMEOUT = env_float("LLM_HTTP_TIMEOUT", 60.0)
+#: Ask the provider to constrain output to the agent's JSON schema where it
+#: supports it. Reduces retries; never replaces validation — the citation check
+#: against shown evidence ids is ours and no provider knows about it.
+LLM_JSON_SCHEMA_MODE = env_bool("LLM_JSON_SCHEMA_MODE", True)
+
+#: Price per 1,000 tokens, per model id, in USD.
+#:
+#: Here rather than fetched, because a spend cap computed from a price the
+#: application guessed is not a cap. Prices change faster than this file, which
+#: is why the date below travels with them and the health screen reports it.
+#: A model with no entry is refused rather than priced at zero — see
+#: LLM_ALLOW_UNPRICED.
+LLM_PRICES_VERIFIED_ON = env("LLM_PRICES_VERIFIED_ON", "")
+LLM_PRICES: dict[str, dict[str, float]] = {}
+
+#: Per-deployment override for the configured model, so a price can be
+#: corrected without a release. Both must be set for the override to apply.
+LLM_PRICE_PER_1K_IN = env_float("LLM_PRICE_PER_1K_IN", -1.0)
+LLM_PRICE_PER_1K_OUT = env_float("LLM_PRICE_PER_1K_OUT", -1.0)
+
+#: Run with an unpriced model, recording every call at zero cost.
+#:
+#: Off by default, and the default is the point: the per-tenant and global
+#: spend caps (FR-AI-06) are enforced against recorded cost, so an unpriced
+#: model silently removes them. Turn it on deliberately for a locally hosted
+#: model, where the marginal cost per call genuinely is zero.
+LLM_ALLOW_UNPRICED = env_bool("LLM_ALLOW_UNPRICED", False)
 
 # ── Live feed adapter ─────────────────────────────────────────────────────
 # Only read by adapters.feeds.live. The mock ignores all of it.
@@ -300,6 +403,40 @@ DNS_CACHE_TTL = env_int("DNS_CACHE_TTL", 900)             # 15 minutes
 TLS_CACHE_TTL = env_int("TLS_CACHE_TTL", 3600)
 NETWORK_CACHE_TTL = env_int("NETWORK_CACHE_TTL", 86400)
 
+# ── Collection sources (FR-DOM-05, FR-EASM-01) ────────────────────────────
+# Free sources only at the outset (A-17), which shapes each of these.
+
+#: Certificate transparency, read directly from a log over RFC 6962. A cursor
+#: into a CT log is a tree index, which is what makes this a genuine resumable
+#: feed rather than a repeated search: ``get-sth`` gives the current size and
+#: ``get-entries`` returns a range.
+#:
+#: Any log that serves the API will do. Argon and Xenon shard by certificate
+#: expiry year, so a deployment points at the shard covering the current year
+#: and moves it on in January; a log outside its shard range answers with an
+#: empty tree rather than an error, which the health screen reports as a feed
+#: with nothing in it.
+CT_LOG_URL = env("CT_LOG_URL", "")
+#: Entries per request. Logs cap this independently — most at 256 or 1,000 —
+#: and return fewer without complaint, which the adapter handles.
+CT_BATCH_SIZE = env_int("CT_BATCH_SIZE", 256)
+
+#: Per-apex subdomain discovery reads crt.sh rather than a log directly: the
+#: question is "every name ever certified under this apex", which is a search,
+#: and a tree walk is the wrong shape for it.
+CRT_SH_URL = env("CRT_SH_URL", "https://crt.sh")
+
+#: Directory where newly-registered-domain lists are dropped.
+#:
+#: There is no free NRD firehose over HTTP. The sources that exist are ICANN
+#: CZDS zone files (access applied for, action #14) and the daily lists some
+#: registries publish — all of them downloads, which is why this is a directory
+#: rather than a URL. One domain per line, ``#`` for comments; the file's own
+#: name is the cursor, so a file is read once and a re-run does not re-ingest
+#: yesterday's list. Unset, the feed says it is not configured rather than
+#: reporting an empty day.
+NRD_SOURCE_DIR = env("NRD_SOURCE_DIR", "")
+
 #: Reputation enrichment is free-tier and key-gated. With no key the adapter
 #: reports `unknown` rather than pretending a clean verdict (A-17).
 VIRUSTOTAL_API_KEY = os.environ.get("VIRUSTOTAL_API_KEY", "")
@@ -319,6 +456,53 @@ CAPTURE_USER_AGENT = env(
 #: context per capture is already serial within a worker.
 CAPTURE_CONCURRENCY = env_int("CAPTURE_CONCURRENCY", 2)
 CAPTURE_TIMEOUT_SECONDS = env_int("CAPTURE_TIMEOUT_SECONDS", 30)
+
+# ── Live mail transport (FR-COM-01, ADR-009) ──────────────────────────────
+# Only read by adapters.mail.live. The mock ignores all of it.
+#
+# Both halves are configured, because takedown correspondence is a
+# conversation: sending is the easy half, and the half carrying the
+# requirements is reading replies back and threading them to the submission
+# that provoked them (AC-M3-04). A transport with no IMAP configured can send
+# and will never learn what the provider said.
+
+SMTP_HOST = env("SMTP_HOST", "")
+SMTP_PORT = env_int("SMTP_PORT", 587)
+SMTP_USER = env("SMTP_USER", "")
+SMTP_PASSWORD = os.environ.get("SMTP_PASSWORD", "")
+#: STARTTLS on 587, implicit TLS on 465. Both are TLS; the difference is when.
+SMTP_USE_TLS = env_bool("SMTP_USE_TLS", True)
+SMTP_USE_SSL = env_bool("SMTP_USE_SSL", False)
+SMTP_TIMEOUT = env_float("SMTP_TIMEOUT", 30.0)
+
+IMAP_HOST = env("IMAP_HOST", "")
+IMAP_PORT = env_int("IMAP_PORT", 993)
+IMAP_USER = env("IMAP_USER", "")
+IMAP_PASSWORD = os.environ.get("IMAP_PASSWORD", "")
+IMAP_USE_SSL = env_bool("IMAP_USE_SSL", True)
+IMAP_TIMEOUT = env_float("IMAP_TIMEOUT", 30.0)
+IMAP_FOLDER = env("IMAP_FOLDER", "INBOX")
+#: Most messages read per poll. A ceiling rather than a target: a mailbox left
+#: unpolled for a week should not turn one scheduled run into a thousand-message
+#: fetch that times out and makes no progress at all.
+IMAP_MAX_PER_POLL = env_int("IMAP_MAX_PER_POLL", 100)
+
+#: The domain whose SPF, DKIM and DMARC are checked (AC-M0-06). Defaults to the
+#: domain of the SMTP user, which is the address these messages are sent from.
+MAIL_SENDING_DOMAIN = env("MAIL_SENDING_DOMAIN", "")
+#: DKIM selectors to look for. There is no way to enumerate them from DNS — a
+#: selector is only discoverable from a signed message — so a deployment names
+#: the one it signs with.
+MAIL_DKIM_SELECTORS = env_list("MAIL_DKIM_SELECTORS", "default,selector1,google,k1")
+
+#: Send every outbound message to this address instead of its real recipient.
+#:
+#: The sandbox that RISK-08 calls for: it exercises drafting, attachment,
+#: sending, threading and reply parsing with no third-party impact, which is
+#: what makes end-to-end takedown testing possible without filing a real report
+#: against somebody. The original recipients travel in X-Original-* headers so
+#: the message still says who it was for.
+MAIL_SANDBOX_REDIRECT = env("MAIL_SANDBOX_REDIRECT", "")
 
 # ── Detection, scoring and escalation defaults ────────────────────────────
 

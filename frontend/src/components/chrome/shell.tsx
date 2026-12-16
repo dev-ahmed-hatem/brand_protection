@@ -6,6 +6,7 @@ import {
   currentPrincipal,
   integrationHealth,
   listTenants,
+  portalBrandAuthorisation,
   portalDashboard,
   portalAssets,
   reviewQueue,
@@ -355,16 +356,27 @@ export async function PortalShell({
      session and never from the request, which is what makes pointing the
      portal at another client impossible rather than merely checked
      (FR-POR-02). */
-  const [principal, dash, assets] = await Promise.all([
+  const [principal, dash, assets, authorisation] = await Promise.all([
     currentPrincipal(),
     portalDashboard(),
     portalAssets(),
+    portalBrandAuthorisation(),
   ]);
   const userScope = principal.user.scope;
   const counts = dash.counts;
   const unclassified = assets.discovered.filter(
     (a) => a.classification === "owned_unconfirmed",
   ).length;
+
+  /* What is still outstanding from the first-run checklist (FR-TEN-07).
+     The entry appears only while there is something to finish, and then
+     disappears: a permanent "Finish setting up" link on an account that is
+     set up is a link that stops being read. A client who arrived through the
+     operator-led flow usually has both of these already, so for them it never
+     appears at all. */
+  const setupOutstanding =
+    (assets.monitored.some((asset) => asset.isActive) ? 0 : 1) +
+    (authorisation.maySubmitTakedowns ? 0 : 1);
 
   const initials = userName
     .split(" ")
@@ -384,6 +396,15 @@ export async function PortalShell({
     { href: `${base}/reports`, label: t("nav.reports"), icon: "reports" as const },
     { href: `${base}/settings`, label: t("portal.settingsTitle"), icon: "settings" as const },
   ];
+
+  if (setupOutstanding > 0) {
+    nav.unshift({
+      href: `${base}/onboarding`,
+      label: t("onboarding.title"),
+      icon: "assets" as const,
+      count: setupOutstanding,
+    });
+  }
 
   return (
     <NavDrawerProvider>
@@ -541,11 +562,15 @@ function Footer({
         {locale === "ar" ? OPERATOR.legalAr : OPERATOR.legal} ·{" "}
         <span className="ident">Asia/Riyadh</span>
       </span>
+      {/* The "Demo data" pill that stood here is gone. It was a blanket
+          disclaimer on every screen of both gateways, which is the thing this
+          codebase decided against: a claim about the whole product tells a
+          reader nothing about the screen in front of them, and stops being
+          read at all. What is synthetic is said where it is synthetic — the
+          connector registry names the adapter class, agent output carries its
+          provider, evidence says whether it was captured or generated, and a
+          report that could not be rendered says so in its content type. */}
       <span className="flex items-center gap-3">
-        <span className="inline-flex items-center gap-1.5 rounded-pill border border-med-ring/30 bg-med-subtle px-2 py-0.5 font-medium text-med-ink">
-          <span aria-hidden className="inline-block size-1.5 rounded-full bg-med" />
-          {t("common.demoData")}
-        </span>
         {switchHref ? (
           <Link
             href={switchHref}

@@ -28,6 +28,7 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils import timezone
 
+from apps.common.catalogues import install_catalogues, install_packages
 from apps.common.context import Principal, system_context, tenant_context, use_principal
 from apps.common.errors import Conflict, ValidationFailed
 
@@ -41,39 +42,9 @@ OPERATOR = {
     "general": "ops@sentinel-mssp.example",
 }
 
-#: §6.1. Stored as data (FR-QTA-01) — no limits in code beyond this seed.
-PACKAGES: list[dict[str, Any]] = [
-    {
-        "tier": "basic",
-        "name": "Basic",
-        "name_ar": "الأساسية",
-        "limits": {"domains": "5", "handles": "5", "takedowns": "10", "interval": "daily"},
-        "roadmap": [],
-    },
-    {
-        "tier": "pro",
-        "name": "Pro",
-        "name_ar": "المتقدمة",
-        "limits": {
-            "domains": "25", "handles": "20", "takedowns": "50", "interval": "every_6h",
-        },
-        # RISK-04: advertised, not delivered in this engagement. Held as data
-        # so the admin console can show a package honestly.
-        "roadmap": ["Dark web and paste-site monitoring", "App store monitoring",
-                    "On-premise deployment"],
-    },
-    {
-        "tier": "enterprise",
-        "name": "Enterprise",
-        "name_ar": "المؤسسية",
-        "limits": {
-            "domains": "100", "handles": "100", "takedowns": "unlimited",
-            "interval": "hourly",
-        },
-        "roadmap": ["Dark web and paste-site monitoring", "App store monitoring",
-                    "On-premise deployment"],
-    },
-]
+#: The package tiers are contractual and shared with a real deployment, so
+#: they live in apps.common.catalogues and are installed by seed_platform.
+#: Everything else below this line is invented for the demonstration.
 
 TENANTS: list[dict[str, Any]] = [
     {
@@ -366,39 +337,25 @@ class Command(BaseCommand):
             User.objects.filter(email__in=seeded).delete()
 
     def _catalogues(self) -> None:
-        from apps.agents.services import ensure_prompt_templates
-        from apps.integrations.services import seed_integrations
-        from apps.scoring.services import seed_scoring_rules
-
-        rules = seed_scoring_rules()
-        integrations = seed_integrations()
-        prompts = ensure_prompt_templates()
+        counts = install_catalogues()
         self.stdout.write(
-            f"Catalogues: {rules} scoring rule(s), {integrations} integration(s), "
-            f"{prompts} prompt template(s)"
+            f"Catalogues: {counts['scoringRules']} scoring rule(s), "
+            f"{counts['integrations']} integration(s), "
+            f"{counts['promptTemplates']} prompt template(s)"
         )
 
     def _packages(self) -> dict[str, Any]:
-        from apps.tenancy.models import Package, PackageLimit
+        """The contractual tiers, installed the same way a deployment does.
 
-        result: dict[str, Any] = {}
-        for spec in PACKAGES:
-            package, _ = Package.objects.update_or_create(
-                tier=spec["tier"],
-                defaults={
-                    "name": spec["name"],
-                    "name_ar": spec["name_ar"],
-                    "roadmap_features": spec["roadmap"],
-                },
-            )
-            for name, value in spec["limits"].items():
-                PackageLimit.objects.update_or_create(
-                    package=package, limit_name=name, defaults={"limit_value": value}
-                )
-            result[spec["tier"]] = package
+        Shared with seed_platform rather than copied: a demonstration that
+        disagrees with production about what a Pro tier allows is a
+        demonstration of something else.
+        """
+        from apps.tenancy.models import Package
 
-        self.stdout.write(f"Packages: {len(result)} tier(s) with limits as data")
-        return result
+        installed = install_packages()
+        self.stdout.write(f"Packages: {installed} tier(s) with limits as data")
+        return {p.tier: p for p in Package.objects.all()}
 
     def _users(self, password: str) -> dict[str, Any]:
         from apps.accounts.models import User, UserStatus

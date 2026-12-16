@@ -188,6 +188,26 @@ def create_tenant(
     return tenant
 
 
+def bootstrap_tenant(tenant: Tenant) -> None:
+    """Give a new tenant the rows it cannot function without.
+
+    A tenant with no CC lists is a tenant whose first report publication fails
+    for a reason nobody configured, so the defaults are created at onboarding
+    rather than discovered later.
+
+    Here rather than in the API module because there are now two onboarding
+    paths — the operator's form and a verified self-service registration — and
+    a tenant that was bootstrapped down one and not the other is a tenant that
+    behaves differently for a reason invisible from its row.
+    """
+    from apps.comms.models import CcList
+
+    for report_type in CcList.ReportType.values:
+        CcList.objects.get_or_create(
+            tenant=tenant, report_type=report_type, defaults={"cc": [], "bcc": []}
+        )
+
+
 def _initials(name: str) -> str:
     parts = [p for p in name.replace("-", " ").split() if p]
     if not parts:

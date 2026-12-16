@@ -168,7 +168,13 @@ export default async function ProfilePage({
                   <span className="text-ui font-medium text-ink">{t("profile.password")}</span>
                   <span className="text-body text-ink-3">
                     {t("profile.passwordChanged")}{" "}
-                    <DateText>{fmtDate("2026-09-14T00:00:00Z", locale)}</DateText>
+                    {principal.user.passwordChangedAt ? (
+                      <DateText>
+                        {fmtDate(principal.user.passwordChangedAt, locale)}
+                      </DateText>
+                    ) : (
+                      t("profile.passwordChangedUnknown")
+                    )}
                   </span>
                 </span>
               </div>

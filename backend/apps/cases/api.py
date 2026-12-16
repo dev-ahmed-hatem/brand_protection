@@ -9,6 +9,7 @@ code rather than of a reviewer's attention.
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any, Literal
 
 from django.http import HttpRequest
@@ -17,6 +18,7 @@ from ninja import Query
 
 from apps.accounts.permissions import capabilities_for, has, require
 from apps.common.auth import current_user, operator_scope, portal_scope, session_auth
+from apps.common.context import current_principal
 from apps.common.errors import NotFound
 from apps.common.schemas import CamelRouter, CamelSchema, Ok
 
@@ -755,6 +757,186 @@ def portal_assets(request: HttpRequest):  # type: ignore[no-untyped-def]
                 for d in list_discovered(tenant_id)
             ],
         }
+
+
+class PortalBrandAuthIn(CamelSchema):
+    """The client's own statement of authority over their brand (FR-TEN-06).
+
+    No tenant field: `portal_scope` reads it from the session. The dates are
+    typed as dates rather than strings for the reason the operator schema
+    records — declared as `str` they reach a DateField unparsed, the row saves,
+    and `is_valid()` then compares a string to a date and raises after the write
+    has already happened.
+    """
+
+    authorising_party: str
+    authorising_party_ar: str = ""
+    document_name: str
+    #: SHA-256 of the document the client holds. Optional, and it is the field
+    #: that makes the record checkable later: a reference without a hash
+    #: identifies a document nobody can confirm they are looking at.
+    document_sha256: str = ""
+    effective_from: date
+    expires_at: date | None = None
+
+
+@portal_router.get("/brand-authorisation", response=dict | None)
+def portal_brand_authorisation(request: HttpRequest):  # type: ignore[no-untyped-def]
+    """What authorisation is on record, and therefore whether we may act.
+
+    `maySubmitTakedowns` is the whole reason a client reads this screen. A
+    self-registered tenant has none on record, which is why its first-run
+    checklist has a step here — stated as something to complete rather than as
+    an error, because it is not a fault, it is the order things happen in.
+    """
+    with portal_scope(request) as tenant_id:
+        from apps.tenancy.services import get_tenant
+
+        tenant = get_tenant(tenant_id)
+        seed = tenant.brand_seed
+
+        if seed is None:
+            return {
+                "recorded": False,
+                "maySubmitTakedowns": False,
+            }
+
+        return {
+            "recorded": True,
+            "maySubmitTakedowns": tenant.may_submit_takedowns(),
+            "authorisingParty": seed.authorising_party,
+            "authorisingPartyAr": seed.authorising_party_ar,
+            "documentName": seed.document_name,
+            "documentSha256": seed.document_sha256,
+            "effectiveFrom": seed.effective_from,
+            "expiresAt": seed.expires_at,
+            "valid": seed.is_valid(),
+        }
+
+
+@portal_router.post("/brand-authorisation", response=dict)
+def portal_record_brand_authorisation(request: HttpRequest, payload: PortalBrandAuthIn):  # type: ignore[no-untyped-def]
+    """Lodge the authority to act on this brand's behalf.
+
+    Takedown submission is blocked without a valid record (FR-TEN-06,
+    `assert_may_submit_takedowns`), and that is the right posture: we cannot
+    file against a brand we cannot show we were authorised to represent, and
+    the place that would be discovered is a provider's abuse desk.
+
+    Why a client may lodge their own. The operator endpoint requires
+    `tenant.manage`, which no tenant role holds — so under the operator-led
+    flow the document arrives by email and an operator types it in. For a
+    client who registered themselves there is no such conversation, and the
+    party best placed to state who authorised them is the client. The record
+    carries who lodged it either way, and nothing about it is self-attesting
+    in a way the operator's version is not: both are a statement that a
+    document exists, with its hash, by a named person, at a recorded time.
+
+    `cc_list.manage` stays operator-only by contrast, because a distribution
+    list is the operator's own correspondence rather than the client's claim
+    about themselves.
+    """
+    require("asset.manage_own")
+
+    with portal_scope(request) as tenant_id:
+        from apps.tenancy.services import get_tenant, record_brand_authorisation
+
+        auth = record_brand_authorisation(
+            get_tenant(tenant_id),
+            authorising_party=payload.authorising_party.strip(),
+            authorising_party_ar=payload.authorising_party_ar.strip(),
+            document_name=payload.document_name.strip(),
+            document_sha256=payload.document_sha256.strip().lower(),
+            effective_from=payload.effective_from,
+            expires_at=payload.expires_at,
+        )
+
+        return {
+            "id": str(auth.pk),
+            "recorded": True,
+            "valid": auth.is_valid(),
+            "expiresAt": auth.expires_at,
+        }
+
+
+class PortalAssetIn(CamelSchema):
+    """A domain or handle the client wants monitored.
+
+    No tenant field, deliberately: `portal_scope` reads it from the session and
+    would ignore one if it were here. Nor a cadence or a severity floor — those
+    are judgements about detection rather than statements about what the client
+    owns, and they stay with the operator.
+    """
+
+    value: str
+    asset_type: str = "domain"
+    label: str = ""
+    label_ar: str = ""
+
+
+@portal_router.post("/assets", response=dict)
+def portal_create_asset(request: HttpRequest, payload: PortalAssetIn):  # type: ignore[no-untyped-def]
+    """Register something to be monitored (FR-TEN-07).
+
+    The second endpoint for an act the console already has, and for the same
+    reason `POST /portal/assets/discovered/{id}/classify` is: the operator's
+    version requires `asset.configure`, which no tenant role holds, so a
+    client pressing the control the portal needs would have been refused on
+    every press. The narrow capability is `asset.manage_own`.
+
+    What makes this safe is not the capability but where the tenant comes
+    from. `portal_scope` binds it from the session; nothing in the payload can
+    name a tenant, and the quota, the duplicate check and the cadence floor are
+    all enforced by `create_asset` exactly as they are for an operator — the
+    client gets their package's limits, not an exemption from them.
+    """
+    require("asset.manage_own")
+
+    with portal_scope(request) as tenant_id:
+        from apps.assets.services import create_asset
+        from apps.tenancy.services import get_tenant
+
+        principal = current_principal()
+        asset = create_asset(
+            get_tenant(tenant_id),
+            label=payload.label.strip() or payload.value.strip(),
+            label_ar=payload.label_ar.strip(),
+            asset_type=payload.asset_type,
+            value=payload.value,
+            created_by_id=principal.actor_id if principal.actor_type == "user" else None,
+        )
+
+        return {
+            "id": str(asset.pk),
+            "value": asset.value,
+            "normalisedValue": asset.normalised_value,
+            "assetType": asset.asset_type,
+            "isActive": asset.is_active,
+        }
+
+
+@portal_router.delete("/assets/{asset_id}", response=dict)
+def portal_deactivate_asset(request: HttpRequest, asset_id: str):  # type: ignore[no-untyped-def]
+    """Stop monitoring something.
+
+    Deactivated, never deleted, which is the same thing the operator endpoint
+    does and matters more here: the cases, findings and evidence already
+    collected against an asset are the client's own record, and a client who
+    stops watching a domain has not asked for last month's phishing case to
+    stop having happened.
+    """
+    require("asset.manage_own")
+
+    with portal_scope(request) as tenant_id:
+        from apps.assets.models import Asset
+        from apps.assets.services import deactivate_asset
+
+        asset = Asset.objects.for_tenant(tenant_id).filter(pk=asset_id).first()
+        if asset is None:
+            raise NotFound("No such asset")
+
+        deactivate_asset(asset)
+        return {"id": str(asset.pk), "isActive": False}
 
 
 class ClassifyIn(CamelSchema):
