@@ -1,9 +1,9 @@
 """Adapter plumbing: resolution, health, and the deterministic mock seed.
 
-Every external dependency in the platform sits behind one of four interfaces
-— feeds, capture, LLM, mail — and each has both a real implementation and a
-mock one. Which is in force is a dotted path in settings and nothing else; no
-caller knows which answered.
+Every external dependency in the platform sits behind one of five interfaces
+— feeds, capture, LLM, mail and social — and each has both a real
+implementation and a mock one. Which is in force is a dotted path in settings
+and nothing else; no caller knows which answered.
 
 The mock remains the default in ``base.py`` for three reasons that are not
 "the real one is unfinished": a checkout has to run with no API key, no mailbox
@@ -106,7 +106,7 @@ class Adapter:
 # ── Resolution ────────────────────────────────────────────────────────────
 
 
-@lru_cache(maxsize=8)
+@lru_cache(maxsize=10)
 def _load(path: str) -> Adapter:
     try:
         cls = import_string(path)
@@ -135,6 +135,10 @@ def mail_transport() -> Any:
     return _load(settings.MAIL_TRANSPORT)
 
 
+def social_provider() -> Any:
+    return _load(settings.SOCIAL_PROVIDER)
+
+
 def all_adapters() -> dict[str, Any]:
     """Every configured adapter, for the health screen."""
     return {
@@ -142,6 +146,7 @@ def all_adapters() -> dict[str, Any]:
         "capture": capture_provider(),
         "llm": llm_provider(),
         "mail": mail_transport(),
+        "social": social_provider(),
     }
 
 

@@ -33,6 +33,11 @@ chosen for roundness:
 * ``comms.poll_mailboxes`` every 10 minutes: provider replies move case state,
   and AC-M3-04 threading is only useful if the reply arrives while anyone is
   still looking.
+* ``detection.dispatch_social_scans`` every 6 hours, which is as often as it is
+  worth running: the social sources are quota-limited per *day* rather than per
+  minute — YouTube's 10,000 units is a hundred searches — and results are cached
+  for a day, so a tighter interval would spend the quota re-reading an answer it
+  already had. Four passes a day is the most that can tell you anything new.
 * ``audit.run_integrity_check`` weekly, because it verifies every audit chain
   and every evidence object across every tenant. On the demonstration data that
   is 8,558 records and 1,332 objects; it is a compliance artefact, not a
@@ -124,6 +129,11 @@ JOBS: tuple[Job, ...] = (
         "detection.dispatch_recaptures",
         timedelta(hours=6),
         "Re-capture open cases so a removal is observed rather than assumed.",
+    ),
+    Job(
+        "detection.dispatch_social_scans",
+        timedelta(hours=6),
+        "Sweep the social platforms, app stores and marketplaces for each tenant.",
     ),
     Job(
         "detection.dispatch_discovery",

@@ -12,7 +12,7 @@ from apps.common.errors import Conflict, ValidationFailed
 from apps.common.schemas import CamelRouter, CamelSchema
 from apps.tenancy.services import get_tenant
 
-from . import services
+from . import services, social
 from .models import Candidate, ScanRun
 from .tasks import RECAPTURE_LOCK_SECONDS, exclusive
 
@@ -43,6 +43,18 @@ class ScanRunOut(CamelSchema):
     source: str
     provider: str
     error_summary: str = ""
+
+
+class ManualSocialScanIn(CamelSchema):
+    asset_ids: list[str] | None = None
+    #: Handles generated per brand term per platform. Bounded by
+    #: ``MANUAL_HANDLE_CAP`` in the handler so the refusal can explain the
+    #: bound rather than reading as a schema complaint about a number.
+    handle_cap: int | None = None
+    #: Restrict the pass to these platforms. Empty means every platform this
+    #: deployment can actually reach, which is what the capability matrix says
+    #: rather than what the enum lists.
+    platforms: list[str] | None = None
 
 
 class ManualScanIn(CamelSchema):
@@ -495,4 +507,116 @@ def preview_permutations(request: HttpRequest, value: str, cap: int = 200):  # t
             }
             for p in permutations[:60]
         ],
+    }
+
+
+@detection_router.post("/social-scans", response=dict)
+def run_manual_social_scan(request: HttpRequest, tenant: str, payload: ManualSocialScanIn):  # type: ignore[no-untyped-def]
+    """Trigger a social, app-store and marketplace pass now (FR-SOC-01 … 08).
+
+    Inline, like the domain equivalent, because the operator who pressed the
+    button is waiting. It takes its own lock rather than the domain scan's:
+    the two passes touch different external services, so there is no reason a
+    fifty-minute registry sweep should suppress a social one.
+    """
+    require("asset.configure")
+
+    cap = payload.handle_cap
+    if cap is not None and not 1 <= cap <= social.MANUAL_HANDLE_CAP:
+        raise ValidationFailed(
+            "A manual social scan generates between 1 and "
+            f"{social.MANUAL_HANDLE_CAP} handles per brand term per platform. "
+            "Each one costs a call against a free tier measured in hundreds a "
+            "day, not thousands a minute, so the ceiling is lower than the "
+            "domain scan's for a different reason: not time, but quota.",
+            message_ar=(
+                "الفحص اليدوي "
+                "للمنصات يولّد بين "
+                "١ و"
+                f"{social.MANUAL_HANDLE_CAP} "
+                "معرّفاً لكل مصطلح "
+                "ولكل منصة، لأنّ كل "
+                "طلب يُحتسب من حصة "
+                "يومية محدودة."
+            ),
+            field="handleCap",
+        )
+
+    with operator_scope(request, tenant, reason="manual social scan"), exclusive(
+        f"social:{tenant}"
+    ) as held:
+        if not held:
+            raise Conflict(
+                "A social scan is already running for this client. Two passes "
+                "at once would count one detection twice on every case both of "
+                "them see.",
+                message_ar=(
+                    "هناك فحص للمنصات "
+                    "قيد التنفيذ لهذا "
+                    "العميل بالفعل."
+                ),
+            )
+
+        summary = social.run_social_scan(
+            get_tenant(tenant),
+            trigger=ScanRun.Trigger.MANUAL,
+            asset_ids=payload.asset_ids,
+            handle_cap=cap,
+            platforms=tuple(payload.platforms or ()),
+            triggered_by_id=str(request.user.pk),
+        )
+
+    return {
+        "runId": str(summary.run.pk),
+        "status": summary.run.status,
+        "candidates": summary.candidates,
+        "raised": summary.raised,
+        "updated": summary.updated,
+        "rejected": summary.rejected,
+        "sources": summary.notes,
+        "partial": summary.partial,
+    }
+
+
+@detection_router.get("/handles/preview", response=dict)
+def preview_handles(request: HttpRequest, value: str, cap: int = 150, platform: str = ""):  # type: ignore[no-untyped-def]
+    """Preview the handles a brand term expands to (FR-SOC-03).
+
+    The social counterpart of the permutation preview, and valuable for the
+    same reason plus one more: it touches no platform at all. Nothing here can
+    rate-limit, spend a daily quota or retrieve anybody's page, which makes it
+    the one way to demonstrate the generator that is safe to run in front of an
+    audience.
+
+    With ``platform`` the candidates are folded to that platform's own syntax —
+    X allows fifteen characters and underscores where Instagram allows thirty
+    and periods — so what comes back is what would actually be asked about.
+    """
+    require("asset.configure")
+
+    from .handles import CLASS_PRIORITY
+
+    return {**social.preview_handles(value, cap=cap, platform=platform),
+            "cap": cap, "priority": CLASS_PRIORITY}
+
+
+@detection_router.get("/social/capabilities", response=dict)
+def social_capabilities(request: HttpRequest):  # type: ignore[no-untyped-def]
+    """Which platforms this deployment can actually reach (FR-SOC-08).
+
+    The requirement exists because "social monitoring" is not one capability.
+    A client told they are monitored on six platforms, who is in fact monitored
+    on one, has been misled by software rather than by a person — so the matrix
+    reports per platform whether search works, whether lookup works, and which
+    environment variable is missing when neither does.
+    """
+    require("operations.view")
+
+    from adapters.base import social_provider
+
+    provider = social_provider()
+    return {
+        "provider": provider.name,
+        "synthetic": provider.synthetic,
+        "platforms": provider.capabilities(),
     }

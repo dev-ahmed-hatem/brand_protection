@@ -138,6 +138,7 @@ export default async function FindingsPage({
     identifier: (c) => c.identifier,
     tenant: (c) => c.tenantId,
     abuse: (c) => c.abuseType,
+    platform: (c) => c.platform,
     source: (c) => c.source,
     state: (c) => c.state,
     lastSeen: (c) => new Date(c.lastSeen).getTime(),
@@ -195,6 +196,21 @@ export default async function FindingsPage({
         <span className="flex flex-wrap items-center gap-1.5 text-body text-ink-2">
           {t(`abuse.${c.abuseType}`)}
           <MilestoneTag milestone={c.milestone} />
+        </span>
+      ),
+    },
+    {
+      key: "platform",
+      label: t("platforms.label"),
+      sortable: true,
+      width: "128px",
+      hideBelow: "md",
+      /* "Domain" rather than a blank cell for a domain finding. An empty cell
+         in a channel column reads as missing data, where the fact is that the
+         identifier *is* the address and there is nothing to qualify. */
+      cell: (c) => (
+        <span className="truncate text-body text-ink-3">
+          {c.platform ? t(`platforms.${c.platform}`) : t("platforms.none")}
         </span>
       ),
     },

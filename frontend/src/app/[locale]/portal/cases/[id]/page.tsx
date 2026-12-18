@@ -22,7 +22,7 @@ import {
   Textarea,
   TH,
 } from "@/components/ui/primitives";
-import { CapturedScreenshot } from "@/components/domain/evidence";
+import { CapturedScreenshot, KIND_LABEL } from "@/components/domain/evidence";
 import { ActionButton } from "@/components/domain/formShell";
 import {
   portalCommentAction,
@@ -221,19 +221,7 @@ export default async function PortalCaseDetail({
                     <tr key={e.id}>
                       <TD>
                         <span className="text-body text-ink">
-                          {t(
-                            {
-                              screenshot_full: "caseDetail.fullPage",
-                              screenshot_viewport: "caseDetail.viewport",
-                              dom: "caseDetail.dom",
-                              headers: "caseDetail.headers",
-                              rdap: "caseDetail.rdap",
-                              dns: "caseDetail.dns",
-                              har: "caseDetail.har",
-                              tls: "caseDetail.tls",
-                              capture_failure: "health.failed",
-                            }[e.kind],
-                          )}
+                          {t(KIND_LABEL[e.kind])}
                         </span>
                       </TD>
                       <TD>

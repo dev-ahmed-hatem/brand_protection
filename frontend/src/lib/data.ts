@@ -411,6 +411,42 @@ export async function listAssets(tenantId: string): Promise<MonitoredAsset[]> {
   return get<MonitoredAsset[]>("/assets", { tenant: tenantId });
 }
 
+/** Per-platform social coverage, as this deployment is actually configured.
+ *
+ *  FR-SOC-08. Three facts per platform, and the third is the useful one: can
+ *  it be searched, can a named handle be looked up, and which environment
+ *  variable is missing when neither. "Social monitoring is unavailable" is not
+ *  an actionable sentence; "set YOUTUBE_API_KEY" is. */
+export interface SocialCapability {
+  search: boolean;
+  lookup: boolean;
+  covered: boolean;
+  sources: string[];
+  missing: string[];
+}
+
+export interface SocialCapabilities {
+  provider: string;
+  synthetic: boolean;
+  platforms: Record<string, SocialCapability>;
+}
+
+export async function socialCapabilities(): Promise<SocialCapabilities> {
+  return get<SocialCapabilities>("/detection/social/capabilities");
+}
+
+/** Just the platform names a sweep could actually reach, in a stable order.
+ *
+ *  Sorted rather than left in the server's dictionary order, so the picker does
+ *  not reorder itself when a credential is added. */
+export async function socialPlatforms(): Promise<string[]> {
+  const matrix = await socialCapabilities();
+  return Object.entries(matrix.platforms)
+    .filter(([, entry]) => entry.covered)
+    .map(([platform]) => platform)
+    .sort();
+}
+
 export interface QuotaRow {
   key: "domains" | "handles" | "takedowns" | "interval";
   packageValue: string;

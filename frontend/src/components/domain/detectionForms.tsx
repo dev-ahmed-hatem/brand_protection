@@ -23,7 +23,11 @@ import {
   TenantMark,
 } from "@/components/ui/primitives";
 import { Context, Panel, Submit } from "@/components/domain/formShell";
-import { recaptureAction, runScanAction } from "@/lib/detectionActions";
+import {
+  recaptureAction,
+  runScanAction,
+  runSocialScanAction,
+} from "@/lib/detectionActions";
 
 /* ─────────────────────────────────────────────────────────────────────────
  * Starting collection work for one client, and reading what it did.
@@ -55,6 +59,26 @@ import { recaptureAction, runScanAction } from "@/lib/detectionActions";
  *  executive name in the picker would produce a scan of zero assets that
  *  reported success — the worst possible answer. */
 const SCANNED_TYPES = ["domain", "brand_term", "email_domain"];
+
+/** The asset types a *social* pass sweeps.
+ *
+ *  The mirror image of the list above, and the reason `brand_term` is in both:
+ *  it is the only asset that produces candidates on every channel, and the one
+ *  a client is most likely to have. A domain is useless here — there is no
+ *  handle to generate from `stcpay.com.sa` that is not already generated from
+ *  the term — and a handle is useless to a domain sweep. */
+const SOCIAL_TYPES = ["brand_term", "social_handle", "executive", "app_identifier"];
+
+/** Handle budgets offered for a manual platform sweep.
+ *
+ *  Smaller than the permutation caps above, and bounded by something else
+ *  entirely. A permutation cap trades *time*: 500 RDAP lookups is eight
+ *  minutes against registries that allow sixty a minute. A handle cap trades
+ *  *tomorrow*: a YouTube key allows a hundred searches a day and Google
+ *  Programmable Search a hundred queries, so a sweep of 60 today is monitoring
+ *  you no longer have this evening. The server's ceiling is 60 and it explains
+ *  itself. */
+const HANDLE_CAPS = ["10", "25", "60"] as const;
 
 /** Permutation budgets offered for a manual scan.
  *
@@ -159,6 +183,139 @@ export function RunScanPanel({
           <Note tone="neutral">{t("operations.scanPriorityHint")}</Note>
 
           <Submit label={t("operations.runNow")} t={t} closeHref={closeHref} />
+        </form>
+      )}
+    </Panel>
+  );
+}
+
+/**
+ * Sweep one client's social platforms, app stores and marketplaces.
+ *
+ * A separate panel from `RunScanPanel` rather than a mode of it, because
+ * almost nothing about the two decisions is the same. Different assets
+ * (`SOCIAL_TYPES`, not `SCANNED_TYPES`), a different budget — quota per day
+ * rather than lookups per minute — a different lock on the server, and a
+ * different thing to warn about before the press.
+ *
+ * The warning that matters is coverage. "Social monitoring" is not one
+ * capability: only YouTube and the Apple App Store offer a public search by
+ * name, four more platforms are reachable only through an official web search
+ * scoped to each site, and Instagram and X need credentials that may never
+ * arrive. An operator who presses this expecting six platforms and gets two
+ * has been misled by the screen, so the screen says so first (FR-SOC-08). The
+ * connector screen carries the per-platform detail.
+ *
+ * The platform picker defaults to *every platform we can reach* rather than to
+ * a list: an empty value reaches the server as "whichever ones you can
+ * actually reach", read from the capability matrix, where naming them all here
+ * would hard-code a list that goes stale the moment a credential changes.
+ */
+export function RunSocialScanPanel({
+  tenant,
+  assets,
+  platforms,
+  t,
+  locale,
+  back,
+  closeHref,
+  error,
+}: {
+  tenant: Tenant;
+  assets: MonitoredAsset[];
+  platforms: string[];
+  t: T;
+  locale: Locale;
+  back: string;
+  closeHref: string;
+  error?: string;
+}) {
+  const ar = locale === "ar";
+  const eligible = assets.filter(
+    (a) => a.isActive && SOCIAL_TYPES.includes(a.assetType),
+  );
+
+  return (
+    <Panel
+      title={t("operations.socialTitle", { client: ar ? tenant.nameAr : tenant.name })}
+      hint={t("operations.socialHint")}
+      closeHref={closeHref}
+      t={t}
+      error={error}
+    >
+      {eligible.length === 0 ? (
+        /* Same reasoning as the domain panel: a sweep of nothing records
+           `succeeded`, zero assets checked, and reads as a clean pass. */
+        <Note tone="warn">{t("operations.socialNoAssets")}</Note>
+      ) : (
+        <form action={runSocialScanAction} className="flex flex-col gap-4">
+          <Context locale={locale} back={back} />
+          <input type="hidden" name="tenantId" value={tenant.id} />
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <label className="flex flex-col gap-1.5">
+              <FieldLabel hint={t("operations.scanScopeHint")}>
+                {t("operations.scanScope")}
+              </FieldLabel>
+              <Select
+                name="assetId"
+                value=""
+                options={[
+                  {
+                    value: "",
+                    label: t("operations.scanAllAssets", {
+                      n: fmtNum(eligible.length, locale),
+                    }),
+                  },
+                  ...eligible.map((a) => ({
+                    value: a.id,
+                    label: `${ar ? a.labelAr || a.label : a.label} · ${a.value}`,
+                  })),
+                ]}
+              />
+            </label>
+
+            <label className="flex flex-col gap-1.5">
+              <FieldLabel hint={t("operations.socialPlatformHint")}>
+                {t("operations.socialPlatform")}
+              </FieldLabel>
+              <Select
+                name="platform"
+                value=""
+                options={[
+                  { value: "", label: t("operations.socialAllPlatforms") },
+                  ...platforms.map((p) => ({
+                    value: p,
+                    label: t(`platforms.${p}`),
+                  })),
+                ]}
+              />
+            </label>
+
+            <label className="flex flex-col gap-1.5">
+              <FieldLabel hint={t("operations.socialCapHint")}>
+                {t("operations.socialCap")}
+              </FieldLabel>
+              {/* Posted as the string it was chosen as, for the same reason
+                  the permutation cap is: `Number("")` is 0, and 0 would read
+                  as "no cap given". */}
+              <Select
+                name="handleCap"
+                value={HANDLE_CAPS[0]}
+                options={HANDLE_CAPS.map((cap) => ({
+                  value: cap,
+                  label: t("operations.socialCapOption", { n: lri(cap) }),
+                }))}
+              />
+            </label>
+          </div>
+
+          {/* Coverage before cost. An operator who does not know which
+              platforms are reachable cannot read the result. */}
+          <Note tone="warn">{t("operations.socialCoverageHint")}</Note>
+          <Note tone="accent">{t("operations.socialQuotaHint")}</Note>
+
+          <Submit label={t("operations.runSocialNow")} t={t} closeHref={closeHref} />
         </form>
       )}
     </Panel>

@@ -325,6 +325,7 @@ FEED_PROVIDER = env("FEED_PROVIDER", "adapters.feeds.mock.MockFeedProvider")
 CAPTURE_PROVIDER = env("CAPTURE_PROVIDER", "adapters.capture.mock.MockCaptureProvider")
 LLM_PROVIDER = env("LLM_PROVIDER", "adapters.llm.mock.MockLLMProvider")
 MAIL_TRANSPORT = env("MAIL_TRANSPORT", "adapters.mail.mock.MockMailTransport")
+SOCIAL_PROVIDER = env("SOCIAL_PROVIDER", "adapters.social.mock.MockSocialProvider")
 
 LLM_BASE_URL = os.environ.get("LLM_BASE_URL", "")
 LLM_API_KEY = os.environ.get("LLM_API_KEY", "")
@@ -441,6 +442,77 @@ NRD_SOURCE_DIR = env("NRD_SOURCE_DIR", "")
 #: reports `unknown` rather than pretending a clean verdict (A-17).
 VIRUSTOTAL_API_KEY = os.environ.get("VIRUSTOTAL_API_KEY", "")
 REPUTATION_CACHE_TTL = env_int("REPUTATION_CACHE_TTL", 86400)
+
+# ── Social, app-store and marketplace sources (FR-SOC-01 … 08) ────────────
+#
+# Read only by adapters.social.live. The mock ignores all of it.
+#
+# The shape of this block is the shape of the problem: there is no single
+# social API, and the platforms do not offer the same thing as each other.
+# Two can be searched by name, four can only be reached through an official
+# web search scoped with `site:`, and two can confirm a handle but never
+# propose one. Each source below says which it is, so an unconfigured
+# deployment can report *which* platforms it cannot see rather than reporting
+# that social monitoring is unavailable (FR-SOC-08).
+#
+# Nothing here scrapes. FR-SOC-01 forbids it with no permitted fallback, so
+# where a platform has no search the route is a search engine's own API —
+# which is a thing search engines are for — and never automated browsing of an
+# authenticated platform surface.
+
+#: YouTube Data API v3. The only social platform with a genuine public name
+#: search, and a free key is enough for it. `search.list` costs 100 of a
+#: default 10,000 daily quota units, so this is 100 searches a day — which is
+#: why results are cached for SOCIAL_CACHE_TTL rather than re-fetched per scan.
+YOUTUBE_API_KEY = os.environ.get("YOUTUBE_API_KEY", "")
+
+#: Apple's iTunes Search API needs no credential at all, so there is nothing
+#: to configure but the storefront. Reviews, ratings and availability are
+#: per-country, and a Saudi tenant cares about the Saudi storefront.
+APPSTORE_COUNTRY = env("APPSTORE_COUNTRY", "sa")
+
+#: The scoped web search: `brave`, `google` or `bing`. The free tiers differ by
+#: an order of magnitude — Brave allows 2,000 queries a month and Google
+#: Programmable Search 100 a day — so which one a deployment uses is a
+#: deployment decision, not a code one.
+WEB_SEARCH_PROVIDER = env("WEB_SEARCH_PROVIDER", "brave")
+WEB_SEARCH_API_KEY = os.environ.get("WEB_SEARCH_API_KEY", "")
+#: Google Programmable Search needs a search-engine id as well as a key.
+GOOGLE_PSE_CX = env("GOOGLE_PSE_CX", "")
+#: Marketplaces have no enum of their own and no takedown path yet (DEV-03),
+#: so the hosts to search are configuration rather than code. Regional by
+#: nature: noon and Jumia matter here where eBay does not.
+WEB_SEARCH_MARKETPLACE_SITES = env_list(
+    "WEB_SEARCH_MARKETPLACE_SITES", "amazon.sa,noon.com,ebay.com"
+)
+
+#: Meta. `business_discovery` answers about one Instagram handle at a time and
+#: needs an Instagram Business account of our own to ask through — it is not a
+#: search and no credential makes it one. Business verification takes four to
+#: eight weeks and can be refused (RISK-02), so both of these stay empty until
+#: it is granted and the capability matrix says which one is missing.
+META_APP_TOKEN = os.environ.get("META_APP_TOKEN", "")
+IG_BUSINESS_ACCOUNT_ID = env("IG_BUSINESS_ACCOUNT_ID", "")
+
+#: X API v2 user lookup. Not available on the free tier — it needs Basic or
+#: above — which is stated here because "it returned nothing" and "we are not
+#: paying for this" look identical from the outside.
+X_BEARER_TOKEN = os.environ.get("X_BEARER_TOKEN", "")
+
+#: Requests per source per minute. Lower than the RDAP budget because these are
+#: smaller free tiers, and because a daily quota exhausted at eleven in the
+#: morning cannot be recovered by waiting a minute.
+SOCIAL_BUDGET_PER_MINUTE = env_int("SOCIAL_BUDGET_PER_MINUTE", 20)
+#: How long a search result is trusted. A day: a brand's impersonators do not
+#: change between breakfast and lunch, and YouTube's quota does not survive a
+#: second opinion.
+SOCIAL_CACHE_TTL = env_int("SOCIAL_CACHE_TTL", 86400)
+SOCIAL_HTTP_TIMEOUT = env_float("SOCIAL_HTTP_TIMEOUT", 15.0)
+#: Candidate handles generated per brand term per social scan. Far smaller than
+#: the domain cap: a handle costs an API call against a small free tier where a
+#: permutation costs an RDAP lookup against a registry that allows sixty a
+#: minute.
+HANDLE_CAP = env_int("HANDLE_CAP", 150)
 
 # ── Live capture adapter ──────────────────────────────────────────────────
 # Only read by adapters.capture.live. The mock ignores all of it.

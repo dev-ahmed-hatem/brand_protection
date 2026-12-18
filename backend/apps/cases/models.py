@@ -25,6 +25,7 @@ from apps.common.enums import (
     DetectionSource,
     HostingState,
     Milestone,
+    Platform,
     Role,
     Severity,
 )
@@ -84,6 +85,12 @@ class Case(TenantScopedModel):
     abuse_type = models.CharField(max_length=32, choices=AbuseType.choices, db_index=True)
     hosting_state = models.CharField(max_length=32, choices=HostingState.choices)
     source = models.CharField(max_length=12, choices=DetectionSource.choices)
+    #: Mirrors Finding.platform. Blank for a domain. Held on the case as well
+    #: as the finding for the same reason severity is: a screen that filters
+    #: cases by channel must not have to join through to a finding to do it.
+    platform = models.CharField(
+        max_length=16, choices=Platform.choices, blank=True, db_index=True
+    )
     milestone = models.CharField(max_length=2, choices=Milestone.choices, default=Milestone.M1)
 
     assignee = models.ForeignKey(

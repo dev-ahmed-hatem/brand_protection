@@ -3,6 +3,8 @@ __pycache__/
 *.pyc
 dev.sqlite3
 dev.sqlite3-*
+# Backups taken before a destructive test case; see Live_Demo_Runbook.md §1.4.
+dev.sqlite3.bak
 .env
 staticfiles/
 evidence_store/

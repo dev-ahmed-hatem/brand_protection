@@ -60,9 +60,42 @@ export type HostingState =
   | "parked"
   | "live_content"
   | "live_login_form"
-  | "redirects_to_legitimate";
+  | "redirects_to_legitimate"
+  /** A social profile, an app listing or a marketplace seller has no hosting
+   *  state. Distinct from `unregistered`, which on a non-domain finding would
+   *  read as a claim that the account does not exist. */
+  | "not_applicable";
 
-export type DetectionSource = "ct" | "nrd" | "meta" | "easm" | "manual";
+export type DetectionSource =
+  | "ct"
+  | "nrd"
+  | "meta"
+  | "easm"
+  | "manual"
+  /** A platform's own search or lookup endpoint. */
+  | "social"
+  /** An official web-search API, scoped to one platform with `site:`. The only
+   *  route to the platforms that removed or never offered a public search. */
+  | "websearch";
+
+/** Where a non-domain impersonation lives (FR-CASE-01, FR-SOC-02).
+ *
+ *  Empty on a domain finding, where the identifier is the address and needs no
+ *  qualifying. Required on everything else: a handle is only unique within a
+ *  platform, so the same name on two platforms is two accounts. */
+export type Platform =
+  | "instagram"
+  | "facebook"
+  | "whatsapp"
+  | "x"
+  | "linkedin"
+  | "tiktok"
+  | "snapchat"
+  | "youtube"
+  | "telegram"
+  | "app_store"
+  | "google_play"
+  | "marketplace";
 
 export type AssetType =
   | "brand_term"
@@ -164,7 +197,9 @@ export interface EvidenceObject {
     | "dns"
     | "har"
     | "tls"
-    | "capture_failure";
+    | "capture_failure"
+    | "profile_screenshot"
+    | "profile_metadata";
   capturedAt: string;
   sha256: string;
   chainIndex: number;
@@ -314,6 +349,10 @@ export interface Case {
   abuseType: AbuseType;
   hostingState: HostingState;
   source: DetectionSource;
+  /** Empty for a domain, where the identifier is the address and needs no
+   *  qualifying. Set on every non-domain channel, because a handle is only
+   *  unique within a platform (FR-CASE-01). */
+  platform: Platform | "";
   milestone: Milestone;
   firstDetected: string;
   lastSeen: string;
@@ -898,7 +937,14 @@ export interface ProviderPlaybook {
   id: string;
   provider: string;
   providerAr: string;
-  kind: "registrar" | "registry" | "hosting" | "social" | "cdn" | "app_store";
+  kind:
+    | "registrar"
+    | "registry"
+    | "hosting"
+    | "social"
+    | "cdn"
+    | "app_store"
+    | "marketplace";
   channel: "email" | "api" | "web_form_manual";
   destination: string;
   /** The abuse types this playbook is selected for, resolved: an empty

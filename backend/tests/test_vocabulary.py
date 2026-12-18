@@ -91,6 +91,7 @@ def _literal_field(interface: str, field: str) -> list[str]:
         ("PackageTier", enums.PackageTier.values),
         ("TenantLifecycle", enums.TenantLifecycle.values),
         ("Milestone", enums.Milestone.values),
+        ("Platform", enums.Platform.values),
         ("ApiScope", enums.ApiScope.values),
         ("WebhookEvent", enums.WebhookEvent.values),
     ],

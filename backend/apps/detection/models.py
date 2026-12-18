@@ -28,6 +28,7 @@ from apps.common.enums import (
     DetectionSource,
     HostingState,
     Milestone,
+    Platform,
     Severity,
 )
 from apps.common.models import TenantScopedModel
@@ -159,6 +160,21 @@ class Finding(TenantScopedModel):
     punycode = models.CharField(max_length=255, blank=True)
     #: Whether the identifier mixes scripts in a way designed to deceive.
     confusable = models.BooleanField(default=False)
+
+    # ── Channel (FR-CASE-01) ──────────────────────────────────────────────
+    # Blank for a domain, which is the channel that needs no naming: the
+    # identifier *is* the address. For everything else the identifier is only
+    # unique within a platform — @stcpay.ksa on Instagram and on TikTok are two
+    # accounts, possibly two people — so without this they would deduplicate
+    # onto one case and halve the count a client reads in a report.
+    platform = models.CharField(
+        max_length=16, choices=Platform.choices, blank=True, db_index=True
+    )
+    #: The platform's own id for the account, where it gives one. Kept beside
+    #: the handle rather than instead of it, because a handle is what a victim
+    #: sees and an id is what survives the account being renamed — and an
+    #: impersonator renaming the account is the ordinary case, not the rare one.
+    account_id = models.CharField(max_length=128, blank=True)
 
     severity = models.CharField(max_length=16, choices=Severity.choices, db_index=True)
     abuse_type = models.CharField(max_length=32, choices=AbuseType.choices)

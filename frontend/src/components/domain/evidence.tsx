@@ -243,7 +243,14 @@ export function CapturedScreenshot({
   );
 }
 
-const KIND_LABEL: Record<EvidenceObject["kind"], string> = {
+/** Dictionary key per evidence kind.
+ *
+ *  Exported because the portal's case screen renders the same list and had an
+ *  inline copy of this object — which TypeScript only caught as drift when two
+ *  kinds were added and one copy was updated. One map, one place to add a kind.
+ *  `Record<EvidenceObject["kind"], string>` is what makes a missing kind a
+ *  compile error rather than a blank cell. */
+export const KIND_LABEL: Record<EvidenceObject["kind"], string> = {
   screenshot_full: "caseDetail.fullPage",
   screenshot_viewport: "caseDetail.viewport",
   dom: "caseDetail.dom",
@@ -253,6 +260,8 @@ const KIND_LABEL: Record<EvidenceObject["kind"], string> = {
   har: "caseDetail.har",
   tls: "caseDetail.tls",
   capture_failure: "health.failed",
+  profile_screenshot: "caseDetail.profileScreenshot",
+  profile_metadata: "caseDetail.profileMetadata",
 };
 
 export function EvidencePanel({

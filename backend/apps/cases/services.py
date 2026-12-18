@@ -127,15 +127,25 @@ def permitted_transitions(case: Case) -> list[dict[str, Any]]:
     ]
 
 
-def identity_key(*, asset_type: str, normalised_identifier: str) -> str:
+def identity_key(
+    *, asset_type: str, normalised_identifier: str, platform: str = ""
+) -> str:
     """FR-CASE-01 — the stable identity of one piece of abuse.
 
     The tenant is *not* part of the string: it is a separate column with a
     unique constraint alongside this one. Baking it in would make the key
     unreadable and would not add isolation that the constraint and RLS do not
     already provide.
+
+    ``platform`` is required for anything that is not a domain, and omitted for
+    anything that is. A domain is globally unique, so ``domain:stcpay.com`` is a
+    complete identity; a handle is only unique within a platform, so
+    ``social_handle:stcpay.ksa`` would merge an Instagram account and a TikTok
+    account — possibly two different impersonators — onto one case, and halve
+    the number a client reads in their report.
     """
-    return f"{asset_type}:{normalised_identifier}"
+    scope = f"{asset_type}:{platform}" if platform else asset_type
+    return f"{scope}:{normalised_identifier}"
 
 
 def next_reference(tenant_id: str) -> str:
@@ -175,6 +185,7 @@ def open_or_update_case(
     source: str,
     punycode: str = "",
     confusable: bool = False,
+    platform: str = "",
     score: int = 0,
     score_max: int = 100,
     milestone: str = "M1",
@@ -212,6 +223,7 @@ def open_or_update_case(
             abuse_type=abuse_type,
             hosting_state=hosting_state,
             source=source,
+            platform=platform,
             milestone=milestone,
             score=score,
             score_max=score_max,

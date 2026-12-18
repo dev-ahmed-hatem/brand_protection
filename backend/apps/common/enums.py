@@ -98,6 +98,11 @@ class HostingState(models.TextChoices):
     LIVE_CONTENT = "live_content", _("Live content")
     LIVE_LOGIN_FORM = "live_login_form", _("Live login form")
     REDIRECTS_TO_LEGITIMATE = "redirects_to_legitimate", _("Redirects to legitimate")
+    #: A social profile, an app listing or a marketplace seller has no hosting
+    #: state at all. The field is mandatory and defaults to `unregistered`,
+    #: which on a non-domain finding reads as a claim that the account does not
+    #: exist — the opposite of what was observed.
+    NOT_APPLICABLE = "not_applicable", _("Not applicable")
 
 
 class DetectionSource(models.TextChoices):
@@ -106,6 +111,14 @@ class DetectionSource(models.TextChoices):
     META = "meta", _("Meta")
     EASM = "easm", _("External asset discovery")
     MANUAL = "manual", _("Manual")
+    #: A platform's own search or lookup endpoint — YouTube's Data API, the
+    #: App Store's search API, Meta's business discovery.
+    SOCIAL = "social", _("Platform API")
+    #: An official web-search API, scoped to one platform with `site:`. The
+    #: route of last resort, and the only one available for the platforms that
+    #: removed or never offered a public search: Facebook Pages, TikTok,
+    #: LinkedIn, Google Play.
+    WEBSEARCH = "websearch", _("Web search")
 
 
 class CandidateSource(models.TextChoices):
@@ -115,6 +128,11 @@ class CandidateSource(models.TextChoices):
     META = "meta", _("Meta")
     EASM = "easm", _("External asset discovery")
     MANUAL = "manual", _("Manual")
+    SOCIAL = "social", _("Platform API")
+    WEBSEARCH = "websearch", _("Web search")
+    #: A handle generated from a brand term and then confirmed against the
+    #: platform, as distinct from one the platform itself returned.
+    HANDLE = "handle", _("Handle permutation")
 
 
 class AssetType(models.TextChoices):
@@ -124,6 +142,53 @@ class AssetType(models.TextChoices):
     EXECUTIVE = "executive", _("Executive")
     EMAIL_DOMAIN = "email_domain", _("Email domain")
     APP_IDENTIFIER = "app_identifier", _("App identifier")
+
+
+class Platform(models.TextChoices):
+    """Where a non-domain impersonation lives (FR-CASE-01, FR-SOC-02).
+
+    A finding needs this because a handle is only unique *within* a platform:
+    ``@stcpay.ksa`` on Instagram and on TikTok are two different accounts run by
+    possibly two different people, and deduplicating them onto one case would
+    merge two abuses into one and halve the count a client reads in a report.
+
+    Ordered by how a report reads rather than alphabetically. SOW §6 names six
+    social platforms; the three Meta-adjacent ones come first because they are
+    the ones the proposal commits to.
+    """
+
+    INSTAGRAM = "instagram", _("Instagram")
+    FACEBOOK = "facebook", _("Facebook")
+    WHATSAPP = "whatsapp", _("WhatsApp")
+    X = "x", _("X")
+    LINKEDIN = "linkedin", _("LinkedIn")
+    TIKTOK = "tiktok", _("TikTok")
+    SNAPCHAT = "snapchat", _("Snapchat")
+    YOUTUBE = "youtube", _("YouTube")
+    TELEGRAM = "telegram", _("Telegram")
+    APP_STORE = "app_store", _("Apple App Store")
+    GOOGLE_PLAY = "google_play", _("Google Play")
+    MARKETPLACE = "marketplace", _("Marketplace")
+
+
+#: Platforms whose findings are social-account impersonation, as opposed to an
+#: application listing or a marketplace seller. Used to pick the abuse type and
+#: the takedown playbook kind without a second table.
+SOCIAL_PLATFORMS: frozenset[str] = frozenset(
+    {
+        Platform.INSTAGRAM, Platform.FACEBOOK, Platform.WHATSAPP, Platform.X,
+        Platform.LINKEDIN, Platform.TIKTOK, Platform.SNAPCHAT, Platform.YOUTUBE,
+        Platform.TELEGRAM,
+    }
+)
+
+#: Platform to takedown playbook kind, so routing does not need a branch per
+#: platform. Marketplaces have no kind of their own yet (DEV-03).
+PLAYBOOK_KIND_FOR_PLATFORM: dict[str, str] = {
+    **dict.fromkeys(SOCIAL_PLATFORMS, "social"),
+    Platform.APP_STORE: "app_store",
+    Platform.GOOGLE_PLAY: "app_store",
+}
 
 
 class Cadence(models.TextChoices):
@@ -190,6 +255,15 @@ class EvidenceKind(models.TextChoices):
     HAR = "har", _("HAR")
     TLS = "tls", _("TLS")
     CAPTURE_FAILURE = "capture_failure", _("Capture failure")
+    #: FR-SOC-06. A profile screenshot is a screenshot, but naming it
+    #: separately is what lets the evidence tab caption it as a profile rather
+    #: than as a page, and lets a report count the two kinds apart.
+    PROFILE_SCREENSHOT = "profile_screenshot", _("Profile screenshot")
+    #: The account identifier, display name, handle, follower count, creation
+    #: date and verification state, as the platform reported them. Stored as
+    #: evidence rather than as columns because what a platform will tell you
+    #: differs per platform and per access level (FR-SOC-08).
+    PROFILE_METADATA = "profile_metadata", _("Profile metadata")
 
 
 class TakedownState(models.TextChoices):
@@ -219,6 +293,7 @@ class PlaybookKind(models.TextChoices):
     SOCIAL = "social", _("Social platform")
     CDN = "cdn", _("CDN")
     APP_STORE = "app_store", _("App store")
+    MARKETPLACE = "marketplace", _("Marketplace")
 
 
 class AgentKind(models.TextChoices):

@@ -301,6 +301,10 @@ def case_list_out(case: Case) -> dict[str, Any]:
         "state": case.state,
         "abuseType": case.abuse_type,
         "hostingState": case.hosting_state,
+        # Empty string rather than null for a domain: the frontend union is
+        # `Platform | ""`, and a table that filters on it reads "" as "the
+        # channel that needs no naming" without a null check per row.
+        "platform": case.platform,
         "source": case.source,
         "milestone": case.milestone,
         "firstDetected": case.first_detected,
@@ -403,6 +407,8 @@ def case_detail_out(case: Case) -> dict[str, Any]:
                 "firstSeenAt": f.first_seen_at,
                 "lastSeenAt": f.last_seen_at,
                 "source": f.source,
+                "platform": f.platform,
+                "accountId": f.account_id or None,
                 "agentEnrichmentMissing": f.agent_enrichment_missing,
             }
             for f in case.findings.order_by("-last_seen_at")

@@ -99,9 +99,25 @@ class Observation:
     reputation_verdict: str = "unknown"
     reputation_detections: int = 0
 
-    # Social / executive (M2)
+    # Social / executive (M2, FR-SOC-07)
     verified_executive_impersonation: bool = False
     actively_messaging_targets: bool = False
+    #: How closely the account's display name matches the brand term, 0.0–1.0.
+    #: Separate from the handle, because the pair is what distinguishes
+    #: impersonation from coincidence: an unremarkable handle under a display
+    #: name that copies the brand verbatim is the commonest shape there is.
+    name_similarity: float | None = None
+    #: The bio or description asserts that the account is the brand's own.
+    claims_official_status: bool = False
+    #: The bio or description solicits payment, or a direct message about one.
+    solicits_payment: bool = False
+    #: The account carries the platform's own verification badge. A *reduction*
+    #: in confidence that this is an impersonator, not an increase — and only
+    #: where the platform reports it, which most sources do not.
+    platform_verified: bool | None = None
+    #: Audience size, where the source reports one. None means not reported,
+    #: which must not be read as zero: an unknown is not a reassurance.
+    follower_count: int | None = None
 
     #: Severity floor inherited from the asset that produced the candidate.
     asset_severity_floor: str = ""
@@ -185,6 +201,36 @@ def _scale_age(obs: Observation) -> float:
     return 1.0 - ((obs.registration_age_days - 7) / 83)
 
 
+def _scale_name(obs: Observation) -> float:
+    """How much of the name-similarity weight a display name earns.
+
+    Nothing below 0.7, because below that the names are simply different and a
+    partial score there would put every unrelated account on the board. From
+    0.7 to 1.0 it ramps to full weight, so a verbatim copy of the brand name
+    scores the whole of it and a near-miss scores proportionately.
+    """
+    if obs.name_similarity is None or obs.name_similarity < 0.7:
+        return 0.0
+    return (obs.name_similarity - 0.7) / 0.3
+
+
+def _scale_followers(obs: Observation) -> float:
+    """Reach, as a fraction of the weight.
+
+    Audience size is a multiplier on harm rather than evidence of abuse: a fake
+    support account with two hundred thousand followers reaches more victims
+    than one with forty, and nothing else about it differs. Capped at ten
+    thousand, past which more followers do not change what anybody would do
+    about it.
+
+    ``None`` scores zero and must: a source that does not report a follower
+    count has not told us the account is small.
+    """
+    if not obs.follower_count or obs.follower_count <= 0:
+        return 0.0
+    return min(obs.follower_count / 10_000, 1.0)
+
+
 RULES: dict[str, tuple[Predicate, Scaler]] = {
     # ── Mandatory floors ──────────────────────────────────────────────────
     # FR-SCORE-04. Both halves are required: a credential form on a page that
@@ -231,6 +277,21 @@ RULES: dict[str, tuple[Predicate, Scaler]] = {
     # ── Reputation ────────────────────────────────────────────────────────
     "reputation_malicious": (lambda o: o.reputation_verdict == "malicious", None),
     "reputation_suspicious": (lambda o: o.reputation_verdict == "suspicious", None),
+    # ── Social and app-store (FR-SOC-07) ──────────────────────────────────
+    # These fire on a profile, where the registration and page-state rules
+    # above cannot: an account has no registrar, no certificate and no DOM.
+    # Without them a social finding would score almost nothing and sit below
+    # the raise threshold, which is how a channel comes to look quiet.
+    "display_name_matches_brand": (lambda o: _scale_name(o) > 0, _scale_name),
+    "claims_official_status": (lambda o: o.claims_official_status, None),
+    "solicits_payment": (lambda o: o.solicits_payment, None),
+    "large_following": (lambda o: _scale_followers(o) > 0, _scale_followers),
+    # A platform's own verification badge is the one signal here that argues
+    # *against* impersonation, so its weight is negative in the catalogue. It
+    # fires only where the platform actually reported a badge — `None` means
+    # the source does not report verification at all, and an unknown must not
+    # be read as a clearance.
+    "platform_verified": (lambda o: o.platform_verified is True, None),
 }
 
 

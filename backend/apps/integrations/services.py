@@ -699,6 +699,33 @@ CATALOGUE: list[dict[str, Any]] = [
         "auth_kind": "oauth_app", "milestone": "M2",
     },
     {
+        "slug": "youtube-data", "name": "YouTube Data API", "name_ar": "واجهة يوتيوب",
+        "category": "social",
+        "dependency": "Channel impersonation is no longer searched for. Every "
+                      "other channel is unaffected.",
+        "dependency_ar": "يتوقف البحث عن القنوات المنتحلة دون تأثير على بقية القنوات.",
+        "auth_kind": "api_key", "milestone": "M2",
+    },
+    {
+        "slug": "app-store", "name": "Apple App Store search", "name_ar": "بحث متجر أبل",
+        "category": "social",
+        "dependency": "Cloned and trojanised application listings are no longer "
+                      "searched for.",
+        "dependency_ar": "يتوقف البحث عن التطبيقات المنتحلة.",
+        # The only connector here that needs no credential at all.
+        "auth_kind": "none", "milestone": "M2",
+    },
+    {
+        "slug": "web-search", "name": "Scoped web search", "name_ar": "بحث الويب المُوجَّه",
+        "category": "social",
+        "dependency": "Facebook, TikTok, LinkedIn and Google Play lose their "
+                      "only collection route — none of the four offers a public "
+                      "search of its own. Instagram falls back to handle "
+                      "lookup, which needs Meta access.",
+        "dependency_ar": "تفقد فيسبوك وتيك توك ولينكد إن وجوجل بلاي مسار الرصد الوحيد المتاح لها.",
+        "auth_kind": "api_key", "milestone": "M2",
+    },
+    {
         "slug": "reputation", "name": "URL reputation", "name_ar": "سمعة الروابط",
         "category": "enrichment",
         "dependency": "Two scoring factors stop contributing; everything else "
@@ -754,10 +781,20 @@ def seed_integrations() -> int:
 
 
 #: Which adapter backs which catalogue entry, so health reflects reality.
+#: Which adapter reports each connector's health.
+#:
+#: A slug absent from this map is skipped by :func:`refresh_health` and keeps
+#: its creation default of ``not_configured`` for ever — which was the right
+#: answer for ``meta-graph`` while nothing was built behind it, and is the wrong
+#: one now. The four social slugs all read the same adapter because they are
+#: four sources inside one provider; the per-platform breakdown is in its
+#: capability matrix (FR-SOC-08), which the social health screen reads instead.
 _ADAPTER_FOR_SLUG = {
     "ct-logs": "feeds", "nrd-feed": "feeds", "rdap": "feeds",
     "dns": "feeds", "reputation": "feeds",
     "capture": "capture", "llm-gateway": "llm", "mail": "mail",
+    "meta-graph": "social", "youtube-data": "social",
+    "app-store": "social", "web-search": "social",
 }
 
 

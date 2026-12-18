@@ -6,6 +6,7 @@ import {
   exportDownloadHref,
   getScanRun,
   listAssets,
+  socialPlatforms,
   listExportJobs,
   listSuppressions,
   listTenantQueues,
@@ -47,6 +48,7 @@ import {
   RecapturePanel,
   RecaptureResult,
   RunScanPanel,
+  RunSocialScanPanel,
   ScanResult,
 } from "@/components/domain/detectionForms";
 import { errorMessage } from "@/lib/formResult";
@@ -180,16 +182,27 @@ export default async function OperationsPage({
   const openSuppression =
     query.act === "lift" ? suppressions.find((s) => s.id === query.id) : undefined;
 
-  /* Both triggers open on a tenant id, so one lookup serves either panel. */
+  /* All three triggers open on a tenant id, so one lookup serves any panel. */
   const openTenant =
-    query.act === "scan" || query.act === "recapture"
+    query.act === "scan" || query.act === "recapture" || query.act === "social"
       ? tenants.find((x) => x.id === query.id)
       : undefined;
 
-  /* The asset picker is only read when the scan panel is actually open: it is
-     a per-tenant list and nothing else on this screen needs it. */
+  /* The asset picker is only read when a scan panel is actually open: it is
+     a per-tenant list and nothing else on this screen needs it. Both scan
+     panels want it — they filter it to different asset types themselves. */
   const scanAssets =
-    openTenant && query.act === "scan" ? await listAssets(openTenant.id) : [];
+    openTenant && (query.act === "scan" || query.act === "social")
+      ? await listAssets(openTenant.id)
+      : [];
+
+  /* Which platforms this deployment can actually reach, read rather than
+     listed (FR-SOC-08). Naming the twelve in the picker would offer a sweep of
+     platforms that have no credential and would spend the whole budget
+     refusing. Read only when the panel is open, because it resolves the
+     adapter. */
+  const reachablePlatforms =
+    openTenant && query.act === "social" ? await socialPlatforms() : [];
 
   /* A finished run, read back rather than remembered. An id that no longer
      resolves renders nothing instead of failing the page — a stale link is a
@@ -221,6 +234,18 @@ export default async function OperationsPage({
         <RunScanPanel
           tenant={openTenant}
           assets={scanAssets}
+          t={t}
+          locale={locale}
+          back={base}
+          closeHref={base}
+          error={error}
+        />
+      ) : null}
+      {openTenant && query.act === "social" ? (
+        <RunSocialScanPanel
+          tenant={openTenant}
+          assets={scanAssets}
+          platforms={reachablePlatforms}
           t={t}
           locale={locale}
           back={base}
@@ -407,6 +432,11 @@ export default async function OperationsPage({
                             href={`${base}?act=scan&id=${encodeURIComponent(q.tenantId)}`}
                           >
                             {t("operations.runNow")}
+                          </ActionLink>
+                          <ActionLink
+                            href={`${base}?act=social&id=${encodeURIComponent(q.tenantId)}`}
+                          >
+                            {t("operations.runSocialNow")}
                           </ActionLink>
                           <ActionLink
                             href={`${base}?act=recapture&id=${encodeURIComponent(q.tenantId)}`}

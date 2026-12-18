@@ -45,12 +45,33 @@ CELERY_TASK_EAGER_PROPAGATES = True
 CELERY_BROKER_URL = env("CELERY_BROKER_URL", "memory://")
 CELERY_RESULT_BACKEND = env("CELERY_RESULT_BACKEND", "cache+memory://")
 
-CACHES = {
-    "default": {
-        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
-        "LOCATION": "brand-protection-dev",
+# ── Cache: in-memory by default, shared on request ────────────────────────
+# Locmem is right for the ordinary case — a checkout runs with nothing
+# installed, and a per-process cache is faster and needs no table. It is wrong
+# for one specific case, which is why this is a switch rather than a constant:
+#
+# The RDAP per-registry budget and the per-tenant scan lock both live in the
+# cache. With locmem the budget is counted *per process* — so `runserver` and a
+# `manage.py` scan each believe they have the full 60 lookups a minute, which is
+# how an IP gets blocked by a registry — and the lock is not shared at all, so
+# two passes can run over the same tenant and count one detection twice.
+# base.py §Cache explains the same reasoning for a deployment.
+#
+# Locmem also loses everything on reload, which costs more than it looks: the
+# positive and negative RDAP answers are what make a second scan of the same
+# brand fast, and a demonstration that has to re-ask the registry for three
+# hundred domains it already asked about this morning is a demonstration that
+# runs for ten minutes in front of somebody.
+#
+# Set DEV_SHARED_CACHE=1 to use base.py's DatabaseCache instead. It needs the
+# table once:  manage.py createcachetable
+if not env_bool("DEV_SHARED_CACHE", False):
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+            "LOCATION": "brand-protection-dev",
+        }
     }
-}
 
 # A fixed development master key, so a re-seed does not orphan the tenant
 # data encryption keys it wrapped last time. Derived from a published phrase

@@ -275,6 +275,115 @@ def _running_count(tenant_id: str) -> int:
     return ScanRun.objects.for_tenant(tenant_id).filter(status="running").count()
 
 
+@shared_task(
+    name="detection.social_scan_tenant",
+    bind=True,
+    autoretry_for=(Exception,),
+    retry_backoff=60,
+    retry_backoff_max=3600,
+    retry_jitter=True,
+    max_retries=3,
+)
+def social_scan_tenant(self, tenant_id: str, *, trigger: str = "scheduled"):  # type: ignore[no-untyped-def]
+    """Run one social, app-store and marketplace pass for one tenant.
+
+    Takes its own lock rather than sharing the domain scan's. The two passes
+    touch entirely different external services — registries on one side, social
+    APIs on the other — so there is no reason a domain sweep should block a
+    social one, and a shared lock would mean a fifty-minute domain scan
+    suppressed every social pass for the duration.
+    """
+    from apps.tenancy.models import Tenant
+
+    from .social import run_social_scan
+
+    with exclusive(f"social:{tenant_id}") as held:
+        if not held:
+            return {
+                "skipped": True,
+                "reason": "a social scan is already running for this tenant",
+            }
+
+        try:
+            with system_context("scheduled social scan"), tenant_context(tenant_id):
+                tenant = Tenant.objects.filter(pk=tenant_id).first()
+                if tenant is None:
+                    return {"skipped": True, "reason": "tenant not found"}
+                if not tenant.is_scanning:
+                    return {"skipped": True, "reason": f"tenant is {tenant.lifecycle}"}
+
+                summary = run_social_scan(tenant, trigger=trigger)
+                _reset_failures(tenant_id)
+
+                return {
+                    "tenantId": tenant_id,
+                    "status": summary.run.status,
+                    "candidates": summary.candidates,
+                    "raised": summary.raised,
+                    "updated": summary.updated,
+                    "rejected": summary.rejected,
+                    "sources": summary.notes,
+                }
+        except Exception:
+            _note_failure(tenant_id)
+            raise
+
+
+@shared_task(name="detection.dispatch_social_scans")
+def dispatch_social_scans() -> dict[str, object]:
+    """Queue a social pass for every tenant that has something to look for.
+
+    Deliberately simpler than :func:`dispatch_due_scans`, and the reason is the
+    cost model rather than laziness. Domain scanning is dispatched by fairness
+    because every tenant competes for the same RDAP budget against the same
+    registries, and the tenant that has waited longest must go first. Social
+    sources are quota-limited per *day* rather than per minute, and the result
+    is cached for a day anyway, so a tenant scanned at six hours past due is
+    indistinguishable from one scanned on time. A fair-ordering pass here would
+    be machinery serving no decision.
+
+    Tenants with no handle-like or brand-term asset are skipped with a reason,
+    rather than producing a run that swept nothing and reported success.
+    """
+    from apps.assets.models import Asset
+    from apps.tenancy.services import scanning_tenant_ids
+
+    from .social import SCANNED_TYPES
+
+    queued: list[str] = []
+    skipped: list[dict[str, object]] = []
+
+    with system_context("social scan scheduler"):
+        tenant_ids = scanning_tenant_ids()
+
+        for tenant_id in tenant_ids:
+            with tenant_context(tenant_id):
+                has_assets = (
+                    Asset.objects.for_tenant(tenant_id)
+                    .filter(is_active=True, asset_type__in=SCANNED_TYPES)
+                    .exists()
+                )
+            if not has_assets:
+                skipped.append(
+                    {
+                        "tenantId": tenant_id,
+                        "reason": "no brand term, handle, executive or app identifier",
+                    }
+                )
+                continue
+
+            from config.celery import tenant_queue
+
+            social_scan_tenant.apply_async(
+                args=[tenant_id],
+                kwargs={"trigger": "scheduled"},
+                queue=tenant_queue("scan", tenant_id),
+            )
+            queued.append(tenant_id)
+
+    return {"queued": queued, "skipped": skipped, "consideredTenants": len(tenant_ids)}
+
+
 @shared_task(name="detection.ingest_feeds")
 def ingest_feeds() -> dict[str, object]:
     """Read the global collection feeds once and fan out matches."""

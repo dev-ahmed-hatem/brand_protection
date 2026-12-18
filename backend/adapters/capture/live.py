@@ -42,10 +42,12 @@ import json
 import logging
 import re
 import tempfile
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from io import BytesIO
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from django.conf import settings
 from django.core.cache import cache
@@ -55,6 +57,8 @@ from adapters.base import AdapterHealth, AdapterUnavailable
 from adapters.capture.base import BaseCaptureProvider, CaptureArtifact, CaptureResult
 
 logger = logging.getLogger(__name__)
+
+_R = TypeVar("_R")
 
 CACHE_PREFIX = "capture:v1"
 
@@ -168,8 +172,40 @@ class LiveCaptureProvider(BaseCaptureProvider):
     def __init__(self) -> None:
         self._playwright: Any = None
         self._browser: Any = None
+        self._worker: ThreadPoolExecutor | None = None
 
     # ── Browser lifecycle ─────────────────────────────────────────────────
+
+    def _in_browser_thread(self, work: Callable[[], _R]) -> _R:
+        """Run ``work`` on this provider's own thread, and wait for it.
+
+        This is not about concurrency — it is the only way the adapter and
+        Django can coexist in one process.
+
+        Playwright's synchronous API is a greenlet wrapper over an asyncio
+        loop, and ``sync_playwright().start()`` installs that loop **in the
+        calling thread and leaves it running**. Django guards every database
+        cursor with ``async_unsafe``, which raises ``SynchronousOnlyOperation``
+        when a loop is running in the current thread. So the first capture in a
+        process silently poisons every database access that follows it — not
+        inside the adapter, but in the caller: ``_raise_finding`` cannot write
+        the finding, ``store_capture`` cannot write the evidence, and
+        ``run_due_jobs`` cannot even close its connections on the way out.
+
+        Nothing in the adapter's own tests could catch it, because they stub
+        the browser and so never start a loop.
+
+        One worker, not a pool: Playwright's sync objects are thread-affine, so
+        the browser, its contexts and its pages must all be touched from the
+        thread that created them. ``CAPTURE_CONCURRENCY`` is honoured by the
+        scheduler rather than here for the same reason — one browser context per
+        capture is already serial within a worker (FR-CAP-09).
+        """
+        if self._worker is None:
+            self._worker = ThreadPoolExecutor(
+                max_workers=1, thread_name_prefix="capture"
+            )
+        return self._worker.submit(work).result()
 
     def _ensure_browser(self) -> Any:
         if self._browser is not None and self._browser.is_connected():
@@ -198,22 +234,63 @@ class LiveCaptureProvider(BaseCaptureProvider):
         return self._browser
 
     def close(self) -> None:
-        """Release the browser. Called by a worker shutting down cleanly."""
-        for closer in (self._browser, self._playwright):
+        """Release the browser and its thread. For a worker shutting down.
+
+        The browser is closed *on its own thread*, because Playwright's sync
+        objects are thread-affine and closing one from elsewhere is undefined.
+        The executor is then shut down, which is what lets the process exit:
+        a live thread holding a Chromium would otherwise keep it alive.
+        """
+        worker = self._worker
+
+        def _shutdown() -> None:
+            for closer in (self._browser, self._playwright):
+                try:
+                    if closer is not None:
+                        closer.close() if closer is self._browser else closer.stop()
+                except Exception:  # noqa: BLE001 - shutdown must not raise
+                    logger.debug("capture shutdown was not clean", exc_info=True)
+
+        if worker is not None:
             try:
-                if closer is not None:
-                    closer.close() if closer is self._browser else closer.stop()
+                worker.submit(_shutdown).result(timeout=30)
             except Exception:  # noqa: BLE001 - shutdown must not raise
-                logger.debug("capture shutdown was not clean", exc_info=True)
+                logger.debug("capture thread would not stop cleanly", exc_info=True)
+            worker.shutdown(wait=False)
+        else:
+            _shutdown()
+
         self._browser = None
         self._playwright = None
+        self._worker = None
 
     def _note(self, *, ok: bool, detail: str = "") -> None:
+        """Record the outcome for :meth:`health`, never at the capture's expense.
+
+        Wrapped because this runs *inside* Playwright's sync API, which drives a
+        greenlet over an asyncio loop — and Django refuses database access from
+        an async context. So on a deployment whose cache is the database (the
+        default in base.py) an unguarded write here raises
+        ``SynchronousOnlyOperation`` and every capture fails, with a traceback
+        pointing at health reporting rather than at the cache backend.
+
+        Redis and locmem do not touch a database connection and so never showed
+        it, which is exactly why it is worth guarding rather than documenting:
+        the combination that breaks is the one nobody runs until they do.
+
+        A health note is an observation about the work. It must not be able to
+        fail the work it observes.
+        """
         now = timezone.now()
-        if ok:
-            cache.set(_key("health", "ok"), now, timeout=None)
-        else:
-            cache.set(_key("health", "error"), (now, detail[:500]), timeout=None)
+        key, value = (
+            (_key("health", "ok"), now)
+            if ok
+            else (_key("health", "error"), (now, detail[:500]))
+        )
+        try:
+            cache.set(key, value, timeout=None)
+        except Exception:  # noqa: BLE001 - health must never break a capture
+            logger.debug("capture health note could not be written", exc_info=True)
 
     def health(self) -> AdapterHealth:
         """Reported from the last capture, not by launching a browser.
@@ -226,8 +303,12 @@ class LiveCaptureProvider(BaseCaptureProvider):
         letting that colour the adapter's status would leave a permanent
         warning on the integrations screen that means nothing.
         """
-        last_ok = cache.get(_key("health", "ok"))
-        last_error = cache.get(_key("health", "error"))
+        try:
+            last_ok = cache.get(_key("health", "ok"))
+            last_error = cache.get(_key("health", "error"))
+        except Exception:  # noqa: BLE001 - see _note
+            logger.debug("capture health could not be read", exc_info=True)
+            last_ok = last_error = None
         error_at, error_detail = last_error if last_error else (None, "")
 
         status, detail, detail_ar = (
@@ -262,6 +343,12 @@ class LiveCaptureProvider(BaseCaptureProvider):
         legitimate_hosts: tuple[str, ...] = (),
         timeout_seconds: int = 30,
     ) -> CaptureResult:
+        """Capture one page. Synchronous to the caller, threaded underneath.
+
+        The scheme is checked here rather than on the worker so a refusal costs
+        no thread hand-off, and because a non-HTTP scheme is a caller error
+        rather than a capture outcome.
+        """
         if not url.lower().startswith(("http://", "https://")):
             return self._failed(
                 url,
@@ -269,6 +356,26 @@ class LiveCaptureProvider(BaseCaptureProvider):
                 reason_ar="تم رفض عنوان بغير بروتوكول HTTP",
             )
 
+        return self._in_browser_thread(
+            lambda: self._capture_now(
+                url,
+                tenant_id=tenant_id,
+                reference_phashes=reference_phashes,
+                legitimate_hosts=legitimate_hosts,
+                timeout_seconds=timeout_seconds,
+            )
+        )
+
+    def _capture_now(
+        self,
+        url: str,
+        *,
+        tenant_id: str,
+        reference_phashes: tuple[str, ...] = (),
+        legitimate_hosts: tuple[str, ...] = (),
+        timeout_seconds: int = 30,
+    ) -> CaptureResult:
+        """The capture itself. Only ever called on the browser thread."""
         browser = self._ensure_browser()
         started = timezone.now()
         har_path = Path(tempfile.mkdtemp(prefix="capture-har-")) / "capture.har"
@@ -436,7 +543,16 @@ class LiveCaptureProvider(BaseCaptureProvider):
         orders the text correctly, but it cannot draw glyphs it does not have.
         On the eventual capture container that is a package to install, and
         T-07 is the open question about which licensed family to ship.
+
+        Dispatched to the browser thread for the same reason ``capture`` is: a
+        report rendered on the request thread would leave an asyncio loop
+        running there and break every database write after it — including the
+        one that records the report that was just rendered.
         """
+        return self._in_browser_thread(lambda: self._render_pdf_now(html, base_url=base_url))
+
+    def _render_pdf_now(self, html: str, *, base_url: str = "") -> bytes:
+        """The render itself. Only ever called on the browser thread."""
         browser = self._ensure_browser()
         context = browser.new_context()
         try:

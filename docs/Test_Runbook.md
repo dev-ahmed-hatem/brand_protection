@@ -96,12 +96,12 @@ Nothing below is worth doing if this does not pass.
 
 | ID | Command | Expected |
 |---|---|---|
-| **S-01** | `cd backend && .venv/Scripts/python.exe -m pytest tests/ -q` | `645 passed, 4 skipped`. The 4 skips are PostgreSQL-only (§12). |
+| **S-01** | `cd backend && .venv/Scripts/python.exe -m pytest tests/ -q` | `734 passed, 4 skipped`. The 4 skips are PostgreSQL-only (§12). |
 | **S-02** | `cd backend && .venv/Scripts/python.exe -m ruff check apps/ tests/ adapters/ config/` | `All checks passed!` |
 | **S-03** | `cd frontend && npx tsc --noEmit` | No output. |
 | **S-04** | `cd frontend && npx eslint src/` | No output. |
 | **S-05** | `cd frontend && npm run build` | Completes; every route listed as `ƒ` (dynamic). |
-| **S-06** | `python docs/wiring_audit.py` | `90 of 100 non-GET endpoints are called by the frontend`. The 10 are listed in §13 — each is deliberate or a known gap, and none is a surprise. |
+| **S-06** | `python docs/wiring_audit.py` | `91 of 101 non-GET endpoints are called by the frontend`. The 10 are listed in §13 — each is deliberate or a known gap, and none is a surprise. |
 | **S-07** | `cd backend && .venv/Scripts/python.exe manage.py makemigrations --check --dry-run` | `No changes detected`. A model edited without a migration fails here rather than on deploy. |
 
 ---
@@ -409,21 +409,56 @@ easier to attribute that way.
 | **MAIL-05** | A test notification arrives | Console → Settings → send one | It arrives at the operator mailbox |
 | **MAIL-06** | Send-only is reported as half-configured | Unset `IMAP_HOST` | Health degraded: "IMAP is not configured, so replies are never read" |
 
+### 12.5 Social, app-store and marketplace collection
+
+The channel that needs the most careful reading, because its sources are not
+equivalent and a single pass/fail hides that. Run **SOC-01 and SOC-02 first**:
+every later case is meaningless if the capability matrix is wrong about what is
+reachable.
+
+| ID | Case | Steps | Expected |
+|---|---|---|---|
+| **SOC-01** | Coverage is reported per platform, not as one word | `GET /api/v1/detection/social/capabilities` | One row per platform, each with `search`, `lookup`, `covered` and the environment variable missing when it is not covered. **Not** a single status for "social". |
+| **SOC-02** | An unconfigured platform is not covered | Unset `WEB_SEARCH_API_KEY` and `META_APP_TOKEN`; re-read | `instagram.covered` is `false` and names both variables. The health screen says **degraded**, naming the platforms it cannot see — not green. |
+| **SOC-03** | The App Store needs no credential **[L]** | Sweep a brand with every key unset | Real applications, with bundle ids, seller names and rating counts. This is the one source that works with nothing configured. |
+| **SOC-04** | A platform search is cached against its daily quota **[L]** | Set `YOUTUBE_API_KEY`; sweep the same brand twice | The second sweep makes no call. `search.list` costs 100 of 10,000 units a day — a hundred searches — so a re-read would exhaust it by mid-morning. |
+| **SOC-05** | An exhausted quota defers and says so **[L]** | Force a 403 from YouTube | The pass is `partial`, the note names the quota, and **the App Store still answers**. One source failing never ends the sweep. |
+| **SOC-06** | Scoped web search reaches the platforms with no search API **[L]** | Set `WEB_SEARCH_API_KEY`; sweep | Real Facebook, TikTok, LinkedIn and Google Play URLs. Confirm the query sent is `site:<host> "<term>"` — a search engine's own API, never an authenticated platform surface (FR-SOC-01). |
+| **SOC-07** | A result from the wrong platform is discarded | Inspect a sweep's candidates | Every record's platform matches the site it was searched within. A provider honouring `site:` loosely is not a near miss. |
+| **SOC-08** | A post URL is not an account | Search a brand with public posts | `instagram.com/p/…` and `facebook.com/groups/…` produce no candidate. |
+| **SOC-09** | A login wall is reported as unknown, never as absent | Look up an Instagram handle with no Meta credential | Refused, explaining that a logged-out retrieval cannot tell a handle that exists from one that does not. **Never "no such account".** This is the one error with no recovery: nobody looks again at a name that came back clear. |
+| **SOC-10** | Meta's two 400s are distinguished | Look up a handle that does not exist, then one that is not a business account | The first is an absence (no finding, counted as `no_such_account`); the second is an unavailability. |
+| **SOC-11** | The client's own accounts are never raised | Declare a handle as an asset, then sweep | Rejected as `is_own_asset` (FR-SOC-05). A client must never open the portal to find their own account listed as an impersonation of itself. |
+| **SOC-12** | An executive's own handle is allowlisted on their own platform | Set `Executive.official_handles` to `{"linkedin": "@name"}`; sweep | The LinkedIn account is rejected; the same name on Instagram is **not**. `official_handles` existed and nothing read it before. |
+| **SOC-13** | An unrelated name is rejected before the capture | Sweep a brand whose app-store search returns unrelated apps | Rejected as `name_too_different`. Apple's search for "STC Pay" returns WhatsApp and Snapchat; without this the first sweep a client sees raises a case against WhatsApp. |
+| **SOC-14** | A name with words added still counts | Find an account called "<brand> \| Customer Care" | Raised. Edit distance scores it poorly *because* the impersonator added words. |
+| **SOC-15** | The same handle on two platforms is two cases | Sweep a handle present on Instagram and TikTok | Two cases, identities `social_handle:instagram:<h>` and `social_handle:tiktok:<h>`. Merging them halves the count in a client's report. |
+| **SOC-16** | A profile has no hosting state | Read a social finding | `hosting_state` is `not_applicable`, and the screen says so. `unregistered` would read as a claim the account does not exist. |
+| **SOC-17** | Profile metadata is evidence | Open the Evidence tab of a social case | A `profile_metadata` artefact in the hash chain, carrying the handle, account id, follower count and creation date as the platform reported them (FR-SOC-06). A screenshot taken next week will not show this week's numbers. |
+| **SOC-18** | The profile page is captured **[L]** | Open a social case with a live capture | A real screenshot. On Instagram and Facebook this is frequently a login wall, stored honestly as what it is rather than discarded. |
+| **SOC-19** | The handle generator costs nothing to demonstrate | `GET /api/v1/detection/handles/preview?value=<brand>&platform=instagram` | Candidates with their classes and the classes the cap dropped. **No platform is contacted**, so this is the one safe thing to run in front of an audience. |
+| **SOC-20** | A handle cap is a budget of calls, not of candidates | Preview with `cap=20` on X and on Instagram | Exactly 20 each. X allows fifteen characters and no periods, so folding collapses candidates — capping before folding would under-spend the budget worst where it matters most. |
+| **SOC-21** | Generation is deterministic and priority-first | Preview the same brand twice; then with `cap=8` | Identical lists. At a tight cap the claims of officialdom survive and the leetspeak is gone — not the alphabetical first eight. |
+| **SOC-22** | A sweep of nothing says so | Sweep a client with no brand term, handle, executive or app identifier | Zero assets checked, and the panel says so before the press rather than after. |
+| **SOC-23** | A suspended client is not swept | Suspend a tenant; sweep | Refused (FR-TEN-05), checked in the pass rather than only in the scheduler. |
+| **SOC-24** | The two passes do not block each other | Start a domain scan, then a social sweep | Both run. Separate locks: a fifty-minute registry sweep has no business suppressing a social one. |
+| **SOC-25** | The adapter is recorded on the run | Read `GET /api/v1/detection/scans` after a sweep | `provider` is `live-social` or `mock-social`. A mock-built result can never be mistaken for a live one. |
+
 ---
 
 ## 13. Scheduled work
 
 | ID | Case | Steps | Expected |
 |---|---|---|---|
-| **JOB-01** | The schedule is complete | `run_due_jobs --list` | 15 jobs, each with its interval, its last run and its purpose |
-| **JOB-02** | Every job runs | `run_due_jobs --force` | All 15 succeed. **This is the case that caught the `Tenant.unsafe` defect** — four tasks had never been called by anything. |
+| **JOB-01** | The schedule is complete | `run_due_jobs --list` | 16 jobs, each with its interval, its last run and its purpose |
+| **JOB-02** | Every job runs | `run_due_jobs --force` | All 16 succeed. **This is the case that caught the `Tenant.unsafe` defect** — four tasks had never been called by anything. |
 | **JOB-03** | Due-ness is respected | Run twice in a row | The second says "Nothing due." |
 | **JOB-04** | A constrained host can skip the optional work | `run_due_jobs --only-essential --dry-run` | The integrity sweep, health refresh and counter roll are skipped; the scan scheduler is not |
 | **JOB-05** | One failure does not stop the rest | Break one job | It is recorded `failed`, the others still run, and the command exits non-zero |
 | **JOB-06** | Overlapping runs are declined | Start two at once | The second skips with "already running" |
 | **JOB-07** | A crashed claim is reclaimed | Leave a job `running` with an old timestamp | Reclaimed, with a warning. One crash must not retire a job permanently. |
 | **JOB-08** | Scans are dispatched fairly | `run_due_jobs --job detection.dispatch_due_scans --force` | Tenants ordered by how overdue they are, with a reason for each one skipped |
-| **JOB-09** | Beat reads the same list **[L]** | Start `celery -A config beat` | The same 15 jobs. One definition, two runners. |
+| **JOB-09** | Beat reads the same list **[L]** | Start `celery -A config beat` | The same 16 jobs. One definition, two runners. |
 
 ---
 
@@ -431,7 +466,7 @@ easier to attribute that way.
 
 | ID | Case | Steps | Expected |
 |---|---|---|---|
-| **I18N-01** | Both dictionaries agree | Diff the key sets of `en.json` and `ar.json` | Identical. 1,628 keys. |
+| **I18N-01** | Both dictionaries agree | Diff the key sets of `en.json` and `ar.json` | Identical. 1,665 keys. |
 | **I18N-02** | Arabic lays out right-to-left | Open `/ar/console` | Mirrored, with no horizontal page scroll |
 | **I18N-03** | Numerals keep their direction | Read any table of figures in Arabic | Latin numerals, read left to right inside right-to-left text |
 | **I18N-04** | A domain reads correctly in Arabic | Read a case identifier on `/ar` | The host is not reversed |
@@ -477,6 +512,9 @@ Outstanding work, not defects. A tester who files them wastes a triage cycle.
 | **MFA is off** | `MFA_ENABLED=False` in `dev.py`. The TOTP challenge, enrolment, recovery codes and the per-tenant floor are all built and tested, and unreachable while it is off. `base.py` defaults it on, so a deployment does not inherit this. |
 | **Presidio is not installed** | Unstructured person names are not redacted before a prompt leaves the process (LLM-09). Patterns are. |
 | **No visual similarity beyond pHash** | Stage 1 feeds the scoring engine. CLIP embeddings and LLM vision do not exist. |
+| **Social coverage is partial by construction, not by omission** | Only YouTube and the Apple App Store offer a public search by name. Facebook, TikTok, LinkedIn and Google Play are reachable only through a scoped web search; Instagram and X need their own credentials, and Meta business verification takes four to eight weeks and can be refused (RISK-02). The capability matrix reports this per platform — do not file a platform the matrix already says is not covered. |
+| **Marketplaces have a playbook kind and no takedown path** | `PlaybookKind.MARKETPLACE` exists and the hosts to search are configuration. Nothing routes a marketplace takedown, and no playbook is seeded for one. |
+| **The takedown `api` channel still has no transport** | A Meta IP-reporting submission is a tracked manual lodging, like `web_form_manual`. The state machine is real; the delivery is not. |
 | **No `.env.example`, no deployment runbook** | Configuration has to be read out of `config/settings/base.py`. |
 | **Four write endpoints have no caller** | `POST /escalations/contacts/{tenant_id}` (contacts are readable and not editable), `POST /audit/integrity/run` (runnable only from the scheduler), `DELETE /me/mfa-devices/{id}`, and `POST /assets/discover`. |
 

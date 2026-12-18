@@ -186,3 +186,77 @@ export async function recaptureAction(form: FormData): Promise<void> {
     ),
   );
 }
+
+
+interface SocialScanResponse {
+  runId: string;
+}
+
+/**
+ * Sweep one client's social platforms, app stores and marketplaces now.
+ *
+ * The same shape as `runScanAction` and a different budget, which is the one
+ * thing worth knowing before pressing it. A domain scan is bounded by *time*:
+ * the pass runs inline and 500 permutations is eight minutes of RDAP. This is
+ * bounded by *quota*: a YouTube key allows a hundred searches a day and
+ * Google Programmable Search a hundred queries, so a cap here is spending
+ * tomorrow's monitoring as well as today's. That is why the ceiling is 60
+ * rather than 500, and why the server says so in its own words.
+ *
+ * `platforms` is omitted rather than sent empty when every platform is wanted,
+ * because an empty list reaches the server as "these zero platforms" where an
+ * absent one reaches it as "whichever ones you can actually reach" — and the
+ * second is read from the capability matrix (FR-SOC-08), not from the enum.
+ */
+export async function runSocialScanAction(form: FormData): Promise<void> {
+  const locale = localeOf(form);
+  const back = returnTo(locale, form);
+  const tenantId = text(form, "tenantId");
+  const assetId = text(form, "assetId");
+  const platform = text(form, "platform");
+  const panel = `&act=social&id=${encodeURIComponent(tenantId)}`;
+
+  if (!tenantId) {
+    redirect(
+      refuse(
+        back,
+        "No client was named for this scan.",
+        "لم يُحدَّد العميل المطلوب فحصه.",
+      ),
+    );
+  }
+
+  /* The same refusal the domain scan owns, for the same reason: an absent cap
+     reaches the endpoint as "use the configured one", which is right for the
+     scheduled path and wrong for a request somebody is waiting on. The panel
+     always sends one, so an absent cap is a malformed post rather than a
+     choice. */
+  const cap = text(form, "handleCap");
+  if (!cap) {
+    redirect(
+      refuse(
+        back,
+        "A manual social scan has to say how many handles to generate per brand term.",
+        "يجب أن يحدّد فحص المنصات اليدوي عدد المعرّفات المطلوب توليدها لكل مصطلح.",
+        panel,
+      ),
+    );
+  }
+
+  let result: SocialScanResponse;
+  try {
+    result = await post<SocialScanResponse>(
+      "/detection/social-scans",
+      {
+        handleCap: cap,
+        ...(assetId ? { assetIds: [assetId] } : {}),
+        ...(platform ? { platforms: [platform] } : {}),
+      },
+      { tenant: tenantId },
+    );
+  } catch (error) {
+    redirect(failure(back, error, panel));
+  }
+
+  redirect(withQuery(back, `ran=${encodeURIComponent(result.runId)}`));
+}

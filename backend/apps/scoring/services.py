@@ -67,6 +67,22 @@ DEFAULT_RULES: list[tuple[str, str, str, int, bool, str]] = [
      "Flagged malicious by reputation sources", "مُصنَّف ضاراً من مصادر السمعة", 15, False, ""),
     ("reputation_suspicious",
      "Flagged suspicious by reputation sources", "مُصنَّف مشتبهاً به من مصادر السمعة", 7, False, ""),
+    # Social and app-store (FR-SOC-07). Weighted higher than their domain
+    # counterparts because a profile offers fewer signals in total: there is no
+    # registrar, no certificate and no DOM to compare, so the few that exist
+    # have to carry the score or every social finding sits under the threshold.
+    ("display_name_matches_brand",
+     "Display name matches the brand", "الاسم المعروض مطابق للعلامة", 22, False, ""),
+    ("claims_official_status",
+     "Claims to be the official account", "يدّعي أنه الحساب الرسمي", 20, False, ""),
+    ("solicits_payment",
+     "Solicits payment or direct contact", "يطلب الدفع أو التواصل المباشر", 18, False, ""),
+    ("large_following",
+     "Reaches a large audience", "يصل إلى جمهور كبير", 10, False, ""),
+    # Negative on purpose: the platform's own badge is the single piece of
+    # evidence on a profile that argues the account is who it says it is.
+    ("platform_verified",
+     "Carries the platform verification badge", "يحمل شارة التوثيق من المنصة", -25, False, ""),
 ]
 
 
