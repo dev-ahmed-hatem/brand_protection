@@ -437,7 +437,7 @@ def forgot_password(request: HttpRequest, payload: ForgotPasswordIn):  # type: i
                 OutboundMail(
                     from_address=mailbox.address,
                     to=(payload.email.strip().lower(),),
-                    subject="Reset your Brand Protection password",
+                    subject=f"Reset your {settings.BRAND['name']} password",
                     body=(
                         "Use this link within two hours to set a new password:\n\n"
                         f"{link}\n\n"

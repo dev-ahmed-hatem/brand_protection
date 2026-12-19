@@ -24,6 +24,7 @@ from contextlib import suppress
 from datetime import date
 from typing import Any
 
+from django.conf import settings
 from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils import timezone
@@ -34,12 +35,15 @@ from apps.common.errors import Conflict, ValidationFailed
 
 # ── Fixture data, carried over from frontend/src/lib/mock ─────────────────
 
+#: Mailboxes only. The operator's name is not fixture data — it is the brand,
+#: and it lives in ``settings.BRAND`` alongside the copy that quotes it.
+OPERATOR_DOMAIN = settings.BRAND["mail_domain"]
+
 OPERATOR = {
-    "name": "Sentinel",
-    "reports": "reports@sentinel-mssp.example",
-    "takedowns": "takedowns@sentinel-mssp.example",
-    "alerts": "alerts@sentinel-mssp.example",
-    "general": "ops@sentinel-mssp.example",
+    "reports": f"reports@{OPERATOR_DOMAIN}",
+    "takedowns": f"takedowns@{OPERATOR_DOMAIN}",
+    "alerts": f"alerts@{OPERATOR_DOMAIN}",
+    "general": f"ops@{OPERATOR_DOMAIN}",
 }
 
 #: The package tiers are contractual and shared with a real deployment, so
@@ -94,12 +98,12 @@ TENANTS: list[dict[str, Any]] = [
 #: is Hessa (a client_admin) — the same two identities the frontend fixtures
 #: use, so the four-eyes story on the case screens is about one person.
 OPERATOR_USERS: list[dict[str, Any]] = [
-    ("Layla Al-Harbi", "ليلى الحربي", "l.alharbi@sentinel-mssp.example", "approver", "en"),
-    ("Omar Siddiqui", "عمر صدّيقي", "o.siddiqui@sentinel-mssp.example", "analyst", "en"),
-    ("Noura Al-Qahtani", "نورة القحطاني", "n.alqahtani@sentinel-mssp.example", "analyst", "ar"),
-    ("Faisal Al-Dosari", "فيصل الدوسري", "f.aldosari@sentinel-mssp.example", "approver", "en"),
-    ("Maha Al-Shehri", "مها الشهري", "m.alshehri@sentinel-mssp.example", "operator_admin", "ar"),
-    ("Tariq Benali", "طارق بن علي", "t.benali@sentinel-mssp.example", "super_admin", "en"),
+    ("Layla Al-Harbi", "ليلى الحربي", f"l.alharbi@{OPERATOR_DOMAIN}", "approver", "en"),
+    ("Omar Siddiqui", "عمر صدّيقي", f"o.siddiqui@{OPERATOR_DOMAIN}", "analyst", "en"),
+    ("Noura Al-Qahtani", "نورة القحطاني", f"n.alqahtani@{OPERATOR_DOMAIN}", "analyst", "ar"),
+    ("Faisal Al-Dosari", "فيصل الدوسري", f"f.aldosari@{OPERATOR_DOMAIN}", "approver", "en"),
+    ("Maha Al-Shehri", "مها الشهري", f"m.alshehri@{OPERATOR_DOMAIN}", "operator_admin", "ar"),
+    ("Tariq Benali", "طارق بن علي", f"t.benali@{OPERATOR_DOMAIN}", "super_admin", "en"),
 ]
 
 TENANT_USERS: list[tuple[str, str, str, str, str, str, str]] = [
@@ -450,7 +454,7 @@ class Command(BaseCommand):
     def _playbooks(self, users: dict[str, Any]) -> list[Any]:
         from apps.takedown.models import Playbook, PlaybookOutcome
 
-        editor = users["f.aldosari@sentinel-mssp.example"]
+        editor = users[f"f.aldosari@{OPERATOR_DOMAIN}"]
         created = []
 
         for spec in PLAYBOOKS:
@@ -680,8 +684,8 @@ class Command(BaseCommand):
         from apps.scoring.services import override_severity
         from apps.takedown.services import approve, draft, request_approval, submit
 
-        analyst = users["o.siddiqui@sentinel-mssp.example"]
-        approver = users["l.alharbi@sentinel-mssp.example"]
+        analyst = users[f"o.siddiqui@{OPERATOR_DOMAIN}"]
+        approver = users[f"l.alharbi@{OPERATOR_DOMAIN}"]
 
         with tenant_context(str(tenant.pk)):
             cases = list(
@@ -874,7 +878,7 @@ class Command(BaseCommand):
         from apps.integrations.models import ApiKey, CefTarget, WebhookEndpoint
         from apps.integrations.services import create_webhook, issue_api_key, refresh_health
 
-        admin = users["t.benali@sentinel-mssp.example"]
+        admin = users[f"t.benali@{OPERATOR_DOMAIN}"]
 
         with self._as(admin), tenant_context(str(tenant.pk)):
             if not ApiKey.objects.for_tenant(str(tenant.pk)).exists():
@@ -888,7 +892,7 @@ class Command(BaseCommand):
             if not WebhookEndpoint.objects.for_tenant(str(tenant.pk)).exists():
                 created = create_webhook(
                     tenant,
-                    url="https://siem.alnoor.example/hooks/brand-protection",
+                    url="https://siem.alnoor.example/hooks/hisnak",
                     events=[
                         "finding.created",
                         "case.state_changed",
@@ -982,18 +986,15 @@ class Command(BaseCommand):
         )
         self.stdout.write("")
         self.stdout.write("  Sign in as:")
-        self.stdout.write(
-            f"    operator (approver)      l.alharbi@sentinel-mssp.example   {password}"
-        )
-        self.stdout.write(
-            f"    operator (analyst)       o.siddiqui@sentinel-mssp.example  {password}"
-        )
-        self.stdout.write(
-            f"    operator (super admin)   t.benali@sentinel-mssp.example    {password}"
-        )
-        self.stdout.write(
-            f"    client portal (admin)    h.almutairi@alnoor.example        {password}"
-        )
+        #: Padded rather than hand-spaced, so the columns survive the next
+        #: time a mail domain changes length.
+        for role, email in (
+            ("operator (approver)", f"l.alharbi@{OPERATOR_DOMAIN}"),
+            ("operator (analyst)", f"o.siddiqui@{OPERATOR_DOMAIN}"),
+            ("operator (super admin)", f"t.benali@{OPERATOR_DOMAIN}"),
+            ("client portal (admin)", "h.almutairi@alnoor.example"),
+        ):
+            self.stdout.write(f"    {role:<24} {email:<28} {password}")
         self.stdout.write("")
         if self.totp_secrets:
             self.stdout.write(

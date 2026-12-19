@@ -17,6 +17,7 @@ carries ``csrf = True`` on its auth class and the API-key path does not.
 
 from __future__ import annotations
 
+from django.conf import settings
 from django.http import HttpRequest
 from ninja import NinjaAPI
 from ninja.errors import AuthenticationError, ValidationError
@@ -25,7 +26,7 @@ from apps.common.errors import DomainError
 from apps.common.scoping import TenantScopingError
 
 api = NinjaAPI(
-    title="Brand Protection Platform API",
+    title=f"{settings.BRAND['name']} {settings.BRAND['tagline']} API",
     version="1.0.0",
     description=(
         "Operator console and client portal API. Every endpoint is tenant "

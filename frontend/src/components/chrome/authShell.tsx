@@ -4,6 +4,7 @@ import type { Locale, T } from "@/i18n";
 import { OPERATOR } from "@/lib/brand";
 import { cn } from "@/components/ui/primitives";
 import { LocaleToggle } from "./interactive";
+import { BrandMark, BrandWordmark } from "./wordmark";
 
 /* ─────────────────────────────────────────────────────────────────────────
  * Authentication shell.
@@ -110,10 +111,10 @@ export function AuthShell({
 /* ── The lockup ──────────────────────────────────────────────────────────
  * Deliberately not the console Wordmark. That one is a link to /console,
  * which on a signed-out screen is a link to a redirect back to the screen
- * the reader is already standing on. Here it is plain text. */
-/** The operator's name and shield. Exported because the public landing
- *  page needs the same lockup, and a second hand-drawn one would be a
- *  second thing to re-brand. */
+ * the reader is already standing on. Here it does not navigate. */
+/** The mark in its tile, next to the name. Exported because the public
+ *  landing page needs the same lockup; both take it from `./wordmark`, so
+ *  there is one set of outlines in the build rather than three. */
 export function AuthLockup({
   locale,
   tone = "dark",
@@ -130,23 +131,9 @@ export function AuthLockup({
           tone === "dark" ? "bg-surface text-accent-text" : "bg-ink text-page",
         )}
       >
-        <svg viewBox="0 0 20 20" className="size-[15px]">
-          <path
-            d="M10 1.9l6.6 2.7v5.7c0 3.9-2.6 6.7-6.6 7.9-4-1.2-6.6-4-6.6-7.9V4.6L10 1.9z"
-            stroke="currentColor"
-            strokeWidth="1.5"
-            strokeLinejoin="round"
-            fill="none"
-          />
-          <path
-            d="M10 5.4l3.4 1.4v3.3c0 2.2-1.4 3.8-3.4 4.5-2-.7-3.4-2.3-3.4-4.5V6.8L10 5.4z"
-            fill="currentColor"
-          />
-        </svg>
+        <BrandMark className="size-[15px]" />
       </span>
-      <span className="display text-subhead leading-none">
-        {locale === "ar" ? OPERATOR.nameAr : OPERATOR.name}
-      </span>
+      <BrandWordmark locale={locale} />
     </span>
   );
 }
@@ -364,7 +351,7 @@ export function AuthDivider({ label }: { label: string }) {
   return (
     <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3" aria-hidden>
       <span className="h-px bg-border" />
-      <span className="text-meta uppercase tracking-[0.08em] text-muted">{label}</span>
+      <span className="text-meta uppercase tracking-[0.08em] text-muted rtl:normal-case rtl:tracking-normal">{label}</span>
       <span className="h-px bg-border" />
     </div>
   );

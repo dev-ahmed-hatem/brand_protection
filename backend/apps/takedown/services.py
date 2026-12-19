@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
 
+from django.conf import settings
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.validators import validate_email
 from django.db import transaction
@@ -291,7 +292,8 @@ def render_from_template(case, playbook: Playbook) -> dict[str, str]:
             "manifest, each with its SHA-256 digest.\n\n"
             "We request removal or suspension in accordance with "
             "{{policy_citation}}.\n\n"
-            "Regards,\nBrand Protection Operations",
+            "Regards,\nBrand Protection Operations\n"
+            f"{settings.BRAND['name']}",
         ),
         "subject_ar": fill(
             playbook.subject_template_ar,
@@ -305,7 +307,8 @@ def render_from_template(case, playbook: Playbook) -> dict[str, str]:
             "رقم مرجعنا {{case_ref}}. تم رصد المحتوى أول مرة في {{first_detected}}.\n\n"
             "الأدلة مُدرجة في البيان المرفق مع بصمة SHA-256 لكل عنصر.\n\n"
             "نطلب الإزالة أو التعليق وفقاً لـ {{policy_citation}}.\n\n"
-            "مع التحية،\nعمليات حماية العلامة التجارية",
+            "مع التحية،\nعمليات حماية العلامة التجارية\n"
+            f"{settings.BRAND['name_ar_phrase']}",
         ),
     }
 

@@ -32,6 +32,7 @@ from apps.common.context import current_principal
 from apps.common.enums import OPEN_STATES, SEVERITY_ORDER, CaseState, ReportMode
 from apps.common.errors import Conflict, NotFound, ValidationFailed
 
+from .brand import lockup
 from .models import (
     ExportJob,
     ReportArtifact,
@@ -434,6 +435,7 @@ def render_html(
     if included("cover"):
         parts.append(
             f"""<section class="cover">
+  {lockup(arabic=arabic)}
   <p class="eyebrow">{"تقرير حماية العلامة التجارية" if arabic else "Brand Protection Report"}</p>
   <h1>{_esc(instance.name)}</h1>
   <p class="tenant">{_esc(tenant_name)}</p>
@@ -494,7 +496,8 @@ def render_html(
 _STYLES = """
 /* Logical properties throughout, so the Arabic edition is correct rather
    than mirrored by hand. */
-:root { --ink: #1a1d21; --muted: #5b6470; --rule: #d8dce2; --mark: #b03a3a; }
+:root { --ink: #1a1d21; --muted: #5b6470; --rule: #d8dce2; --mark: #b03a3a;
+        --accent: #2563eb; }
 * { box-sizing: border-box; }
 body { font-family: system-ui, "Segoe UI", "Noto Naskh Arabic", serif;
        color: var(--ink); margin: 0; padding: 0; line-height: 1.55; }
@@ -502,8 +505,20 @@ section { padding-block: 28px; padding-inline: 36px;
           border-block-end: 1px solid var(--rule); }
 .page-break { break-before: page; }
 .cover { min-height: 260px; }
-.eyebrow { text-transform: uppercase; letter-spacing: .08em;
-           font-size: 11px; color: var(--muted); margin: 0 0 6px; }
+.eyebrow { font-size: 11px; color: var(--muted); margin: 0 0 6px; }
+/* Casing and tracking are Latin-only. Arabic has no case, and letter-spacing
+   pulls apart letterforms that are supposed to join — the same reason
+   `.label` resets both in the console stylesheet. */
+html[dir="ltr"] .eyebrow { text-transform: uppercase; letter-spacing: .08em; }
+
+/* The operator's lockup. Outlined paths, so it owes nothing to the fonts on
+   the rendering host; `flex` puts the mark on the correct side in both
+   directions without a second rule. */
+.brand { display: flex; align-items: center; gap: 8px; margin: 0 0 20px;
+         color: var(--ink); }
+.brand-mark { inline-size: 21px; block-size: 21px; color: var(--accent); }
+.brand-word { block-size: 18px; inline-size: auto; }
+.brand-word-text { font-size: 18px; font-weight: 600; letter-spacing: -.02em; }
 h1 { font-size: 30px; margin: 0 0 4px; }
 h2 { font-size: 19px; margin: 0 0 12px; }
 h3 { font-size: 15px; margin: 18px 0 6px; }

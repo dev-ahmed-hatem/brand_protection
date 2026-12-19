@@ -1,4 +1,4 @@
-# Brand Protection Platform — System Specification
+# حِصنك / Hisnak — Brand Protection Platform System Specification
 
 | Field | Value |
 |---|---|
@@ -18,7 +18,7 @@
 
 ### 1.1 What this product is
 
-A **multi-tenant Brand Protection platform** operated by a Managed Security Service Provider (the **Operator**) on behalf of its clients (**Tenants**), typically Saudi financial and regulated institutions.
+A **multi-tenant brand protection platform**, **حِصنك** (Hisnak — "your fortress"), operated by a Managed Security Service Provider (the **Operator**) on behalf of its clients (**Tenants**), typically Saudi financial and regulated institutions.
 
 The platform continuously discovers digital abuse of a Tenant's brand, collects legally usable evidence, classifies severity, prepares provider-appropriate takedown requests for human approval, tracks those requests to resolution, and reports to the Tenant — with AI agents performing triage, investigation, drafting and summarisation under human oversight.
 
@@ -130,7 +130,7 @@ graph TB
         WEB["Suspect web pages"]
     end
 
-    subgraph Platform["Brand Protection Platform"]
+    subgraph Platform["Hisnak — Brand Protection Platform"]
         API["Django API + Admin + Portal"]
         W["Workers: scan / capture / social / enrich / notify"]
         DB[("PostgreSQL")]

@@ -43,12 +43,12 @@ From `manage.py seed_demo`. Password for all of them: `DemoPassword!2026`.
 
 | Who | Email | Role | Surface |
 |---|---|---|---|
-| Layla Al-Harbi | `l.alharbi@sentinel-mssp.example` | approver | console |
-| Omar Siddiqui | `o.siddiqui@sentinel-mssp.example` | analyst | console |
-| Noura Al-Qahtani | `n.alqahtani@sentinel-mssp.example` | analyst | console |
-| Faisal Al-Dosari | `f.aldosari@sentinel-mssp.example` | approver | console |
-| Maha Al-Shehri | `m.alshehri@sentinel-mssp.example` | operator_admin | console |
-| Tariq Benali | `t.benali@sentinel-mssp.example` | super_admin | console |
+| Layla Al-Harbi | `l.alharbi@hisnak.example` | approver | console |
+| Omar Siddiqui | `o.siddiqui@hisnak.example` | analyst | console |
+| Noura Al-Qahtani | `n.alqahtani@hisnak.example` | analyst | console |
+| Faisal Al-Dosari | `f.aldosari@hisnak.example` | approver | console |
+| Maha Al-Shehri | `m.alshehri@hisnak.example` | operator_admin | console |
+| Tariq Benali | `t.benali@hisnak.example` | super_admin | console |
 | Hessa Al-Mutairi | `h.almutairi@alnoor.example` | client_admin | portal |
 | Yousef Al-Amri | `y.alamri@alnoor.example` | client_viewer | portal |
 | Badr (Tahweel) | see the seed summary | client_admin | portal |

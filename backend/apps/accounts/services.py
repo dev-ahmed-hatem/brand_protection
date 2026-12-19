@@ -600,12 +600,12 @@ def _complete_sign_in(request: HttpRequest, user: User) -> None:
 #: ?as=layla rather than carrying a full address. Full email addresses are
 #: accepted too, which is what makes this work for any account.
 DEV_IDENTITIES: dict[str, str] = {
-    "layla": "l.alharbi@sentinel-mssp.example",      # approver
-    "omar": "o.siddiqui@sentinel-mssp.example",      # analyst
-    "noura": "n.alqahtani@sentinel-mssp.example",    # analyst, Arabic
-    "faisal": "f.aldosari@sentinel-mssp.example",    # approver
-    "maha": "m.alshehri@sentinel-mssp.example",      # operator admin, Arabic
-    "tariq": "t.benali@sentinel-mssp.example",       # super admin
+    "layla": "l.alharbi@hisnak.example",      # approver
+    "omar": "o.siddiqui@hisnak.example",      # analyst
+    "noura": "n.alqahtani@hisnak.example",    # analyst, Arabic
+    "faisal": "f.aldosari@hisnak.example",    # approver
+    "maha": "m.alshehri@hisnak.example",      # operator admin, Arabic
+    "tariq": "t.benali@hisnak.example",       # super admin
     "hessa": "h.almutairi@alnoor.example",           # client admin, Al-Noor
     "yousef": "y.alamri@alnoor.example",             # client viewer, Al-Noor
     "badr": "b.aljuhani@tahweel.example",            # client admin, Tahweel

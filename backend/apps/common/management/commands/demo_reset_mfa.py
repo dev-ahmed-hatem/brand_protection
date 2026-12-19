@@ -15,7 +15,7 @@ the console until an authenticator is enrolled and a code from it verifies.
 Unused recovery codes go with the device. A code minted against the old secret
 would otherwise survive as a working bypass of the new one.
 
-    python manage.py demo_reset_mfa l.alharbi@sentinel-mssp.example
+    python manage.py demo_reset_mfa l.alharbi@hisnak.example
     python manage.py demo_reset_mfa --all-operators
 """
 

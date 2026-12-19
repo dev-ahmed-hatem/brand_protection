@@ -23,7 +23,8 @@ import {
 } from "./interactive";
 import { MenuButton, NavDrawer, NavDrawerProvider } from "./drawer";
 import { NavRail, QuickAccess, SkipLink, type NavSection } from "./nav";
-import { IconExternal, IconSearch, IconShieldCheck } from "./icons";
+import { IconExternal, IconSearch } from "./icons";
+import { BrandMark, BrandWordmark } from "./wordmark";
 
 /* ─────────────────────────────────────────────────────────────────────────
  * Application chrome.
@@ -41,25 +42,14 @@ import { IconExternal, IconSearch, IconShieldCheck } from "./icons";
 export function Wordmark({ locale, subtitle }: { locale: Locale; subtitle?: string }) {
   return (
     <Link href={`/${locale}/console`} className="group flex items-center gap-2.5">
-      <svg viewBox="0 0 20 20" aria-hidden className="size-6 shrink-0 text-accent">
-        <path
-          d="M10 1.9l6.6 2.7v5.7c0 3.9-2.6 6.7-6.6 7.9-4-1.2-6.6-4-6.6-7.9V4.6L10 1.9z"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          strokeLinejoin="round"
-          fill="none"
-        />
-        <path
-          d="M10 5.4l3.4 1.4v3.3c0 2.2-1.4 3.8-3.4 4.5-2-.7-3.4-2.3-3.4-4.5V6.8L10 5.4z"
-          fill="currentColor"
-        />
-      </svg>
+      <BrandMark className="size-6 text-accent" />
+      {/* `leading-none` on the column, not on the wordmark: the Arabic mark is
+          an SVG that carries its own descent, and a one-em line box would
+          crop the kasra off the bottom of the ح. */}
       <span className="flex min-w-0 flex-col leading-none">
-        <span className="display text-subhead leading-none">
-          {locale === "ar" ? OPERATOR.nameAr : OPERATOR.name}
-        </span>
+        <BrandWordmark locale={locale} />
         {subtitle ? (
-          <span className="mt-1 text-micro font-medium uppercase tracking-[0.07em] text-ink-3">
+          <span className="mt-1 text-micro font-medium uppercase tracking-[0.07em] text-ink-3 rtl:normal-case rtl:tracking-normal">
             {subtitle}
           </span>
         ) : null}
@@ -192,7 +182,6 @@ export async function ConsoleShell({
         <NavRail
           locale={locale}
           sections={permitted}
-          brand={locale === "ar" ? OPERATOR.nameAr : OPERATOR.name}
           subtitle={t("app.operator")}
           labels={{
             collapse: t("common.collapseMenu"),
@@ -252,7 +241,7 @@ async function ConsoleTopbar({ locale, t }: { locale: Locale; t: T }) {
         className="t-fast -ms-0.5 me-0.5 inline-flex shrink-0 items-center text-accent lg:hidden"
         aria-label={locale === "ar" ? OPERATOR.nameAr : OPERATOR.name}
       >
-        <IconShieldCheck className="size-[21px]" />
+        <BrandMark className="size-[21px]" />
       </Link>
 
       <TenantSwitcher
@@ -424,7 +413,7 @@ export async function PortalShell({
               <TenantMark mark={tenantMark} accent={tenantAccent} size="lg" />
               <span className="flex min-w-0 flex-col leading-tight">
                 <span className="display truncate text-subhead">{tenantName}</span>
-                <span className="truncate text-micro font-medium uppercase tracking-[0.07em] text-ink-3">
+                <span className="truncate text-micro font-medium uppercase tracking-[0.07em] text-ink-3 rtl:normal-case rtl:tracking-normal">
                   {t("portal.title")}
                 </span>
               </span>
@@ -478,7 +467,7 @@ export async function PortalShell({
             <TenantMark mark={tenantMark} accent={tenantAccent} size="lg" />
             <span className="flex min-w-0 flex-col leading-tight">
               <span className="display truncate text-subhead">{tenantName}</span>
-              <span className="truncate text-micro font-medium uppercase tracking-[0.07em] text-ink-3">
+              <span className="truncate text-micro font-medium uppercase tracking-[0.07em] text-ink-3 rtl:normal-case rtl:tracking-normal">
                 {t("portal.title")}
               </span>
             </span>

@@ -23,12 +23,13 @@ import {
   IconScoring,
   IconSearch,
   IconSettings,
-  IconShield,
   IconTakedown,
   IconTemplate,
   IconTenants,
   IconUsers,
 } from "./icons";
+import { BrandMark, BrandWordmark } from "./wordmark";
+import { OPERATOR } from "@/lib/brand";
 
 /* ─────────────────────────────────────────────────────────────────────────
  * Navigation rail.
@@ -101,14 +102,12 @@ export interface NavSection {
 export function NavRail({
   locale,
   sections,
-  brand,
   subtitle,
   footer,
   labels,
 }: {
   locale: Locale;
   sections: NavSection[];
-  brand: string;
   subtitle: string;
   footer?: ReactNode;
   labels: { collapse: string; expand: string; close: string };
@@ -173,12 +172,19 @@ export function NavRail({
           href={`/${locale}/console`}
           onClick={() => setOpen(false)}
           className="flex min-w-0 items-center gap-2.5 text-nav-text"
-          aria-label={brand}
+          /* The link labels itself rather than leaning on its contents:
+             collapsed, the wordmark is hidden and the mark is all that is
+             left to click. The wordmark inside is decorative for the same
+             reason — otherwise it announces the name a second time. */
+          aria-label={locale === "ar" ? OPERATOR.nameAr : OPERATOR.name}
         >
-          <IconShield className="size-[22px] shrink-0 text-nav-accent" />
+          <BrandMark className="size-[22px] text-nav-accent" />
+          {/* No `truncate` on the wordmark. In Arabic it is an SVG whose box
+              carries the kasra's descent, and `overflow: hidden` on a
+              one-em line box is exactly what clips the mark off. */}
           <span className="rail-wide flex min-w-0 flex-col leading-none">
-            <span className="display truncate text-subhead text-nav-text">{brand}</span>
-            <span className="mt-1 truncate text-micro font-medium uppercase tracking-[0.07em] text-nav-dim">
+            <BrandWordmark locale={locale} decorative />
+            <span className="mt-1 truncate text-micro font-medium uppercase tracking-[0.07em] text-nav-dim rtl:normal-case rtl:tracking-normal">
               {subtitle}
             </span>
           </span>
@@ -188,7 +194,7 @@ export function NavRail({
       <nav className="flex-1 overflow-y-auto px-2 py-3" aria-label={subtitle}>
         {sections.map((section) => (
           <div key={section.title} className="mb-1">
-            <p className="rail-wide px-2.5 pb-1.5 pt-3 text-micro font-semibold uppercase tracking-[0.07em] text-nav-dim/70">
+            <p className="rail-wide px-2.5 pb-1.5 pt-3 text-micro font-semibold uppercase tracking-[0.07em] text-nav-dim/70 rtl:normal-case rtl:tracking-normal">
               {section.title}
             </p>
             <div className="rail-narrow mx-2.5 my-2 h-px bg-nav-border" aria-hidden />

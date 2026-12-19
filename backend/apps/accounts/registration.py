@@ -36,6 +36,7 @@ import logging
 from dataclasses import dataclass
 from datetime import timedelta
 
+from django.conf import settings
 from django.contrib.auth.hashers import make_password
 from django.db import transaction
 from django.http import HttpRequest
@@ -306,7 +307,7 @@ def send_verification(registration_email: str, token: str, *, locale: str = "en"
     hours = int(VERIFICATION_TTL.total_seconds() // 3600)
 
     if locale == "ar":
-        subject = "أكمل تسجيلك في منصة حماية العلامة"
+        subject = f"أكمل تسجيلك في {settings.BRAND['name_ar_phrase']}"
         body = (
             "شكراً لتسجيلك. افتح الرابط التالي لتأكيد بريدك الإلكتروني "
             f"وتفعيل حسابك خلال {hours} ساعة:\n\n"
@@ -314,7 +315,7 @@ def send_verification(registration_email: str, token: str, *, locale: str = "en"
             "إن لم تكن أنت من سجّل، تجاهل هذه الرسالة ولن يُنشأ أي حساب."
         )
     else:
-        subject = "Confirm your Brand Protection registration"
+        subject = f"Confirm your {settings.BRAND['name']} registration"
         body = (
             "Thank you for registering. Open this link within "
             f"{hours} hours to confirm your email address and activate your "
@@ -382,18 +383,20 @@ def send_invitation(invitation, token: str) -> bool:  # type: ignore[no-untyped-
     inviter = getattr(invitation.invited_by, "name", "") or "the operations team"
 
     if locale == "ar":
-        subject = "دعوة للانضمام إلى منصة حماية العلامة"
+        subject = f"دعوة للانضمام إلى {settings.BRAND['name_ar_phrase']}"
         body = (
-            f"دعاك {inviter} للانضمام إلى منصة حماية العلامة التجارية.\n\n"
+            f"دعاك {inviter} للانضمام إلى {settings.BRAND['name_ar_phrase']} "
+            "لحماية العلامة التجارية.\n\n"
             "افتح الرابط التالي لتعيين كلمة المرور وتفعيل حسابك:\n\n"
             f"{link}\n\n"
             f"ينتهي هذا الرابط في {invitation.expires_at:%Y-%m-%d %H:%M} بالتوقيت العالمي.\n"
             "إن لم تكن تتوقع هذه الدعوة، تجاهل الرسالة."
         )
     else:
-        subject = "You have been invited to the Brand Protection Platform"
+        subject = f"You have been invited to {settings.BRAND['name']}"
         body = (
-            f"{inviter} has invited you to the Brand Protection Platform.\n\n"
+            f"{inviter} has invited you to {settings.BRAND['name']}, the brand "
+            "protection platform.\n\n"
             "Open this link to set a password and activate your account:\n\n"
             f"{link}\n\n"
             f"The link expires on {invitation.expires_at:%Y-%m-%d %H:%M} UTC.\n"

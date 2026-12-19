@@ -1,4 +1,4 @@
-# Brand Protection Platform — Technology Stack and Architecture Decision Records
+# حِصنك / Hisnak — Technology Stack and Architecture Decision Records
 
 | Field | Value |
 |---|---|

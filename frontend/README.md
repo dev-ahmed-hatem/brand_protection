@@ -1,4 +1,4 @@
-# Brand Protection Platform — Frontend
+# حِصنك / Hisnak — Brand Protection Platform Frontend
 
 Demonstration build of the operator console and client portal, built on the
 real stack so it becomes the M1 frontend rather than a throwaway mockup.
@@ -329,6 +329,10 @@ grep -rnoE 'className="[^"]*(ml|mr|pl|pr|text-left|text-right)-' src --include=
 grep -rnoE '<(dd|p|div|h[1-6])[^>]*className="num' src --include=*.tsx
 # a localized date forced LTR — must be <DateText>, never <Num>
 grep -rnE '<Num[^>]*>\s*\{fmtDate|className="num[^"]*">\{fmtDate' src --include=*.tsx
+# letter-spacing with no RTL reset — it pulls connected Arabic apart.
+# (`uppercase` alone is inert: Arabic has no case. Match to the closing
+#  quote, or -o truncates the line before the rtl: reset can be seen.)
+grep -rnoE 'className="[^"]*tracking-[^"]*"' src --include=*.tsx | grep -v 'rtl:tracking'
 ```
 
 And one that is worth running in the browser rather than with grep, because
@@ -393,7 +397,72 @@ deployment.
 
 ## Re-branding
 
-The operator name, mailboxes, tenants and people all come from the API now,
-seeded by `backend/apps/common/management/commands/seed_demo.py` — edit that
-and re-run `manage.py seed_demo`. Tenant marks are two-letter blocks standing
-in for logo files; swap `TenantMark` for an `<img>` when you have real assets.
+The product is **حِصنك** — "your fortress" — **Hisnak** in Latin.
+
+### Two Arabic forms, and they are not interchangeable
+
+The kasra under the ح is U+0650 ARABIC KASRA, a real codepoint sitting between
+the ح and the ص. So `حِصنك` and `حصنك` are different strings to every
+comparison, index, slug and filename in the system, and nobody types a kasra
+into a search box.
+
+| Use | Form | Where it lives |
+| --- | --- | --- |
+| Wordmark, headings, `<title>`, report cover | `حِصنك` | `OPERATOR.nameAr` |
+| Comparison, search, slugs, any key or value | `حصنك` | `OPERATOR.nameArPlain` |
+| Inside a running Arabic sentence | `منصة حِصنك` | `settings.BRAND["name_ar_phrase"]` |
+| Latin, domains, email, code | `Hisnak` | `OPERATOR.name` |
+
+The sentence form earns its own entry: bare, the name reads as the noun it
+literally is, so *أكمل تسجيلك في حِصنك* parses as "complete your
+registration in your fortress". Prefixed with منصة it reads as a proper noun.
+
+### Three places hold the name
+
+1. `src/lib/brand.ts` — what the chrome renders.
+2. `src/i18n/{en,ar}.json` under `app.name` — the document `<title>`, and
+   nothing else.
+3. `settings.BRAND` in `backend/config/settings/base.py` — every email
+   subject, takedown letter, report cover, admin page and the
+   authenticator-app issuer. `MFA_ISSUER` defaults from it and stays ASCII:
+   it is embedded in the `otpauth://` URI, where Arabic and a combining mark
+   render unpredictably.
+
+Tenants, people and mailboxes still come from the API, seeded by
+`backend/apps/common/management/commands/seed_demo.py` — edit that and re-run
+`manage.py seed_demo`. Tenant marks are two-letter blocks standing in for logo
+files; swap `TenantMark` for an `<img>` when you have real assets.
+
+### The mark and the wordmark are outlines, not text
+
+`src/components/chrome/wordmark.tsx` holds the ح monogram and the حِصنك
+wordmark as SVG paths, with the kasra on its own path so `.kasra` can tint it
+(`--color-accent`, or `--color-nav-accent` under `.on-dark`).
+`backend/apps/reporting/brand.py` holds a second copy for the report cover.
+
+Two reasons they are outlines. A harakat mark is positioned by the font's GPOS
+anchor, so it only lands correctly where that exact font is present — the
+console has IBM Plex Sans Arabic, but a report renders through headless
+Chromium against whatever the host has installed. And every slot the wordmark
+sits in is a `leading-none` box: a line box one em tall has nothing below the
+baseline, so live text would have the kasra clipped. The viewBox carries all
+241 units of mark descent and brings its own room.
+
+To regenerate both copies after a name change, shape the new string and
+extract its outlines — no runtime dependency, a one-off script:
+
+```bash
+uv run --no-project --with fonttools --with uharfbuzz python - <<'EOF'
+# 1. shape the vocalized string RTL with HarfBuzz against
+#    IBMPlexSansArabic-SemiBold.ttf, so the kasra lands on the font's own
+#    GPOS mark anchor rather than wherever it looks about right
+# 2. draw each glyph through fontTools SVGPathPen under Transform(1,0,0,-1)
+#    to flip font space (y up) into SVG space (y down)
+# 3. keep the uni0650 glyph in its own path; take the viewBox from the tight
+#    bounds of everything, mark included
+EOF
+```
+
+Then paste the paths into both files and re-check the Arabic rail, the auth
+lockup and a generated Arabic report. The two copies are one artefact with two
+homes; they are regenerated together or not at all.

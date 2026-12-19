@@ -375,7 +375,7 @@ def attempt_delivery(delivery_id: str) -> WebhookDelivery:
         method="POST",
         headers={
             "Content-Type": "application/json",
-            "User-Agent": "BrandProtection-Webhook/1.0",
+            "User-Agent": f"{settings.BRAND['name']}-Webhook/1.0",
             "X-BP-Event": delivery.event,
             "X-BP-Delivery": str(delivery.pk),
             "X-BP-Timestamp": timestamp,
@@ -548,8 +548,10 @@ def cef_record(event: str, *, tenant_id: str, payload: dict[str, Any]) -> str:
     header = "|".join(
         [
             "CEF:0",
-            "BrandProtection",
-            "Platform",
+            # CEF slots one and two are vendor then product. The vendor is
+            # the operator; the product is what it does.
+            settings.BRAND["name"],
+            "Brand Protection",
             "1.0",
             escape_header(event),
             escape_header(event.replace(".", " ").title()),

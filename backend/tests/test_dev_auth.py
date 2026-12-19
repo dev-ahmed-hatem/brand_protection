@@ -188,7 +188,7 @@ def test_inactive_account_is_refused(db, tenant_a, bypass_on):
 
 def test_short_names_resolve_to_seeded_addresses():
     """The bookmark-friendly aliases point at the accounts ``seed_demo`` creates."""
-    assert services.DEV_IDENTITIES["layla"] == "l.alharbi@sentinel-mssp.example"
+    assert services.DEV_IDENTITIES["layla"] == "l.alharbi@hisnak.example"
     assert services.DEV_IDENTITIES["hessa"] == "h.almutairi@alnoor.example"
     assert all("@" in address for address in services.DEV_IDENTITIES.values())
 
@@ -222,7 +222,7 @@ def layla(db):
     from apps.accounts.models import User, UserStatus
 
     return User.objects.create_user(
-        email="l.alharbi@sentinel-mssp.example",
+        email="l.alharbi@hisnak.example",
         password="TestPassword!2026",
         name="Layla Al-Harbi",
         role="approver",

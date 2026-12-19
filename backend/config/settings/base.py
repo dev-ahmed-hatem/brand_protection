@@ -168,6 +168,41 @@ TIME_ZONE = "Asia/Riyadh"
 USE_I18N = True
 USE_TZ = True
 
+# ── Brand: the operator's own identity ────────────────────────────────────
+# Display copy rather than configuration — the name on the product. It lives
+# here because the backend writes it into email subjects, takedown letters,
+# report covers, the admin chrome and the authenticator-app issuer, and a
+# rebrand should not mean a grep across six apps. The frontend holds the
+# matching copy in ``frontend/src/lib/brand.ts``.
+#
+# Two Arabic forms, deliberately. ``name_ar`` carries the kasra under the ح
+# (U+0650, sitting between the ح and the ص) and is the wordmark: what a
+# reader sees, and what a screen reader needs in order to say ḥiṣnak rather
+# than ḥasanak. ``name_ar_plain`` is the same word without the mark, and it is
+# what anything a machine compares has to use — a diacritic is a real
+# codepoint, so the two are unequal in every equality test, index lookup, slug
+# and filename in the system, and nobody types a kasra into a search box.
+#
+# ``name_ar_phrase`` is the form for a running Arabic sentence. Bare, the name
+# reads as the noun it literally is — "your fortress" — so
+# "أكمل تسجيلك في حِصنك" parses as "complete your registration in your
+# fortress". Prefixed with منصة it reads as the proper noun it is meant to
+# be. Use the bare form only where the name stands alone.
+BRAND = {
+    "name": "Hisnak",
+    "name_ar": "حِصنك",
+    "name_ar_plain": "حصنك",
+    "name_ar_phrase": "منصة حِصنك",
+    #: ASCII, lowercase. User agents, slugs, anything that has to survive a
+    #: URL, a filename or a header value.
+    "slug": "hisnak",
+    "tagline": "Brand Protection Platform",
+    "tagline_ar": "منصة حماية العلامة التجارية",
+    #: Reserved TLD. A deployment overrides the real one through the mailbox
+    #: settings; this is what the demo seeds.
+    "mail_domain": "hisnak.example",
+}
+
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
@@ -209,7 +244,10 @@ MFA_ENABLED = env_bool("MFA_ENABLED", True)
 
 MFA_OPERATOR_REQUIRED = env_bool("MFA_OPERATOR_REQUIRED", True)
 MFA_TENANT_REQUIRED = env_bool("MFA_TENANT_REQUIRED", False)
-MFA_ISSUER = env("MFA_ISSUER", "Brand Protection Platform")
+#: Shown in every user's authenticator app and embedded in the otpauth URI,
+#: so it stays ASCII Latin: Arabic plus a combining mark renders
+#: unpredictably there and some apps truncate it.
+MFA_ISSUER = env("MFA_ISSUER", BRAND["name"])
 MFA_TOTP_SKEW_STEPS = 1
 MFA_CHALLENGE_TTL_MINUTES = env_int("MFA_CHALLENGE_TTL_MINUTES", 10)
 
@@ -385,7 +423,7 @@ FEED_DNS_TIMEOUT = env_float("FEED_DNS_TIMEOUT", 5.0)
 FEED_TLS_TIMEOUT = env_float("FEED_TLS_TIMEOUT", 6.0)
 FEED_USER_AGENT = env(
     "FEED_USER_AGENT",
-    "brand-protection-platform/0.1 (+abuse monitoring; contact: abuse@example.com)",
+    f"{BRAND['slug']}-platform/0.1 (+abuse monitoring; contact: abuse@example.com)",
 )
 
 #: RDAP queries allowed per registry per minute before work is deferred.
@@ -522,7 +560,7 @@ HANDLE_CAP = env_int("HANDLE_CAP", 150)
 CAPTURE_USER_AGENT = env(
     "CAPTURE_USER_AGENT",
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
-    "Chrome/131.0.0.0 Safari/537.36 brand-protection-platform/0.1",
+    f"Chrome/131.0.0.0 Safari/537.36 {BRAND['slug']}-platform/0.1",
 )
 #: FR-CAP-09. Honoured by the scheduler, not by the adapter: one browser
 #: context per capture is already serial within a worker.

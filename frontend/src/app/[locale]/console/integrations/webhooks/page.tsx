@@ -401,12 +401,12 @@ export default async function WebhooksPage({
           <CardBody className="flex flex-col gap-3 px-5 py-4">
             <p className="text-body leading-relaxed text-ink-2">{t("integrations.signingHint")}</p>
             <CodeBlock label={lri("POST")}>
-              {`POST /hooks/brand-protection HTTP/1.1
+              {`POST /hooks/hisnak HTTP/1.1
 Content-Type: application/json
-X-Sentinel-Event: case.state_changed
-X-Sentinel-Delivery: wd-2
-X-Sentinel-Timestamp: 1763714760
-X-Sentinel-Signature: sha256=4f1a…c7d2
+X-BP-Event: case.state_changed
+X-BP-Delivery: wd-2
+X-BP-Timestamp: 1763714760
+X-BP-Signature: sha256=4f1a…c7d2
 
 signature = HMAC-SHA256(secret, timestamp + "." + raw_body)`}
             </CodeBlock>

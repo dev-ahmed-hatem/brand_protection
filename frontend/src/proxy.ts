@@ -114,5 +114,5 @@ export const config = {
   /* Everything but Next's own assets, static files, and the API proxy —
    * which has to stay reachable while signed out, because that is where
    * signing in happens. */
-  matcher: ["/((?!api/|_next|favicon.ico|.*\\.).*)"],
+  matcher: ["/((?!api/|_next|.*\\.).*)"],
 };

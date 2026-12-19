@@ -1,4 +1,4 @@
-# Brand Protection Platform — Software Architecture
+# حِصنك / Hisnak — Brand Protection Platform Software Architecture
 
 | Field | Value |
 |---|---|

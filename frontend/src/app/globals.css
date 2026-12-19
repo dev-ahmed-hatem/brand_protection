@@ -243,6 +243,13 @@ html[dir="rtl"] {
      rail is right without every call site remembering to say so. */
   .on-dark .display { color: var(--color-nav-text); }
 
+  /* The Arabic wordmark is outlined paths, so its colour arrives through
+     `fill`, not `color`. The letters take `currentColor` and follow the
+     surrounding text; the kasra is the one part that deliberately does not,
+     which is the entire reason it is drawn as its own path. */
+  .kasra { fill: var(--color-accent); }
+  .on-dark .kasra { fill: var(--color-nav-accent); }
+
   /* Field label / column head. Modest tracking — the wide letterspacing of a
      true small-cap is what dates an interface. Arabic has no case, so both
      the casing and the tracking are reset. */

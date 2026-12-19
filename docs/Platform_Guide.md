@@ -671,12 +671,12 @@ Seeded password: `DemoPassword!2026`.
 
 | Short name | Email | Role |
 |---|---|---|
-| `tariq` | t.benali@sentinel-mssp.example | super_admin |
-| `maha` | m.alshehri@sentinel-mssp.example | operator_admin |
-| `layla` | l.alharbi@sentinel-mssp.example | approver |
-| `faisal` | f.aldosari@sentinel-mssp.example | approver |
-| `omar` | o.siddiqui@sentinel-mssp.example | analyst |
-| `noura` | n.alqahtani@sentinel-mssp.example | analyst |
+| `tariq` | t.benali@hisnak.example | super_admin |
+| `maha` | m.alshehri@hisnak.example | operator_admin |
+| `layla` | l.alharbi@hisnak.example | approver |
+| `faisal` | f.aldosari@hisnak.example | approver |
+| `omar` | o.siddiqui@hisnak.example | analyst |
+| `noura` | n.alqahtani@hisnak.example | analyst |
 | `hessa` | h.almutairi@alnoor.example | client_admin (Al-Noor) |
 | `yousef` | y.alamri@alnoor.example | client_viewer (Al-Noor) |
 | `badr` | b.aljuhani@tahweel.example | client_admin (Tahweel) |

@@ -13,6 +13,7 @@ Three surfaces, deliberately separated:
 
 from __future__ import annotations
 
+from django.conf import settings
 from django.contrib import admin
 from django.http import HttpRequest, JsonResponse
 from django.urls import path
@@ -21,8 +22,8 @@ from config.api import api, mount_routers
 
 mount_routers()
 
-admin.site.site_header = "Brand Protection Platform"
-admin.site.site_title = "Brand Protection"
+admin.site.site_header = f"{settings.BRAND['name']} — {settings.BRAND['tagline']}"
+admin.site.site_title = settings.BRAND["name"]
 admin.site.index_title = "Operator back office"
 
 
