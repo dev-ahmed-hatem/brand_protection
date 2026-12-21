@@ -27,6 +27,10 @@ export interface Column<T> {
   /** Also the sort key when `sortable` is set. */
   key: string;
   label: ReactNode;
+  /** For a column whose visible header is deliberately blank - a select
+   *  box, a row of actions. The name is rendered for screen readers, so
+   *  the column is still addressable and the header is not empty. */
+  srLabel?: string;
   cell: (row: T) => ReactNode;
   sortable?: boolean;
   align?: "start" | "end" | "center";
@@ -117,7 +121,7 @@ export function DataTable<T>({
                   width={c.width}
                   className={c.hideBelow ? HIDE[c.hideBelow] : undefined}
                 >
-                  {c.label}
+                  {c.label || (c.srLabel ? <span className="sr-only">{c.srLabel}</span> : null)}
                 </TH>
               ),
             )}

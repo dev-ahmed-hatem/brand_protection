@@ -301,7 +301,7 @@ export default async function TemplatesPage({
                 <TH width="250px" className="hidden lg:table-cell">
                   {t("templates.bcc")}
                 </TH>
-                <TH width="104px" align="end" />
+                <TH width="104px" align="end" srLabel={t("common.actions")} />
               </tr>
             </thead>
             <tbody>

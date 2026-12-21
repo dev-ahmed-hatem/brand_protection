@@ -307,8 +307,28 @@ function TrendPlot({
         ) : null}
 
         <g clipPath={`url(#${clipId})`}>
-          <path d={geom.line("detected")} fill="none" stroke={TREND_HEX.detected} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
-          <path d={geom.line("removed")} fill="none" stroke={TREND_HEX.removed} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+          <path
+            d={geom.line("detected")}
+            pathLength={1}
+            className="draw"
+            fill="none"
+            stroke={TREND_HEX.detected}
+            strokeWidth={2}
+            strokeLinejoin="round"
+            strokeLinecap="round"
+          />
+          <path
+            d={geom.line("removed")}
+            pathLength={1}
+            /* Half a beat behind the first line, so the eye reads two
+               series rather than one thick one. */
+            className="draw [animation-delay:90ms]"
+            fill="none"
+            stroke={TREND_HEX.removed}
+            strokeWidth={2}
+            strokeLinejoin="round"
+            strokeLinecap="round"
+          />
         </g>
 
         {/* Hovered markers get a 2px surface ring so overlapping series
@@ -419,7 +439,16 @@ export function Sparkline({
     .join(" ");
   return (
     <svg viewBox={`0 0 ${w} ${h}`} className={cn("block h-5 w-[72px] shrink-0", className)} aria-hidden>
-      <path d={d} fill="none" stroke={tone} strokeWidth={1.5} strokeLinejoin="round" strokeLinecap="round" />
+      <path
+        d={d}
+        pathLength={1}
+        className="draw"
+        fill="none"
+        stroke={tone}
+        strokeWidth={1.5}
+        strokeLinejoin="round"
+        strokeLinecap="round"
+      />
     </svg>
   );
 }

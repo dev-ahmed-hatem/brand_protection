@@ -169,8 +169,15 @@ def run_scan(
 
     try:
         for asset in assets:
+            # Counted on entry, not after the loop. The assignment used to sit
+            # below the loop and inside this `try`, so a degraded run skipped
+            # it and reported nought assets checked — which reads as "the pass
+            # did nothing" next to a candidate count in the hundreds, and is
+            # the single most misleading number a partial run can carry. The
+            # status is what says the pass was incomplete; this says what it
+            # was working through when the feed gave out.
+            run.assets_checked += 1
             _scan_asset(tenant, asset, run, summary, cap=cap, provider=provider)
-        run.assets_checked = len(assets)
     except AdapterUnavailable as exc:
         # The feed itself went away mid-run. Whatever was raised before that
         # point is real and kept; the run says it was incomplete.
@@ -422,6 +429,40 @@ def _hosting_state(dns, capture) -> str:  # type: ignore[no-untyped-def]
     return HostingState.LIVE_CONTENT
 
 
+def _carries_brand_term(brand_label: str, candidate_label: str) -> bool:
+    """Whether a candidate's label carries the brand term (FR-SCORE, +10).
+
+    Two things this has to get right, and it used to get both wrong.
+
+    **An exact match counts.** This read ``brand_label in candidate_label and
+    brand_label != candidate_label``, which excluded the single most obvious
+    impersonation shape there is: the brand name verbatim on another TLD.
+    ``stcpay.org`` against an asset of ``stcpay.com`` scored *nothing* from the
+    one identifier rule that should plainly fire, and a parked ``.org`` then
+    landed below the raise threshold and was never seen by anybody. The
+    exclusion was guarding against a tenant's own asset scoring against
+    itself, but that case never reaches here: ``generate`` never emits the
+    asset it was given, and ``_process_candidate`` rejects any candidate
+    matching a monitored asset of the tenant as ``is_own_asset`` before a
+    single network call.
+
+    **Separators are not part of the term.** A plain substring test reads
+    ``stc-pay`` as unrelated to ``stcpay``, because of one hyphen. Splitting a
+    brand with a separator is a deliberate evasion, not a different name, so
+    both sides are reduced to their alphanumerics before comparing. That adds
+    no class of false positive: anything matching after the reduction either
+    matched before it or differs from the brand only by characters a reader
+    does not see.
+    """
+    brand = _alphanumerics(brand_label)
+    return bool(brand) and brand in _alphanumerics(candidate_label)
+
+
+def _alphanumerics(value: str) -> str:
+    """A label with its separators removed, for comparing one to another."""
+    return "".join(character for character in value if character.isalnum())
+
+
 def _observe(
     *,
     tenant,
@@ -484,7 +525,7 @@ def _observe(
         ),
         confusable=is_confusable(normalised),
         homoglyph=permutation_kind == "homoglyph",
-        brand_term_in_label=brand_label in candidate_label and brand_label != candidate_label,
+        brand_term_in_label=_carries_brand_term(brand_label, candidate_label),
         reputation_verdict=reputation.verdict if reputation else "unknown",
         reputation_detections=reputation.detections if reputation else 0,
         asset_severity_floor=asset.severity_floor,

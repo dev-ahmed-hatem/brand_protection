@@ -240,6 +240,7 @@ export default async function TakedownsPage({
     {
       key: "action",
       label: "",
+      srLabel: t("common.actions"),
       align: "end",
       width: "110px",
       cell: ({ case: c, takedown: td }) =>

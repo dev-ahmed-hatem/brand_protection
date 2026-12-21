@@ -241,7 +241,7 @@ export const INK_HEX = {
   surface: "#ffffff",
   sunken: "#f1f3f7",
   inset: "#e7eaf0",
-  accent: "#2563eb",
+  accent: "#065f6b",
   ok: "#16a34a",
 } as const;
 

@@ -262,7 +262,7 @@ export default async function PortalProfilePage({
                   {t("profile.started")}
                 </TH>
                 <TH width="140px">{t("profile.lastActive")}</TH>
-                <TH width="118px" align="end" />
+                <TH width="118px" align="end" srLabel={t("common.actions")} />
               </tr>
             </thead>
             <tbody>

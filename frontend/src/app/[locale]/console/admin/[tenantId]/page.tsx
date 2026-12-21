@@ -2,7 +2,14 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { isLocale, makeT } from "@/i18n";
 import { NotPermitted } from "@/components/chrome/guard";
-import { can, caseCounts, getQuotas, listTenants } from "@/lib/data";
+import {
+  can,
+  caseCounts,
+  getQuotas,
+  getScanRun,
+  listTenants,
+  scanCandidates,
+} from "@/lib/data";
 import {
   listAllowlist,
   listAssets,
@@ -32,6 +39,7 @@ import {
 import { Disclosure } from "@/components/chrome/interactive";
 import { ActionButton, ActionLink } from "@/components/domain/formShell";
 import { CefTargetPanel } from "@/components/domain/integrationForms";
+import { RunScanPanel, ScanResult } from "@/components/domain/detectionForms";
 import {
   BrandAuthorisationPanel,
   DestroyKeysPanel,
@@ -76,6 +84,12 @@ export default async function TenantAdminPage({
     act?: string;
     id?: string;
     created?: string;
+    /* The id of a scan run that has just finished. An outcome rather than a
+       panel: the run is durable, so the press leaves a link and the screen
+       re-reads what it did instead of remembering it. `safeBack` strips the
+       key from a returned-to URL, so one press never inherits the last
+       one's result. */
+    ran?: string;
     error?: string;
     m?: string;
     mAr?: string;
@@ -127,6 +141,29 @@ export default async function TenantAdminPage({
   const unclassified = discovered.filter(
     (d) => d.classification === "owned_unconfirmed",
   ).length;
+
+  /* Starting a scan is narrower than reading this screen. `tenant.manage`
+     above is super_admin; `asset.configure` is super_admin and
+     operator_admin, so somebody can legitimately be here and not press this.
+     Where that is so the header says which capability is missing rather than
+     drawing a control the endpoint would refuse (FR-RBAC-02) — the same
+     treatment the operations screen gives the identical trigger. */
+  const canScan = await can("asset.configure");
+
+  /* FR-TEN-05: scanning stops at suspended and beyond, checked in `run_scan`
+     itself so a manual press cannot bypass it. Drawing the control for a
+     stopped client would offer a press whose only outcome is a refusal. */
+  const scanning = tenant.lifecycle === "onboarding" || tenant.lifecycle === "active";
+
+  /* A finished run, read back rather than remembered. An id that no longer
+     resolves renders nothing instead of failing the page — a stale link is a
+     link somebody kept, not an error. The row limit covers a console-run
+     pass whole, since the server caps a manual scan at 500 per asset;
+     `ScanResult` says so when it is nonetheless a slice. */
+  const ranRun = query.ran ? await getScanRun(query.ran) : undefined;
+  const ranCandidates = ranRun
+    ? await scanCandidates(ranRun.id, { limit: 500 })
+    : undefined;
 
   return (
     <div className="flex flex-col gap-5">
@@ -243,7 +280,7 @@ export default async function TenantAdminPage({
                   {t("admin.effective")}
                 </TH>
                 <TH width="180px">{t("admin.usage")}</TH>
-                <TH width="96px" align="end" />
+                <TH width="96px" align="end" srLabel={t("common.actions")} />
               </tr>
             </thead>
             <tbody>
@@ -503,6 +540,43 @@ export default async function TenantAdminPage({
         />
       ) : null}
 
+      {/* Scanning this client now.
+          The panel and the result are the operations screen's own components,
+          rendered here against the same endpoint — a second implementation of
+          either would be a second place for the permutation cap and the
+          rejection breakdown to drift. What differs is only where the trigger
+          sits: operations carries one row per client and this page *is* the
+          client, so the control needs no `?id=` and the panel opens on the
+          tenant the route already resolved.
+
+          It lives in this card rather than the header because these are the
+          assets it sweeps: `run_scan` reads the active domains, brand terms
+          and email domains below, and a scan started from a screen that does
+          not show them is a press with no visible subject. The cadence in
+          this table is the same work on a timer. */}
+      {open("scan") ? (
+        <RunScanPanel
+          tenant={tenant}
+          assets={assets}
+          t={t}
+          locale={locale}
+          back={back}
+          closeHref={back}
+          error={error}
+        />
+      ) : null}
+      {ranRun && ranCandidates ? (
+        <ScanResult
+          run={ranRun}
+          tenant={tenant}
+          candidates={ranCandidates.items}
+          total={ranCandidates.total}
+          t={t}
+          locale={locale}
+          base={back}
+        />
+      ) : null}
+
       <Card>
         <CardHead
           title={t("admin.cadence")}
@@ -510,6 +584,23 @@ export default async function TenantAdminPage({
           dense
           trailing={
             <div className="flex flex-wrap items-center gap-1.5">
+              {/* Three states, three different things to say, as the
+                  operations table does for the identical trigger: a stopped
+                  client gets the reason, a viewer without the capability gets
+                  the capability, and everybody else gets the control. */}
+              {!scanning ? (
+                <span className="text-micro text-ink-3">
+                  {t("operations.scanningStoppedHint").split(".")[0]}
+                </span>
+              ) : canScan ? (
+                <ActionLink href={`${back}?act=scan`} title={t("assets.scanNowHint")}>
+                  {t("assets.scanNow")}
+                </ActionLink>
+              ) : (
+                <span className="text-micro text-ink-3">
+                  {t("actions.needsCapability", { capability: "asset.configure" })}
+                </span>
+              )}
               <ActionLink href={`${back}?act=cadence`}>
                 {t("assets.setTypeCadence")}
               </ActionLink>

@@ -45,13 +45,22 @@ import { failure, localeOf, refuse, safeBack } from "./formResult";
 
 /** Where a detection trigger may return the viewer to.
  *
- *  One screen. The query survives the round trip because it carries the
+ *  Two screens. Operations is the fleet view — every client's queue in one
+ *  table — and the tenant screen is the single-client one, where the assets a
+ *  scan actually sweeps are listed and edited. Pressing a trigger there and
+ *  landing on a different page would lose the context the press was made in,
+ *  so that subtree is a destination in its own right rather than redirected
+ *  through operations.
+ *
+ *  The query survives the round trip because on operations it carries the
  *  table's own state, and `safeBack` drops this convention's keys — including
- *  the `ran` and `recap` of a previous press. */
+ *  the `ran` and `recap` of a previous press. The fallback stays operations:
+ *  a post with no `return` at all is malformed rather than a choice, and
+ *  operations is the screen that always exists. */
 function returnTo(locale: string, form: FormData): string {
   return safeBack(
     form.get("return"),
-    [`/${locale}/console/operations`],
+    [`/${locale}/console/operations`, `/${locale}/console/admin`],
     `/${locale}/console/operations`,
   );
 }

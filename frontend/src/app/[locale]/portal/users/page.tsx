@@ -187,7 +187,7 @@ export default async function PortalUsersPage({
                   {t("users.lastSignIn")}
                 </TH>
                 <TH width="126px">{t("common.status")}</TH>
-                <TH width="118px" align="end" />
+                <TH width="118px" align="end" srLabel={t("common.actions")} />
               </tr>
             </thead>
             <tbody>

@@ -32,6 +32,7 @@ import {
   cn,
 } from "@/components/ui/primitives";
 import { DetectionTrend, SeverityDistribution } from "@/components/domain/charts";
+import { Ticker } from "@/components/ui/ticker";
 import type { Severity } from "@/lib/types";
 
 /* Per-viewer and per-tenant: this reads the session cookie, so it is never
@@ -90,7 +91,7 @@ export default async function DashboardPage({
         <CardBody className="grid grid-cols-2 gap-x-6 gap-y-6 px-5 py-5 sm:gap-x-8 lg:grid-cols-4">
           <StatTile
             caption={t("dashboard.awaitingDecision")}
-            value={fmtNum(queue.total, locale)}
+            value={<Ticker value={queue.total} locale={locale} />}
             hint={t("dashboard.awaitingDecisionHint")}
             tone={queue.total > 0 ? "crit" : "ok"}
             trailing={
@@ -105,12 +106,12 @@ export default async function DashboardPage({
           />
           <StatTile
             caption={t("dashboard.openCases")}
-            value={fmtNum(counts.open, locale)}
+            value={<Ticker value={counts.open} locale={locale} />}
             hint={t("dashboard.openCasesHint")}
           />
           <StatTile
             caption={t("dashboard.removedThisMonth")}
-            value={fmtNum(counts.removedThisMonth, locale)}
+            value={<Ticker value={counts.removedThisMonth} locale={locale} />}
             hint={t("dashboard.removedHint")}
             tone="ok"
           />
@@ -118,7 +119,7 @@ export default async function DashboardPage({
             caption={t("dashboard.medianTakedown")}
             value={
               <>
-                {fmtNum(median, locale)}
+                <Ticker value={median} locale={locale} />
                 <span className="ms-1 text-title font-normal text-ink-3">
                   {t("dashboard.days")}
                 </span>

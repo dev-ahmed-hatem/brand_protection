@@ -325,7 +325,7 @@ export default async function OperationsPage({
                   {t("operations.lastRun")}
                 </TH>
                 <TH width="150px">{t("operations.nextRun")}</TH>
-                <TH width="188px" align="end" />
+                <TH width="188px" align="end" srLabel={t("common.actions")} />
               </tr>
             </thead>
             <tbody>
@@ -521,7 +521,7 @@ export default async function OperationsPage({
                     {t("operations.rows")}
                   </TH>
                   <TH width="168px">{t("common.status")}</TH>
-                  <TH width="92px" align="end" />
+                  <TH width="92px" align="end" srLabel={t("common.actions")} />
                 </tr>
               </thead>
               <tbody>
@@ -656,9 +656,7 @@ export default async function OperationsPage({
                   {t("operations.suppressedBy")}
                 </TH>
                 <TH width="130px">{t("operations.lifts")}</TH>
-                <TH width="104px" align="end">
-                  {""}
-                </TH>
+                <TH width="104px" align="end" srLabel={t("common.actions")} />
               </tr>
             </thead>
             <tbody>

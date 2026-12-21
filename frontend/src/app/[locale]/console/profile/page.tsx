@@ -266,7 +266,7 @@ export default async function ProfilePage({
                   {t("profile.started")}
                 </TH>
                 <TH width="130px">{t("profile.lastActive")}</TH>
-                <TH width="110px" align="end" />
+                <TH width="110px" align="end" srLabel={t("common.actions")} />
               </tr>
             </thead>
             <tbody>
@@ -336,7 +336,7 @@ export default async function ProfilePage({
                 <TH width="108px" align="center">
                   {t("profile.email")}
                 </TH>
-                <TH width="120px" align="end" />
+                <TH width="120px" align="end" srLabel={t("common.actions")} />
               </tr>
             </thead>
             <tbody>

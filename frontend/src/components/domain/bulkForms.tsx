@@ -81,7 +81,7 @@ export function SelectCell({
         className={cn(
           "t-fast flex size-[15px] items-center justify-center rounded-xs border",
           selected
-            ? "border-transparent bg-accent text-white"
+            ? "border-transparent bg-accent text-accent-on"
             : "border-border-strong bg-surface hover:border-accent",
         )}
       >

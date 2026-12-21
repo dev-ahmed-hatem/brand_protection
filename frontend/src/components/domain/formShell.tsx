@@ -101,21 +101,28 @@ export function ActionLink({
   children,
   href,
   variant = "default",
+  title,
 }: {
   children: React.ReactNode;
   href: string;
   variant?: "default" | "primary" | "danger";
+  /** Native tooltip, as `ActionButton` already takes. For a control whose
+   *  label is short enough to be ambiguous next to its neighbours — "Scan
+   *  now" beside "Add an asset" — where the full sentence belongs in the
+   *  panel the link opens rather than in the header it sits in. */
+  title?: string;
 }) {
   const tone = {
     default:
       "border-border bg-surface text-ink shadow-xs hover:border-border-strong hover:bg-sunken",
-    primary: "border-transparent bg-accent text-white shadow-sm hover:bg-accent-hover",
+    primary: "border-transparent bg-accent text-accent-on shadow-sm hover:bg-accent-hover",
     danger: "border-crit/30 bg-crit-subtle text-crit-ink hover:border-crit/60",
   }[variant];
 
   return (
     <Link
       href={href}
+      title={title}
       className={cn(
         "tap press t-fast inline-flex h-7 items-center justify-center gap-1.5 whitespace-nowrap rounded-sm border px-2.5 text-body font-medium",
         tone,

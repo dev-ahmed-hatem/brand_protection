@@ -99,7 +99,7 @@ CSRF_COOKIE_SECURE = False
 # and never idles out. SESSION_COOKIE_AGE is recomputed because base.py
 # derived it from the absolute lifetime before this override.
 
-DEV_AUTH_BYPASS = env_bool("DEV_AUTH_BYPASS", True)
+DEV_AUTH_BYPASS = env_bool("DEV_AUTH_BYPASS", False)
 
 #: Who you are when you have not signed in. A short name from
 #: services.DEV_IDENTITIES or an email address. `layla` is an operator, so

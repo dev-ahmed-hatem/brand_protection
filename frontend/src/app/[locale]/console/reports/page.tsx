@@ -287,7 +287,7 @@ export default async function ReportsPage({
               href={reportDownloadHref(r.id, f)}
               download
               title={lri(`${t("common.download")} ${f.toUpperCase()}`)}
-              className="t-fast rounded-xs border border-border bg-sunken px-1 py-px font-mono text-micro font-semibold uppercase text-ink-2 hover:border-accent hover:bg-accent-subtle hover:text-accent-text"
+              className="t-fast inline-flex min-h-6 min-w-6 items-center justify-center rounded-xs border border-border bg-sunken px-1.5 font-mono text-micro font-semibold uppercase text-ink-2 hover:border-accent hover:bg-accent-subtle hover:text-accent-text"
             >
               {f}
             </a>

@@ -184,7 +184,7 @@ export default async function ApiKeysPage({
                 <TH width="150px" className="hidden md:table-cell">
                   {t("common.lastUsed")}
                 </TH>
-                <TH width="104px" align="end" />
+                <TH width="104px" align="end" srLabel={t("common.actions")} />
               </tr>
             </thead>
             <tbody>

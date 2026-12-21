@@ -210,6 +210,7 @@ export default async function PortalAssetsPage({
     {
       key: "action",
       label: "",
+      srLabel: t("common.actions"),
       align: "end",
       width: "208px",
       /* "Ours" is the answer most of the time and is complete in itself, so

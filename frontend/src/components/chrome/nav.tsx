@@ -194,7 +194,7 @@ export function NavRail({
       <nav className="flex-1 overflow-y-auto px-2 py-3" aria-label={subtitle}>
         {sections.map((section) => (
           <div key={section.title} className="mb-1">
-            <p className="rail-wide px-2.5 pb-1.5 pt-3 text-micro font-semibold uppercase tracking-[0.07em] text-nav-dim/70 rtl:normal-case rtl:tracking-normal">
+            <p className="rail-wide px-2.5 pb-1.5 pt-3 text-micro font-semibold uppercase tracking-[0.07em] text-nav-dim rtl:normal-case rtl:tracking-normal">
               {section.title}
             </p>
             <div className="rail-narrow mx-2.5 my-2 h-px bg-nav-border" aria-hidden />

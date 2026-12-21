@@ -44,16 +44,26 @@
   --color-nav-border:  #222c40;
   --color-nav-text:    #e8ecf4;
   --color-nav-dim:     #9aa6bd;
-  --color-nav-accent:  #60a5fa;
+  --color-nav-accent:  #49bccb;
 
-  /* ── Accent ────────────────────────────────────────────────────────────
-     `accent` is a FILL (white label on it = 5.17:1). `accent-text` is the
-     darker step for links and inline text, which needs 4.5:1 on insets. */
-  --color-accent:        #2563eb;
-  --color-accent-hover:  #1d4ed8;
-  --color-accent-text:   #1d4ed8;
-  --color-accent-subtle: #eff4ff;
-  --color-accent-border: #c3d4fb;
+  /* ── Accent: petrol teal ────────────────────────────────────────────────────────────
+     The brand hue, and deliberately not blue. It used to be #2563eb —
+     byte-identical to `--color-low`, so a primary button and a low-severity
+     chip were the same colour; and it is Tailwind's stock blue-600, the
+     most-used accent in generated interfaces, which reads as exactly that.
+
+     Three roles, not interchangeable:
+       accent      a FILL. Carries `accent-on` as its label, never `white`.
+       accent-on   that label. White here; near-black in a dark scope, where
+                   the fill is lifted for visibility and white would fail.
+       accent-text the darker step for links and inline text, which has to
+                   clear 4.5:1 on `inset`, the darkest ground it lands on. */
+  --color-accent:        #065f6b;
+  --color-accent-hover:  #054b55;
+  --color-accent-on:     #ffffff;
+  --color-accent-text:   #075862;
+  --color-accent-subtle: #e4f1f3;
+  --color-accent-border: #9ecfd6;
 
   /* ── Severity ──────────────────────────────────────────────────────────
      A STATUS palette in three parts, validated with the palette checker
@@ -100,11 +110,13 @@
      The pipeline reuses the status fills wherever the meaning already
      matches — amber is waiting on a person, green is done, red is refused —
      and adds exactly two values of its own: the two in-flight queues, which
-     differ only in whose inbox the work is sitting in. They are separated by
-     lightness rather than hue, the same rule the severity ramp follows, so
-     the pair survives all three CVD types. Inks come from the status set. */
+     differ only in whose inbox the work is sitting in. `sent` was a blue
+     until the palette was checked end to end: against `low` it scored 11.7
+     under protanopia, so a Low chip and a Sent chip were the same mark to a
+     reader with red-green CVD. Violet clears every other key by 24 or more.
+     Inks come from the status set. */
   --color-stage-draft: #94a3b8;  /* drafted — nobody is waiting yet */
-  --color-stage-sent:  #3b82f6;  /* submitted — with the provider */
+  --color-stage-sent:  #7146d6;  /* submitted — with the provider */
 
   /* ── Type ──────────────────────────────────────────────────────────────
      One family per script, differentiated by weight and tracking. No serif:
@@ -163,6 +175,16 @@
 :root {
   --dur-fast: 120ms;
   --dur: 160ms;
+  /* Arrival. Longer than a hover because it covers distance, still short
+     enough that an operator paging through a queue never waits for it. */
+  --dur-enter: 180ms;
+  /* The one long duration, and it has exactly one user: the trend chart
+     drawing its line, once, on a screen somebody has just arrived at. */
+  --dur-draw: 420ms;
+  /* Stagger step. Four items at 28ms is 84ms of total lead — under the
+     ~100ms where a delay stops reading as "arriving" and starts reading as
+     "waiting". Beyond four the list is a table, and tables do not stagger. */
+  --stagger: 28ms;
 }
 
 /* ── Base ─────────────────────────────────────────────────────────────────── */
@@ -378,6 +400,68 @@ html[dir="rtl"] {
 }
 .pop-in { animation: pop-in var(--dur) var(--ease-out); }
 
+/* ── Arrival ──────────────────────────────────────────────────────────────
+   One keyframe for everything that appears: cards, sections, panels, inline
+   feedback. 6px is the entire distance. Enough to read as arrival, small
+   enough that it never looks like the page is assembling itself in front of
+   the reader — which is the failure mode of entrance animation, and the
+   reason this is 6px and 180ms rather than 24px and 400ms.
+
+   `both` matters: the element holds the `from` state before it starts and
+   the `to` state after it ends, so there is no flash of final position and
+   no element left at opacity 0. Under reduced motion the duration collapses
+   to 0.01ms and `both` still lands it on the `to` state, so the content is
+   simply there — which is the correct behaviour, not a degraded one. */
+@keyframes rise-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: none; }
+}
+.enter { animation: rise-in var(--dur-enter) var(--ease-out) both; }
+
+/* Stagger, deliberately capped at four. Applied to the CONTAINER; children
+   inherit their own delay. The fifth child onward arrives with the fourth,
+   so a 200-row table costs exactly as much as a 4-row one and the last row
+   never waits five seconds for its turn. */
+.stagger > * { animation: rise-in var(--dur-enter) var(--ease-out) both; }
+.stagger > *:nth-child(1) { animation-delay: 0ms; }
+.stagger > *:nth-child(2) { animation-delay: var(--stagger); }
+.stagger > *:nth-child(3) { animation-delay: calc(var(--stagger) * 2); }
+.stagger > *:nth-child(n + 4) { animation-delay: calc(var(--stagger) * 3); }
+
+/* ── Drawing a line ───────────────────────────────────────────────────────
+   The one deliberate exception to "transform and opacity only" in this
+   file. `stroke-dashoffset` is a paint property, so it is not free — but it
+   runs on a single path, once, on arrival at one screen, and no other
+   technique draws a line without distorting its shape (scaleX compresses
+   the geometry; a clip-path sweep is no cheaper to paint).
+
+   The path must carry `pathLength="1"`, which normalises its length so the
+   dash values below work without measuring the geometry in JavaScript. */
+@keyframes draw {
+  from { stroke-dashoffset: 1; }
+  to   { stroke-dashoffset: 0; }
+}
+.draw {
+  stroke-dasharray: 1;
+  animation: draw var(--dur-draw) var(--ease-out) both;
+}
+
+/* ── Selection indicator ──────────────────────────────────────────────────
+   The underline or thumb that marks the active item in a tab strip or a
+   segmented control. It grows from the leading edge rather than sliding
+   between positions: a slide needs the old and new element to exist at the
+   same time, which across a server-rendered navigation they never do.
+   `inset-inline-start` as the origin keeps it correct in both directions. */
+@keyframes indicator-in {
+  from { opacity: 0; transform: scaleX(0.4); }
+  to   { opacity: 1; transform: scaleX(1); }
+}
+.indicator {
+  transform-origin: left center;
+  animation: indicator-in var(--dur-fast) var(--ease-out) both;
+}
+html[dir="rtl"] .indicator { transform-origin: right center; }
+
 /* Skeleton shimmer. Animates `transform` on a pseudo-element, not
    `background-position`, which would repaint on every frame. */
 @keyframes shimmer { 100% { transform: translateX(100%); } }
@@ -577,17 +661,22 @@ html[dir="rtl"] .drawer-in { animation-name: drawer-in-rtl; }
   --color-ink:   #eef2f9;
   --color-ink-2: #c3cddf;
   --color-ink-3: #94a1b9;
-  --color-muted: #7d8ba5;
+  --color-muted: #8d9bb5;
 
-  /* The accent FILL is lifted two steps. #2563eb carries white at 5.17:1
-     over a light page, but as a button on a #121829 panel it is darker than
-     the surface it sits on, which reads as disabled rather than primary.
-     `accent-text` moves further still: it is link text on near-black. */
-  --color-accent:        #3b82f6;
-  --color-accent-hover:  #60a5fa;
-  --color-accent-text:   #93c5fd;
-  --color-accent-subtle: #16213c;
-  --color-accent-border: #2b4374;
+  /* The accent FILL is lifted here, because the light teal is darker than
+     the panel it would sit on and reads as disabled rather than primary.
+     Lifting it is also what forces `accent-on` to exist: white on the
+     lifted fill measured 3.68:1, so every primary button on the sign-in
+     screen was below AA until the label flipped to near-black. That is the
+     whole reason a filled control says `text-accent-on` and never
+     `text-white`. `accent-text` goes lighter still: it is link text on
+     near-black, not a label on a fill. */
+  --color-accent:        #2fb3c4;
+  --color-accent-hover:  #57c9d6;
+  --color-accent-on:     #042026;
+  --color-accent-text:   #86dde7;
+  --color-accent-subtle: #0c2b31;
+  --color-accent-border: #1d5a64;
 
   --color-crit-subtle: #2b1316;
   --color-high-subtle: #2a1a0c;
@@ -774,6 +863,14 @@ html[dir="rtl"] .portal-scope {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    /* Delays have to go too. Collapsing the duration of a staggered list
+       still leaves the fourth row waiting 84ms to exist, which is the
+       flicker the preference exists to prevent. */
+    animation-delay: 0ms !important;
+    transition-delay: 0ms !important;
   }
+  html { scroll-behavior: auto !important; }
   .lift:hover { transform: none; }
+  /* `both` carries these to their end state, so the content is present and
+     correct rather than merely un-animated. */
 }

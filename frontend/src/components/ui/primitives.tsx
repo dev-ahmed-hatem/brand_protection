@@ -104,6 +104,7 @@ export function Card({
   as: Tag = "section",
   tone = "raised",
   interactive,
+  still,
 }: {
   children: ReactNode;
   className?: string;
@@ -112,6 +113,10 @@ export function Card({
   tone?: "raised" | "flush";
   /** Adds the hover lift. Only for cards that are themselves a link. */
   interactive?: boolean;
+  /** Opt out of the arrival animation. For a card inside a container that
+   *  is already staggering its children, which would otherwise animate the
+   *  same element twice and land it late. */
+  still?: boolean;
 }) {
   return (
     <Tag
@@ -121,6 +126,7 @@ export function Card({
           ? "border-border bg-surface shadow-xs"
           : "border-border-subtle bg-sunken",
         interactive && "lift t-base",
+        !still && "enter",
         className,
       )}
     >
@@ -352,15 +358,25 @@ export function TH({
   align = "start",
   width,
   className,
+  srLabel,
+  ariaSort,
 }: {
   children?: ReactNode;
   align?: "start" | "end" | "center";
   width?: string;
   className?: string;
+  /** For a head that is deliberately blank - an actions column, a select
+   *  box. Rendered for screen readers only, so the column still has a name
+   *  and the header is not empty. */
+  srLabel?: string;
+  /** Belongs on the th, which carries the columnheader role - not on a link
+   *  inside it, where `aria-sort` is not an allowed attribute. */
+  ariaSort?: "ascending" | "descending" | "none";
 }) {
   return (
     <th
       scope="col"
+      aria-sort={ariaSort}
       style={width ? { width } : undefined}
       className={cn(
         "label border-b border-border bg-sunken/70 px-3 py-2.5 align-middle",
@@ -368,7 +384,7 @@ export function TH({
         className,
       )}
     >
-      {children}
+      {children ?? (srLabel ? <span className="sr-only">{srLabel}</span> : null)}
     </th>
   );
 }
@@ -403,10 +419,14 @@ export function SortableTH({
   const nextDir: "asc" | "desc" = active && activeDir === "desc" ? "asc" : "desc";
 
   return (
-    <TH align={align} width={width} className={cn("p-0", className)}>
+    <TH
+      align={align}
+      width={width}
+      className={cn("p-0", className)}
+      ariaSort={active ? (activeDir === "asc" ? "ascending" : "descending") : "none"}
+    >
       <Link
         href={hrefFor(sortKey, nextDir)}
-        aria-sort={active ? (activeDir === "asc" ? "ascending" : "descending") : "none"}
         className={cn(
           "t-fast group/sort flex w-full items-center gap-1 px-3 py-2.5 hover:text-ink",
           active ? "text-ink" : "text-ink-3",
@@ -684,11 +704,14 @@ export function Meter({
   return (
     <div
       className={cn("h-1.5 w-full overflow-hidden rounded-pill bg-inset", className)}
-      role="meter"
-      aria-valuenow={value}
-      aria-valuemin={0}
-      aria-valuemax={max}
-      aria-label={label}
+      /* A meter has to have a name, and most of these bars sit directly
+         beside the figure they draw — announcing them again adds a second,
+         worse reading of the same number. So: named, it is a meter; unnamed,
+         it is decoration and is hidden rather than left nameless. Pass a
+         label wherever the bar carries something the text does not. */
+      {...(label
+        ? { role: "meter", "aria-valuenow": value, "aria-valuemin": 0, "aria-valuemax": max, "aria-label": label }
+        : { "aria-hidden": true })}
     >
       <div
         className={cn("marked h-full rounded-pill", fill)}
@@ -711,7 +734,7 @@ const BTN_BASE =
 
 const BTN_VARIANT = {
   default: "border-border bg-surface text-ink shadow-xs hover:border-border-strong hover:bg-sunken",
-  primary: "border-transparent bg-accent text-white shadow-sm hover:bg-accent-hover",
+  primary: "border-transparent bg-accent text-accent-on shadow-sm hover:bg-accent-hover",
   quiet: "border-transparent bg-transparent text-ink-2 hover:bg-sunken hover:text-ink",
   subtle: "border-accent-border bg-accent-subtle text-accent-text hover:border-accent",
   danger: "border-crit/30 bg-crit-subtle text-crit-ink hover:border-crit/60",
@@ -832,17 +855,42 @@ export function IconButton({
   );
 }
 
-export function FieldLabel({ children, hint }: { children: ReactNode; hint?: string }) {
+/**
+ * A field's label.
+ *
+ * Pass `htmlFor` and this is a real `<label>`, which is what gives the
+ * control an accessible name and makes clicking the words focus the field.
+ * Without it the text is still shown but is only visually a label — the
+ * control beside it is nameless to a screen reader unless something else
+ * names it. `Input`, `Textarea` and `Select` derive their `id` from their
+ * `name`, so `htmlFor` is usually just the name.
+ */
+export function FieldLabel({
+  children,
+  hint,
+  htmlFor,
+}: {
+  children: ReactNode;
+  hint?: string;
+  htmlFor?: string;
+}) {
+  const Tag = htmlFor ? "label" : "span";
   return (
-    <span className="flex flex-col gap-1">
+    <Tag className="flex flex-col gap-1" htmlFor={htmlFor}>
       <span className="label">{children}</span>
       {hint ? (
         <span className="text-body font-normal normal-case tracking-normal text-ink-3">
           {hint}
         </span>
       ) : null}
-    </span>
+    </Tag>
   );
+}
+
+/** A control's id, derived from its name so a label can point at it without
+ *  every call site inventing one. */
+function fieldId(name?: string, id?: string): string | undefined {
+  return id ?? (name ? `f-${name}` : undefined);
 }
 
 export function Input({
@@ -890,7 +938,7 @@ export function Input({
     <input
       type={type}
       name={name}
-      id={id}
+      id={fieldId(name, id)}
       list={list}
       required={required}
       autoComplete={autoComplete}
@@ -944,7 +992,7 @@ export function Textarea({
   return (
     <textarea
       name={name}
-      id={id}
+      id={fieldId(name, id)}
       rows={rows}
       required={required}
       maxLength={maxLength}
@@ -981,7 +1029,7 @@ export function Select({
   return (
     <select
       name={name}
-      id={id}
+      id={fieldId(name, id)}
       required={required}
       aria-describedby={ariaDescribedBy}
       defaultValue={value}
@@ -1081,7 +1129,11 @@ export function FilterChip({
   return (
     <Link
       href={href}
-      aria-pressed={active}
+      /* Not `aria-pressed`: this navigates to a filtered URL, so it is a
+         link, and `aria-pressed` is not an allowed attribute on one. The
+         state a reader needs is "this is the filter you are looking at",
+         which is exactly what `aria-current` says. */
+      aria-current={active ? "true" : undefined}
       className={cn(
         "tap press t-fast inline-flex items-center gap-1.5 rounded-pill border px-2.5 py-1 text-body font-medium",
         active
@@ -1124,7 +1176,7 @@ export function Note({
   return (
     <p
       className={cn(
-        "rounded-e-sm border-s-2 px-3 py-2 text-body leading-relaxed",
+        "enter rounded-e-sm border-s-2 px-3 py-2 text-body leading-relaxed",
         toneClass,
       )}
     >

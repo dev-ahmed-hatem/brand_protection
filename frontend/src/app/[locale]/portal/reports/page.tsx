@@ -135,7 +135,7 @@ export default async function PortalReportsPage({
                       className={cn(
                         "tap press t-fast inline-flex h-7 items-center justify-center gap-1.5 whitespace-nowrap rounded-sm border px-2.5 text-body font-medium",
                         f === "pdf"
-                          ? "border-transparent bg-accent text-white shadow-sm hover:bg-accent-hover"
+                          ? "border-transparent bg-accent text-accent-on shadow-sm hover:bg-accent-hover"
                           : "border-border bg-surface text-ink shadow-xs hover:border-border-strong hover:bg-sunken",
                       )}
                     >

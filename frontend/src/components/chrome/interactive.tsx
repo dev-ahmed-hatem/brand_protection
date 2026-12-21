@@ -141,7 +141,7 @@ export function NavLink({
           <span
             className={cn(
               "num inline-flex min-w-[20px] items-center justify-center rounded-pill px-1.5 text-micro font-semibold leading-[18px]",
-              active ? "bg-accent text-white" : "bg-inset text-ink-2",
+              active ? "bg-accent text-accent-on" : "bg-inset text-ink-2",
             )}
           >
             {count}
@@ -196,7 +196,10 @@ export function LocaleToggle({ locale, label }: { locale: Locale; label: string 
           href={swap(l)}
           aria-current={l === locale ? "true" : undefined}
           className={cn(
-            "px-2 py-1 text-meta font-semibold uppercase tracking-wider transition-colors",
+            /* min-h/min-w carry the 24px target minimum. The glyphs are
+               one and two characters wide, so padding alone left the
+               Arabic one well under it. */
+            "inline-flex min-h-6 min-w-6 items-center justify-center px-2 py-1 text-meta font-semibold uppercase tracking-wider transition-colors",
             l === locale ? "bg-ink text-surface" : "text-ink-3 hover:bg-sunken hover:text-ink",
           )}
           lang={l}

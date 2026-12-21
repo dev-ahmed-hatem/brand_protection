@@ -260,6 +260,7 @@ export default async function CasesPage({
          `<input type="checkbox">`. */
       key: "select",
       label: "",
+      srLabel: t("common.select"),
       width: "36px",
       cell: (c) => (
         <SelectCell

@@ -541,7 +541,7 @@ export default async function UsersPage({
                   {t("users.lastSignIn")}
                 </TH>
                 <TH width="128px">{t("common.status")}</TH>
-                <TH width="128px" align="end" />
+                <TH width="128px" align="end" srLabel={t("common.actions")} />
               </tr>
             </thead>
             <tbody>
@@ -579,7 +579,7 @@ export default async function UsersPage({
                   {t("users.lastSignIn")}
                 </TH>
                 <TH width="128px">{t("common.status")}</TH>
-                <TH width="128px" align="end" />
+                <TH width="128px" align="end" srLabel={t("common.actions")} />
               </tr>
             </thead>
             <tbody>

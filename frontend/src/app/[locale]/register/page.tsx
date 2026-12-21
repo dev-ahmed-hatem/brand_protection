@@ -82,7 +82,7 @@ export default async function RegisterPage({
         <input type="hidden" name="locale" value={locale} />
 
         <div className="flex flex-col gap-1.5">
-          <FieldLabel>{t("register.organisation")}</FieldLabel>
+          <FieldLabel htmlFor="f-organisation">{t("register.organisation")}</FieldLabel>
           <Input
             name="organisation"
             value={query.organisation}
@@ -94,7 +94,7 @@ export default async function RegisterPage({
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <FieldLabel>{t("register.primaryDomain")}</FieldLabel>
+          <FieldLabel htmlFor="f-primaryDomain">{t("register.primaryDomain")}</FieldLabel>
           <Input
             name="primaryDomain"
             value={query.primaryDomain}
@@ -109,7 +109,7 @@ export default async function RegisterPage({
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <FieldLabel>{t("register.sector")}</FieldLabel>
+          <FieldLabel htmlFor="f-sector">{t("register.sector")}</FieldLabel>
           <Input
             name="sector"
             value={query.sector}
@@ -121,7 +121,7 @@ export default async function RegisterPage({
         <div className="border-t border-border-subtle pt-4" />
 
         <div className="flex flex-col gap-1.5">
-          <FieldLabel>{t("register.name")}</FieldLabel>
+          <FieldLabel htmlFor="f-name">{t("register.name")}</FieldLabel>
           <Input
             name="name"
             value={query.name}
@@ -132,7 +132,7 @@ export default async function RegisterPage({
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <FieldLabel>{t("register.email")}</FieldLabel>
+          <FieldLabel htmlFor="f-email">{t("register.email")}</FieldLabel>
           <Input
             name="email"
             type="email"
@@ -145,7 +145,7 @@ export default async function RegisterPage({
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <FieldLabel>{t("auth.newPassword")}</FieldLabel>
+          <FieldLabel htmlFor="f-password">{t("auth.newPassword")}</FieldLabel>
           <Input
             name="password"
             type="password"
@@ -157,7 +157,7 @@ export default async function RegisterPage({
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <FieldLabel>{t("auth.confirmPassword")}</FieldLabel>
+          <FieldLabel htmlFor="f-confirm">{t("auth.confirmPassword")}</FieldLabel>
           <Input
             name="confirm"
             type="password"

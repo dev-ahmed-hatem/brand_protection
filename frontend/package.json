@@ -3,10 +3,12 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
-    "lint": "eslint"
+    "dev": "node init && next dev",
+    "build": "node init && next build",
+    "start": "node init && next start",
+    "lint": "eslint",
+    "palette": "node scripts/palette-check.mjs",
+    "palette:table": "node scripts/palette-check.mjs --table"
   },
   "dependencies": {
     "next": "16.4.6",

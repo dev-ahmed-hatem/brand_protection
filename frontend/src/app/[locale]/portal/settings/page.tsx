@@ -143,7 +143,7 @@ export default async function PortalSettingsPage({
                 <TH width="112px" align="center">
                   {t("profile.email")}
                 </TH>
-                <TH width="130px" align="end" />
+                <TH width="130px" align="end" srLabel={t("common.actions")} />
               </tr>
             </thead>
             <tbody>
@@ -210,7 +210,7 @@ export default async function PortalSettingsPage({
                 <TH width="170px" className="hidden md:table-cell">
                   {t("common.updated")}
                 </TH>
-                <TH width="104px" align="end" />
+                <TH width="104px" align="end" srLabel={t("common.actions")} />
               </tr>
             </thead>
             <tbody>

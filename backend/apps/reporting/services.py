@@ -497,7 +497,7 @@ _STYLES = """
 /* Logical properties throughout, so the Arabic edition is correct rather
    than mirrored by hand. */
 :root { --ink: #1a1d21; --muted: #5b6470; --rule: #d8dce2; --mark: #b03a3a;
-        --accent: #2563eb; }
+        --accent: #065f6b; }
 * { box-sizing: border-box; }
 body { font-family: system-ui, "Segoe UI", "Noto Naskh Arabic", serif;
        color: var(--ink); margin: 0; padding: 0; line-height: 1.55; }
